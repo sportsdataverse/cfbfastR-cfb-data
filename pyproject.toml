@@ -32,6 +32,10 @@ dependencies = [
 # tracks sdv-py main since 2026-11-12 (owner call); the reprocess stamp is cfb-raw's (its finals carry its locked sha), so a re-lock here re-stales nothing
 # 2026-11-26: locked to bcce2e681e for sdv-py #1300 (adjusted EPA drops garbage time by score margin, fit and own EPA); cfb-raw stays at 12555e0354
 # 2026-11-26: locked to bb1f71d3f9 for sdv-py #1335 (cfb_adjusted_epa_ledger, read by stage 68); cfb-raw stays at 12555e0354
+# 2026-11-29: locked to c6db86673b so forward_check clause 1 can import cfb_hierarchical (sdv-py #1370). From bb1f71d3f9:
+#   cfb_predict_games gains an opt-in model= (the closed_form default is unchanged), cfb_adjusted_epa and
+#   cfb_situational_stats change docstrings only, the cfb_pbp pass_depth/direction regex runs in cfb-raw; the
+#   rest adds functions or columns this repo does not call. cfb-raw stays at 12555e0354
 sportsdataverse = { git = "https://github.com/sportsdataverse/sportsdataverse-py", branch = "main" }
 
 [dependency-groups]

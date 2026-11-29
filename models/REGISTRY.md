@@ -95,7 +95,7 @@ Recorded here instead, as the promotion pre-registration of 2026-11-27 requires.
   the priors.
 - **Data:** completed games before the slot, the carryover chain from 2014; gate scored on 2015-2025 walk-forward (6,201 games), out-of-sample re-test 2005-2013 (4,774).
 - **Fitting script:** `python -m cfb_model_build.cfb_higher_models hierarchical` (`hierarchical.py`, method `eb`); re-test `cfb_higher_models.rereg_hierarchical`; forward check `cfb_higher_models.forward_snapshot` (+ `forward_check` at the window's end).
-- **Gate:** `assert_hierarchical_gate`: MAE <= 13.09, beats the served formula by >= 0.32, calibration slope in [0.80, 1.10], max calibration error <= 0.10, seasons won >= 0.80, season-clustered p < 0.05, scored games >= 5,890 (measured 12.84 / 0.489 / 0.92 / 0.025 / 11/11 / 2e-5 / 6,201).
+- **Gate:** `assert_hierarchical_gate`: MAE <= 13.09, beats the served formula by >= 0.32, calibration slope in [0.80, 1.10], max calibration error <= 0.10, seasons won >= 0.80, season-clustered p < 0.05, scored games in [5,890, 6,353] (measured 12.84 / 0.489 / 0.92 / 0.025 / 11/11 / 2e-5 / 6,201).
 - **Last scored:** 2026-11-26 (rescore).
 - **Status:** status: CANDIDATE, opt-in, not the default. The measured numbers come from the reference walk-forward, whose one corpus spans the run; the served before-the-slot version (and the deterministic conference tie-break of 2026-11-27) is not rescored historically, which a default switch requires first. Rescore at each season end (re-derive `HIER_MARGIN_SD` and the gate floors on the gate seasons); 2026 forward check (pre-registered 2026-11-27, snapshots in `models/hierarchical_forward/`) before any default switch
 

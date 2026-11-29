@@ -25,6 +25,7 @@ from cfb_data_build.config import REGISTRY
 #   defense_vs_position      cfb_defense_vs_position -- what each defense allowed to QB/RB/WR/TE (sdv-py defense_vs_position), stage 66
 #   paper_index_games        cfb_paper_index_games -- each team's deserved-win share per scored game (sdv-py paper_index), stage 67
 #   adjustment_ledger        cfb_team_adjustment_ledger -- team_summaries' Adj EPA/Play game by game (sdv-py cfb_adjusted_epa_ledger), stage 68
+#   adjusted_breakdowns      cfb_adjusted_breakdowns -- success / down / half / play-type splits, adjusted and shrunk (sdv-py cfb_adjusted_breakdowns), stage 69
 DERIVED = (
     "gamelog",
     "team_opponent_splits",
@@ -37,6 +38,7 @@ DERIVED = (
     "defense_vs_position",
     "paper_index_games",
     "adjustment_ledger",
+    "adjusted_breakdowns",
 )
 
 # ESPN Football Power Index. Separate from DERIVED because these are fetched from

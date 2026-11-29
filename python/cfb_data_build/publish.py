@@ -230,6 +230,25 @@ RELEASE_NOTES: dict[str, str] = {
         "not netted out of a team's own EPA, so there is no home term; `site` "
         "records home / away / neutral."
     ),
+    "cfb_adjusted_breakdowns": (
+        "College Football adjusted team breakdowns: ONE ROW PER TEAM PER SEASON "
+        "(`season`, `team_id` Int64, `pos_team`) from "
+        "`sportsdataverse.cfb.cfb_adjusted_breakdowns`, run on the same "
+        "FBS-vs-FBS pass / rush frame as espn_cfb_team_summaries (garbage time "
+        "dropped by the score-margin rule). For each published breakdown "
+        "(EPA and success rate on all plays, passes and rushes; early, "
+        "standard, passing and late downs; first half, first and second "
+        "quarters; explosive "
+        "rate; EPA on successful plays) and side (`off` / `def`): `_raw` (the "
+        "team's mean), `_adj` (opponent-adjusted, on the same scale; null when "
+        "the breakdown is published raw because adjusting did not make it more "
+        "reliable), `_shrunk` (the display value, pulled toward the league mean "
+        "by n / (n + k) with a frozen k per breakdown and side), `_n` (plays) "
+        "and `_rank` (on `_shrunk`; offense highest first, defense lowest "
+        "first). Which breakdowns are published, and adjusted or raw, follows a "
+        "pre-registered split-half reliability rule fitted on 2014-2023. "
+        "Descriptive and in-sample: each value uses the whole season."
+    ),
     "cfb_team_opponent_splits": (
         "College Football by-opponent team-game splits: ONE ROW PER TEAM PER "
         "GAME with season, season_type, week, game_id, team_id, opponent_id, "

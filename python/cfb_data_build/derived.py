@@ -94,6 +94,9 @@ SPECS: dict[str, DatasetSpec] = {
     "adjustment_ledger": DatasetSpec(
         "adjustment_ledger", "cfb_team_adjustment_ledger", "cfb_team_adjustment_ledger"
     ),
+    "adjusted_breakdowns": DatasetSpec(
+        "adjusted_breakdowns", "cfb_adjusted_breakdowns", "cfb_adjusted_breakdowns"
+    ),
     "team_opponent_splits": DatasetSpec(
         "team_opponent_splits", "cfb_team_opponent_splits", "cfb_team_opponent_splits"
     ),
@@ -905,6 +908,12 @@ def _build_adjustment_ledger(season: int, *, base: str = "cfb") -> pl.DataFrame:
     return build_adjustment_ledger(season, base=base)
 
 
+def _build_adjusted_breakdowns(season: int, *, base: str = "cfb") -> pl.DataFrame:
+    from cfb_data_build.adjusted_breakdowns import build_adjusted_breakdowns
+
+    return build_adjusted_breakdowns(season, base=base)
+
+
 BUILDERS = {
     "gamelog": build_gamelog,
     "ratings_weekly": build_ratings_weekly,
@@ -916,6 +925,7 @@ BUILDERS = {
     "defense_vs_position": _build_defense_vs_position,
     "paper_index_games": _build_paper_index_games,
     "adjustment_ledger": _build_adjustment_ledger,
+    "adjusted_breakdowns": _build_adjusted_breakdowns,
     "team_opponent_splits": build_team_opponent_splits,
 }
 

@@ -43,6 +43,7 @@ Expected `col_name | col_type | col_description` for each per-game-compiled **se
 | [cfb_defense_vs_position](#cfb_defense_vs_position) | one row per (season, defense, position group) | 25 | `cfb_defense_vs_position` |
 | [cfb_paper_index_games](#cfb_paper_index_games) | one row per (game, team), scored games only | 17 | `cfb_paper_index_games` |
 | [cfb_team_adjustment_ledger](#cfb_team_adjustment_ledger) | one row per (game, team) the adjusted-EPA fit rates | 27 | `cfb_team_adjustment_ledger` |
+| [cfb_adjusted_breakdowns](#cfb_adjusted_breakdowns) | one row per (season, team) the breakdown fit rates | 133 | `cfb_adjusted_breakdowns` |
 
 > † **Season-level summary datasets.** Unlike every table above (per-game `final`
 > JSON reshaped into a compiled season), these six are produced by
@@ -2208,3 +2209,37 @@ The home-field term is fitted but not netted out of a team's own EPA (as in `tea
 so the ledger records `site` and has no home term.
 
 _Release tag: `cfb_team_adjustment_ledger`_
+
+### cfb_adjusted_breakdowns
+
+Opponent-adjusted team breakdowns (success rate, down, half, quarter and play-type splits), shrunk toward the league
+mean for display: one row per (season, team) for every team the fit rates in any breakdown (stage 69,
+`python/cfb_data_build/adjusted_breakdowns.py`). The values are sdv-py `sportsdataverse.cfb.cfb_adjusted_breakdowns`
+over the same frame `team_summaries` is built from (FBS-vs-FBS passes and rushes, garbage time dropped by the
+score-margin rule); this repo adds the `season` column and the Int64 casts. Each breakdown's plays go through the
+`team_summaries` Adj EPA/Play fit with the breakdown's response in place of EPA, so `epa_all_<side>_adj` minus the
+league mean equals the published `adj_off_epa` / `adj_def_epa`. Which breakdowns are published, and whether as an
+adjusted or a raw value, follows a pre-registered split-half reliability rule fitted on 2014-2023 (adjusted when the
+adjusted value is reliable every season and clearly more reliable than raw; raw with shrinkage when only the raw value
+is reliable enough; otherwise not published). Descriptive and in-sample: each value uses the whole season.
+
+| col_name | col_type | col_description |
+| --- | --- | --- |
+| season | integer | Season year. |
+| team_id | integer | ESPN team id (Int64). |
+| pos_team | character | The team's name as the pbp carries it. |
+| `<breakdown>_<side>_raw` | double | The team's mean of the breakdown's response over its plays in the slice (`side` `off`: its offense; `def`: what its defense allowed). |
+| `<breakdown>_<side>_adj` | double | The opponent-adjusted value on the same scale (league mean of the slice + the team's residual); null for every team when the breakdown is published raw. |
+| `<breakdown>_<side>_shrunk` | double | The display value: `m + n / (n + k) * (v - m)`, `v` the adjusted value (or raw when published raw), `m` the slice's league mean, `k` a frozen penalty in plays per breakdown and side. |
+| `<breakdown>_<side>_n` | integer | The team's plays in the slice on that side; null when the team is not rated in this breakdown. |
+| `<breakdown>_<side>_rank` | double | Rank on `_shrunk` among the teams rated in this breakdown: offense highest first, defense lowest first; average ties; null when the team is not rated in it (as are `_raw`, `_adj` and `_shrunk`). |
+
+Breakdowns (response; slice) and the sides published, with the published value: `epa_all` (EPA; all plays) off/def
+adjusted; `success_all` (EPA success flag; all) off/def adjusted; `epa_early_down` (1st-2nd down) off/def adjusted;
+`epa_standard_down` off/def adjusted; `epa_first_half` off/def raw; `epa_pass` off/def raw; `success_pass` off
+adjusted, def raw; `epa_rush` off/def raw; `success_rush` off/def adjusted; `epa_passing_down` off raw; `epa_q1` off
+raw; `explosive_rate` (EPA explosive flag; all) off raw; `success_late_down` (3rd-4th down) off/def raw; `epa_q2`
+off/def raw; `iso_ppp` (EPA on successful plays) def raw. A team needs two or more games with plays on both sides of
+a slice to be rated in it.
+
+_Release tag: `cfb_adjusted_breakdowns`_

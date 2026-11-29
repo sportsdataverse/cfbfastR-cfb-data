@@ -220,3 +220,25 @@ def test_the_gate_refuses_a_short_frame(monkeypatch):
         RuntimeError, match=f"scored {frame.height} games < {frame.height + 1}"
     ):
         h.assert_hierarchical_gate(oof)
+
+
+def test_the_gate_refuses_a_long_frame(monkeypatch):
+    """Extra games flatter the other clauses too (the #100 leak raised beat-shipped), so too many fails."""
+    from cfb_model_build.cfb_higher_models import hierarchical as h
+
+    # the ceiling sits between the observed leak-free count and the measured leaked one
+    assert h.GATE_MIN_GAMES < 6201 <= h.GATE_MAX_GAMES < 6505
+
+    frame = pl.read_parquet(FIXTURE)
+    oof = frame.with_columns(pl.Series("pred_margin", h.gate_baseline(frame)))
+    monkeypatch.setattr(h, "GATE_MIN_GAMES", 0)
+    monkeypatch.setattr(h, "GATE_MAX_GAMES", frame.height - 1)
+    with pytest.raises(
+        RuntimeError, match=f"scored {frame.height} games > {frame.height - 1}"
+    ):
+        h.assert_hierarchical_gate(oof)
+    # at the ceiling exactly, the count clause is silent (the other clauses still judge the frame)
+    monkeypatch.setattr(h, "GATE_MAX_GAMES", frame.height)
+    with pytest.raises(RuntimeError) as err:
+        h.assert_hierarchical_gate(oof)
+    assert "games >" not in str(err.value)

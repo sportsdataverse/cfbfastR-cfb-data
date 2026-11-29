@@ -639,6 +639,14 @@ GATE_P_SEASON_MAX = 0.05  # the pre-registered win condition; observed 0.0000
 #: can only make every other clause easier to pass. Set by the 2026-11-27 promotion
 #: pre-registration.
 GATE_MIN_GAMES = 5890
+#: Most scored games the gate accepts. The one measured inflation of this frame, the
+#: through-week summaries carrying every bowl and CFP game (#100), took the same seasons from
+#: 6,200 leak-free to 6,505 leaked games (+305) and raised beat-shipped from 1.918 to 2.105:
+#: extra games make the clauses easier, as missing ones do. The ceiling is the midpoint
+#: between the observed 6,201 and that leaked count, 6,201 + 305 / 2 = 6,353 (rounded
+#: down), so a repeat of the measured leak fails here. A 105% band, mirroring the floor,
+#: would be 6,511 and let it through.
+GATE_MAX_GAMES = 6353
 
 
 def gate_baseline(frame: pl.DataFrame) -> np.ndarray:
@@ -714,6 +722,8 @@ def assert_hierarchical_gate(oof: pl.DataFrame) -> dict:
     fail = []
     if got["n_games"] < GATE_MIN_GAMES:
         fail.append(f"scored {got['n_games']} games < {GATE_MIN_GAMES}")
+    if got["n_games"] > GATE_MAX_GAMES:
+        fail.append(f"scored {got['n_games']} games > {GATE_MAX_GAMES}")
     if got["mae"] > GATE_MAE_MAX:
         fail.append(f"MAE {got['mae']:.3f} > {GATE_MAE_MAX}")
     if got["beat_shipped"] < GATE_BEAT_SHIPPED_MIN:

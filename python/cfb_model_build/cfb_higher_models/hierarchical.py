@@ -640,12 +640,14 @@ GATE_P_SEASON_MAX = 0.05  # the pre-registered win condition; observed 0.0000
 #: pre-registration.
 GATE_MIN_GAMES = 5890
 #: Most scored games the gate accepts. The one measured inflation of this frame, the
-#: through-week summaries carrying every bowl and CFP game (#100), took the same seasons from
-#: 6,200 leak-free to 6,505 leaked games (+305) and raised beat-shipped from 1.918 to 2.105:
-#: extra games make the clauses easier, as missing ones do. The ceiling is the midpoint
-#: between the observed 6,201 and that leaked count, 6,201 + 305 / 2 = 6,353 (rounded
-#: down), so a repeat of the measured leak fails here. A 105% band, mirroring the floor,
-#: would be 6,511 and let it through.
+#: through-week summaries carrying every bowl and CFP game (#100), took the 2026-09-02 run of
+#: the same seasons from 6,200 leak-free to 6,505 leaked games and raised beat-shipped from
+#: 1.918 to 2.105: extra games make the clauses easier, as missing ones do. The ceiling is the
+#: midpoint between the 6,201 of the 2026-11-26 rescore and that leaked 6,505:
+#: (6,201 + 6,505) / 2 = 6,353. It catches a full repeat of that leak; a partial one (say,
+#: only the CFP games) adds fewer games and passes this clause. A 105% band, mirroring the
+#: floor, would be 6,511 and let even the full leak through. Like the floor, it holds for the
+#: 2015-2025 gate seasons only: a gate run over other seasons re-derives both counts.
 GATE_MAX_GAMES = 6353
 
 

@@ -226,8 +226,9 @@ def test_the_gate_refuses_a_long_frame(monkeypatch):
     """Extra games flatter the other clauses too (the #100 leak raised beat-shipped), so too many fails."""
     from cfb_model_build.cfb_higher_models import hierarchical as h
 
-    # the ceiling sits between the observed leak-free count and the measured leaked one
-    assert h.GATE_MIN_GAMES < 6201 <= h.GATE_MAX_GAMES < 6505
+    # the midpoint of the observed leak-free count and the measured leaked one; moving it
+    # means re-deriving it, so the test has to change on purpose
+    assert h.GATE_MAX_GAMES == (6201 + 6505) // 2
 
     frame = pl.read_parquet(FIXTURE)
     oof = frame.with_columns(pl.Series("pred_margin", h.gate_baseline(frame)))

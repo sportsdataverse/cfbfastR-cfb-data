@@ -1,93 +1,134 @@
   pos_team: 99.8% of rows resolved to a team name
   def_pos_team: 99.8% of rows resolved to a team name
 pbp 2026: 156138 rows from 970 games
+espn_cfb_pbp: 3 unchanged asset(s) skipped, 0 uploaded
 2026: 138 coach-seasons, 138 cleanly attributed
 play_participants 2026: 145015 rows from 970 games
+espn_cfb_play_participants: 3 unchanged asset(s) skipped, 0 uploaded
 team_box 2026: 1798 rows from 970 games
+espn_cfb_team_box: 3 unchanged asset(s) skipped, 0 uploaded
 player_box 2026: 76450 rows from 970 games
+espn_cfb_player_box: 3 unchanged asset(s) skipped, 0 uploaded
 drives 2026: 21069 rows from 970 games
+espn_cfb_drives: 3 unchanged asset(s) skipped, 0 uploaded
 game_rosters 2026: 200074 rows from 970 games
+espn_cfb_game_rosters: 3 unchanged asset(s) skipped, 0 uploaded
 betting 2026: 899 rows from 970 games
+espn_cfb_betting: 3 unchanged asset(s) skipped, 0 uploaded
 schedules 2026: 899 rows from 970 games
+espn_cfb_schedules: 3 unchanged asset(s) skipped, 0 uploaded
 linescores 2026: 7292 rows from 970 games
-  power_index 401869546: ref fetch failed (HTTPError)
-  power_index 401869534: ref fetch failed (HTTPError)
-  power_index 401869532: ref fetch failed (HTTPError)
-  power_index 2026: 1799 rows, 7 cols
+espn_cfb_linescores: 3 unchanged asset(s) skipped, 0 uploaded
+  power_index 2026: 1802 rows, 7 cols
 
 === power_index: 0 failures ===
 injuries 2026: 0 rows from 970 games
   pos_team: 99.8% of rows resolved to a team name
 adv_team 2026: 1798 rows from 970 games
+espn_cfb_adv_team: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.9% of rows resolved to a team name
 adv_passing 2026: 2894 rows from 970 games
+espn_cfb_adv_passing: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.9% of rows resolved to a team name
 adv_rushing 2026: 10501 rows from 970 games
+espn_cfb_adv_rushing: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.9% of rows resolved to a team name
 adv_receiving 2026: 17324 rows from 970 games
+espn_cfb_adv_receiving: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 99.8% of rows resolved to a team name
 adv_defensive 2026: 1798 rows from 970 games
+espn_cfb_adv_defensive: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_turnover 2026: 1798 rows from 970 games
+espn_cfb_adv_turnover: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_drives 2026: 1798 rows from 970 games
+espn_cfb_adv_drives: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_situational 2026: 1798 rows from 970 games
+espn_cfb_adv_situational: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 99.8% of rows resolved to a team name
 adv_defensive_players 2026: 11097 rows from 970 games
+espn_cfb_adv_defensive_players: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_specialists 2026: 8084 rows from 970 games
+espn_cfb_adv_specialists: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.9% of rows resolved to a team name
 adv_player_usage 2026: 20898 rows from 970 games
+espn_cfb_adv_player_usage: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_position_group_usage 2026: 7203 rows from 970 games
+espn_cfb_adv_position_group_usage: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 99.9% of rows resolved to a team name
 adv_tackles 2026: 37203 rows from 970 games
+espn_cfb_adv_tackles: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 99.8% of rows resolved to a team name
 adv_position_group_tackles 2026: 6851 rows from 970 games
+espn_cfb_adv_position_group_tackles: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_team_usage 2026: 1798 rows from 970 games
+espn_cfb_adv_team_usage: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_drive_scripting 2026: 3596 rows from 970 games
+espn_cfb_adv_drive_scripting: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.5% of rows resolved to a team name
 usage_players 2026: 4610 rows from 970 games
+espn_cfb_usage_players: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 98.9% of rows resolved to a team name
 usage_position_groups 2026: 1101 rows from 970 games
+espn_cfb_usage_position_groups: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 99.4% of rows resolved to a team name
 usage_tackles 2026: 8813 rows from 970 games
+espn_cfb_usage_tackles: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 99.2% of rows resolved to a team name
 usage_position_group_tackles 2026: 1438 rows from 970 games
+espn_cfb_usage_position_group_tackles: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 98.8% of rows resolved to a team name
 usage_teams 2026: 241 rows from 970 games
+espn_cfb_usage_teams: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 98.8% of rows resolved to a team name
 usage_drive_scripting 2026: 482 rows from 970 games
+espn_cfb_usage_drive_scripting: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_st_kickers 2026: 3944 rows from 970 games
+espn_cfb_adv_st_kickers: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_st_punters 2026: 1862 rows from 970 games
+espn_cfb_adv_st_punters: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_st_returners 2026: 2741 rows from 970 games
+espn_cfb_adv_st_returners: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 100.0% of rows resolved to a team name
 adv_st_blocks 2026: 120 rows from 970 games
+espn_cfb_adv_st_blocks: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_st_team 2026: 1798 rows from 970 games
+espn_cfb_adv_st_team: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.4% of rows resolved to a team name
 usage_st_kickers 2026: 998 rows from 970 games
+espn_cfb_usage_st_kickers: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 98.7% of rows resolved to a team name
 usage_st_punters 2026: 318 rows from 970 games
+espn_cfb_usage_st_punters: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.5% of rows resolved to a team name
 usage_st_returners 2026: 934 rows from 970 games
+espn_cfb_usage_st_returners: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 100.0% of rows resolved to a team name
 usage_st_blocks 2026: 116 rows from 970 games
+espn_cfb_usage_st_blocks: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 98.8% of rows resolved to a team name
 usage_st_team 2026: 241 rows from 970 games
+espn_cfb_usage_st_team: 3 unchanged asset(s) skipped, 0 uploaded
   adv_team_gamelog 2026: 1798 rows, 94 cols
+espn_cfb_adv_team_gamelog: 3 unchanged asset(s) skipped, 0 uploaded
 
 === gamelog: 0 failures ===
   team_opponent_splits 2026: 1798 rows, 24 cols
+cfb_team_opponent_splits: 3 unchanged asset(s) skipped, 0 uploaded
 
 === team_opponent_splits: 0 failures ===
   metric_curves 2026: 18215 rows, 14 cols
+cfb_metric_curves: 3 unchanged asset(s) skipped, 0 uploaded
 
 === metric_curves: 0 failures ===
   paper_index_games 2026: 1794 rows, 17 cols
@@ -95,17 +136,22 @@ usage_st_team 2026: 241 rows from 970 games
 === paper_index_games: 0 failures ===
 qa 2026: 899 rows from 970 games
   cfb_schedules 2026: 3793 rows, 43 cols, fbs_game=774, fbs_participant=901, unplayed=0, ranked_sides=307
+cfb_schedules: 3 unchanged asset(s) skipped, 0 uploaded
 
 === cfb_schedules: 0 failures ===
   pos_team: 98.8% of rows resolved to a team name
 team_tendencies 2026: 241 rows from 970 games
+espn_cfb_team_tendencies: 3 unchanged asset(s) skipped, 0 uploaded
   coaches: 138 attributed team-seasons for 2026
   pos_team: 100.0% of rows resolved to a team name
 coach_tendencies 2026: 138 rows from 970 games
+espn_cfb_coach_tendencies: 3 unchanged asset(s) skipped, 0 uploaded
 cfb_rosters 2026: 26644 rows from 968/970 games | position 100.0% | division 100.0% | cfbd_recruit_ids 91.8% of 29305 cfbd athletes
+espn_cfb_rosters: 3 unchanged asset(s) skipped, 0 uploaded
 
 === cfb_rosters: 0 failures ===
   !! 2026: 1 of 764 games have an implausible mean EPA/play (|mean| > 0.5) -- suspect corrupt end-state yardlines; worst +0.66 in game 401860911
+espn_cfb_percentiles: 3 unchanged asset(s) skipped, 0 uploaded
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 537 rows
@@ -116,6 +162,7 @@ cfb_rosters 2026: 26644 rows from 968/970 games | position 100.0% | division 100
 
 === adjustment_ledger: 0 failures ===
   rolling_windows 2026: 29314 rows, 20 cols
+cfb_rolling_windows: 3 unchanged asset(s) skipped, 0 uploaded
 
 === rolling_windows: 0 failures ===
   cfb_ratings_weekly 2026: 1611 rows, 19 cols, 12 weekly snapshots
@@ -200,9 +247,11 @@ cfb_rosters 2026: 26644 rows from 968/970 games | position 100.0% | division 100
 
 === team_summaries_weekly: 0 failures ===
   defense_vs_position 2026: 962 rows, 25 cols
+cfb_defense_vs_position: 3 unchanged asset(s) skipped, 0 uploaded
 
 === defense_vs_position: 0 failures ===
   cfb_matchup_features 2026: 1675 rows, 45 cols
+cfb_matchup_features: 3 unchanged asset(s) skipped, 0 uploaded
 
 === matchup_features: 0 failures ===
 /mnt/sdv_repos/cfbfastR-cfb-data/python/cfb_data_build/matchup_features.py:507: UserWarning: Comparisons with None always result in null. Consider using `.is_null()` or `.is_not_null()`.
@@ -218,46 +267,45 @@ cfb_recruits: 1 unchanged asset(s) skipped, 0 uploaded
 
 === team_talent: 0 failures ===
   cfb_returning_production 2026: 236 rows
-cfb_returning_production: 1 unchanged asset(s) skipped, 0 uploaded
 
 === returning_production: 0 failures ===
   cfb_team_portal 2026: 240 rows
 cfb_team_portal: 1 unchanged asset(s) skipped, 0 uploaded
 
 === team_portal: 0 failures ===
-2026-11-29 08:04:06,926 INFO === season 2026 ===
-2026-11-29 08:04:07,502 INFO wrote cfb_teams_crosswalk_2026.parquet (827 rows, 11 cols)
-2026-11-29 08:04:19,628 INFO wrote cfb_schedule_crosswalk_2026.parquet (1690 rows, 11 cols)
-2026-11-29 08:04:19,628 INFO === rosters (current snapshot, season 2026) ===
-2026-11-29 08:04:25,879 INFO season 2026 rosters: 25/478 teams fetched (24 with players)
-2026-11-29 08:04:31,470 INFO season 2026 rosters: 50/478 teams fetched (47 with players)
-2026-11-29 08:04:37,204 INFO season 2026 rosters: 75/478 teams fetched (69 with players)
-2026-11-29 08:04:42,573 INFO season 2026 rosters: 100/478 teams fetched (93 with players)
-2026-11-29 08:04:48,768 INFO season 2026 rosters: 125/478 teams fetched (117 with players)
-2026-11-29 08:04:54,431 INFO season 2026 rosters: 150/478 teams fetched (142 with players)
-2026-11-29 08:05:00,228 INFO season 2026 rosters: 175/478 teams fetched (164 with players)
-2026-11-29 08:05:07,096 INFO season 2026 rosters: 200/478 teams fetched (187 with players)
-2026-11-29 08:05:13,054 INFO season 2026 rosters: 225/478 teams fetched (212 with players)
-2026-11-29 08:05:18,446 INFO season 2026 rosters: 250/478 teams fetched (237 with players)
-2026-11-29 08:05:25,365 INFO season 2026 rosters: 275/478 teams fetched (259 with players)
-2026-11-29 08:05:30,432 INFO season 2026 rosters: 300/478 teams fetched (281 with players)
-2026-11-29 08:05:36,098 INFO season 2026 rosters: 325/478 teams fetched (306 with players)
-2026-11-29 08:05:42,633 INFO season 2026 rosters: 350/478 teams fetched (330 with players)
-2026-11-29 08:05:48,629 INFO season 2026 rosters: 375/478 teams fetched (354 with players)
-2026-11-29 08:05:55,428 INFO season 2026 rosters: 400/478 teams fetched (378 with players)
-2026-11-29 08:06:00,929 INFO season 2026 rosters: 425/478 teams fetched (402 with players)
-2026-11-29 08:06:06,715 INFO season 2026 rosters: 450/478 teams fetched (427 with players)
-2026-11-29 08:06:13,103 INFO season 2026 rosters: 475/478 teams fetched (449 with players)
-2026-11-29 08:06:13,492 INFO season 2026 rosters: 478/478 teams fetched (451 with players)
-2026-11-29 08:06:13,537 INFO wrote cfb_rosters_crosswalk.parquet (47934 rows, 14 cols)
-2026-11-29 08:06:13,562 INFO wrote cfb_rosters_crosswalk_2026.parquet (47934 rows, 15 cols)
-2026-11-29 08:06:13,566 INFO wrote manifest cfb_crosswalk_in_data_repo.csv (50 rows)
-2026-11-29 08:06:13,566 INFO built 5 artifact(s) under cfb/crosswalk/parquet
-2026-11-29 08:06:14,580 INFO uploading 4 of 5 asset(s) to sportsdataverse/sportsdataverse-data@cfb_crosswalk (one at a time)
-2026-11-29 08:06:15,744 INFO   uploaded cfb_schedule_crosswalk_2026.parquet
-2026-11-29 08:06:17,085 INFO   uploaded cfb_rosters_crosswalk.parquet
-2026-11-29 08:06:18,418 INFO   uploaded cfb_rosters_crosswalk_2026.parquet
-2026-11-29 08:06:19,742 INFO   uploaded cfb_crosswalk_in_data_repo.csv
-2026-11-29 08:06:24,497 INFO published to sportsdataverse/sportsdataverse-data@cfb_crosswalk
+2026-11-29 11:40:16,286 INFO === season 2026 ===
+2026-11-29 11:40:16,860 INFO wrote cfb_teams_crosswalk_2026.parquet (827 rows, 11 cols)
+2026-11-29 11:40:28,871 INFO wrote cfb_schedule_crosswalk_2026.parquet (1690 rows, 11 cols)
+2026-11-29 11:40:28,871 INFO === rosters (current snapshot, season 2026) ===
+2026-11-29 11:40:34,416 INFO season 2026 rosters: 25/478 teams fetched (24 with players)
+2026-11-29 11:40:40,146 INFO season 2026 rosters: 50/478 teams fetched (49 with players)
+2026-11-29 11:40:44,853 INFO season 2026 rosters: 75/478 teams fetched (70 with players)
+2026-11-29 11:40:51,200 INFO season 2026 rosters: 100/478 teams fetched (93 with players)
+2026-11-29 11:40:58,777 INFO season 2026 rosters: 125/478 teams fetched (118 with players)
+2026-11-29 11:41:03,801 INFO season 2026 rosters: 150/478 teams fetched (141 with players)
+2026-11-29 11:41:08,741 INFO season 2026 rosters: 175/478 teams fetched (161 with players)
+2026-11-29 11:41:14,477 INFO season 2026 rosters: 200/478 teams fetched (186 with players)
+2026-11-29 11:41:20,282 INFO season 2026 rosters: 225/478 teams fetched (211 with players)
+2026-11-29 11:41:25,524 INFO season 2026 rosters: 250/478 teams fetched (234 with players)
+2026-11-29 11:41:30,785 INFO season 2026 rosters: 275/478 teams fetched (256 with players)
+2026-11-29 11:41:35,390 INFO season 2026 rosters: 300/478 teams fetched (279 with players)
+2026-11-29 11:41:40,626 INFO season 2026 rosters: 325/478 teams fetched (304 with players)
+2026-11-29 11:41:45,720 INFO season 2026 rosters: 350/478 teams fetched (328 with players)
+2026-11-29 11:41:51,487 INFO season 2026 rosters: 375/478 teams fetched (352 with players)
+2026-11-29 11:41:56,733 INFO season 2026 rosters: 400/478 teams fetched (377 with players)
+2026-11-29 11:42:03,573 INFO season 2026 rosters: 425/478 teams fetched (401 with players)
+2026-11-29 11:42:08,794 INFO season 2026 rosters: 450/478 teams fetched (424 with players)
+2026-11-29 11:42:13,767 INFO season 2026 rosters: 475/478 teams fetched (448 with players)
+2026-11-29 11:42:14,374 INFO season 2026 rosters: 478/478 teams fetched (451 with players)
+2026-11-29 11:42:14,422 INFO wrote cfb_rosters_crosswalk.parquet (47934 rows, 14 cols)
+2026-11-29 11:42:14,457 INFO wrote cfb_rosters_crosswalk_2026.parquet (47934 rows, 15 cols)
+2026-11-29 11:42:14,465 INFO wrote manifest cfb_crosswalk_in_data_repo.csv (50 rows)
+2026-11-29 11:42:14,465 INFO built 5 artifact(s) under cfb/crosswalk/parquet
+2026-11-29 11:42:15,545 INFO uploading 4 of 5 asset(s) to sportsdataverse/sportsdataverse-data@cfb_crosswalk (one at a time)
+2026-11-29 11:42:16,949 INFO   uploaded cfb_schedule_crosswalk_2026.parquet
+2026-11-29 11:42:18,284 INFO   uploaded cfb_rosters_crosswalk.parquet
+2026-11-29 11:42:19,526 INFO   uploaded cfb_rosters_crosswalk_2026.parquet
+2026-11-29 11:42:20,733 INFO   uploaded cfb_crosswalk_in_data_repo.csv
+2026-11-29 11:42:25,680 INFO published to sportsdataverse/sportsdataverse-data@cfb_crosswalk
 pin_guard: sportsdataverse-py bb1f71d3f9 matches this checkout's and main's uv.lock
 pushed: CFB Data Updated (Start: 2026 End: 2026) (attempt 1)

@@ -36,6 +36,8 @@ dependencies = [
 #   cfb_predict_games gains an opt-in model= (the closed_form default is unchanged), cfb_adjusted_epa and
 #   cfb_situational_stats change docstrings only, the cfb_pbp pass_depth/direction regex runs in cfb-raw; the
 #   rest adds functions or columns this repo does not call. cfb-raw stays at 12555e0354
+# 2026-11-29: locked to 9f434a6859 for sdv-py #1378 (cfb_special_teams_phase, read by stage 70). From c6db86673b it
+#   adds that one module and its parsed entry; no module this repo already calls changes. cfb-raw stays at 12555e0354
 sportsdataverse = { git = "https://github.com/sportsdataverse/sportsdataverse-py", branch = "main" }
 
 [dependency-groups]

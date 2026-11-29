@@ -44,6 +44,7 @@ Expected `col_name | col_type | col_description` for each per-game-compiled **se
 | [cfb_paper_index_games](#cfb_paper_index_games) | one row per (game, team), scored games only | 17 | `cfb_paper_index_games` |
 | [cfb_team_adjustment_ledger](#cfb_team_adjustment_ledger) | one row per (game, team) the adjusted-EPA fit rates | 27 | `cfb_team_adjustment_ledger` |
 | [cfb_adjusted_breakdowns](#cfb_adjusted_breakdowns) | one row per (season, team) the breakdown fit rates | 133 | `cfb_adjusted_breakdowns` |
+| [cfb_special_teams_phase](#cfb_special_teams_phase) | one row per (season, team) on either side of a kept punt or kickoff, or with a rated FG attempt | 30 | `cfb_special_teams_phase` |
 
 > † **Season-level summary datasets.** Unlike every table above (per-game `final`
 > JSON reshaped into a compiled season), these six are produced by
@@ -2243,3 +2244,44 @@ off/def raw; `iso_ppp` (EPA on successful plays) def raw. A team needs two or mo
 a slice to be rated in it.
 
 _Release tag: `cfb_adjusted_breakdowns`_
+
+### cfb_special_teams_phase
+
+Special teams by phase: one row per (season, team) for every team on either side of a kept punt or kickoff, or with a
+rated FG attempt (stage 70, `python/cfb_data_build/special_teams_phase.py`). The values are sdv-py
+`sportsdataverse.cfb.cfb_special_teams_phase` over the released pbp of the season's FBS-vs-FBS games (both schedule
+divisions `fbs`, every play type, game 401635537 removed); this repo adds the `season` column and the Int64 casts.
+Each phase is EPA per opportunity from the side of the team rated (the kicking team for punts and kickoffs, the
+returning team for punt and kick returns; kickoff rows carry the receiver as `pos_team`, so their EPA is negated for
+the kicking team), on plays outside garbage time by the score-margin rule, so every phase reads higher = better. The
+display value is shrunk toward the phase's league mean that season by `n / (n + k)`, `k` a frozen penalty in
+opportunities per phase fitted on 2014-2023 (punt 63.1, kickoff 160.2, punt return 215.6, kick return 119.5). No
+opponent adjustment. Descriptive and in-sample: each value uses the whole season.
+
+Reliability: every phase is low-reliability on one season (split-half reliability .16-.41 on 2014-2023). **Kick
+returns are the noisiest**: theirs is the one phase whose shrunk value is less reliable than the raw value on
+2014-2023 (.259 vs .267; it is higher on the 2024-2025 holdout, .188 vs .162). The phase is published, labelled as
+noisier; read a kick-return rank as a weak signal.
+
+| col_name | col_type | col_description |
+| --- | --- | --- |
+| season | integer | Season year. |
+| team_id | integer | ESPN team id (Int64). |
+| pos_team | character | The team's name as the pbp carries it. |
+| games | integer | The team's FBS-vs-FBS games in the season's pbp (FCS opponents are not counted). |
+| `<phase>_n` | integer | The team's opportunities in the phase (punts, kickoffs, punts received, kickoffs received); null when it has none. |
+| `<phase>_epa_raw` | double | Mean EPA per opportunity, from the rated team's side. |
+| `<phase>_epa_shrunk` | double | The display value: `m + n / (n + k) * (raw - m)`, `m` the phase's league mean that season. |
+| `<phase>_epa_per_game` | double | The shrunk deviation from the league mean times the team's opportunities per game: points per game over an average unit. |
+| `<phase>_rank` | double | Rank on `_shrunk`, highest first, average ties; a team not rated in the phase ranks after every rated team. |
+| st_epa_per_game | double | The sum of the four phases' `_epa_per_game` (a phase with no opportunities adds 0). |
+| st_rank | double | Rank on `st_epa_per_game`, highest first. |
+| fg_att | integer | FG attempts outside garbage time with EPA, a make probability and a kicker id; null when the team has none. |
+| fg_moe_raw | double | FG makes over expected per attempt (`fg_made - fg_make_prob`), the team's attempts. |
+| fg_moe_shrunk | double | The attempt-weighted mean of the team's kickers' shrunk makes over expected (beta-binomial prior of 118.6 attempts toward the season's league mean). |
+| fg_rank | double | Rank on `fg_moe_shrunk`, highest first, average ties; a team with no rated attempt ranks after every rated team. |
+
+Phases (`<phase>`): `punt`, `kickoff`, `punt_return`, `kick_return` (noisiest; see above). FG makes are not EPA and
+are not in `st_epa_per_game`.
+
+_Release tag: `cfb_special_teams_phase`_

@@ -163,6 +163,7 @@ KNOWN_UNPAIRED.update(
 #   paper_index_games  derived, cli.DERIVED; reads cfb/pbp (stage 67)
 #   adjustment_ledger  derived, cli.DERIVED; reads the pbp + schedule releases (stage 68)
 #   adjusted_breakdowns  derived, cli.DERIVED; reads the pbp + schedule releases (stage 69)
+#   special_teams_phase  derived, cli.DERIVED; reads the pbp + schedule releases (stage 70)
 NON_DATASET_STAGES: set[str] = {
     "adv_box",
     "team_summaries",
@@ -175,6 +176,7 @@ NON_DATASET_STAGES: set[str] = {
     "paper_index_games",
     "adjustment_ledger",
     "adjusted_breakdowns",
+    "special_teams_phase",
 }
 # --------------------------------------------------------------------------
 # End repo-specific data. Everything below is the shared engine.

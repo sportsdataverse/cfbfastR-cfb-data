@@ -26,6 +26,7 @@ from cfb_data_build.config import REGISTRY
 #   paper_index_games        cfb_paper_index_games -- each team's deserved-win share per scored game (sdv-py paper_index), stage 67
 #   adjustment_ledger        cfb_team_adjustment_ledger -- team_summaries' Adj EPA/Play game by game (sdv-py cfb_adjusted_epa_ledger), stage 68
 #   adjusted_breakdowns      cfb_adjusted_breakdowns -- success / down / half / play-type splits, adjusted and shrunk (sdv-py cfb_adjusted_breakdowns), stage 69
+#   special_teams_phase      cfb_special_teams_phase -- punt / kickoff / punt return / kick return EPA shrunk per phase, FG makes over expected (sdv-py cfb_special_teams_phase), stage 70
 DERIVED = (
     "gamelog",
     "team_opponent_splits",
@@ -39,6 +40,7 @@ DERIVED = (
     "paper_index_games",
     "adjustment_ledger",
     "adjusted_breakdowns",
+    "special_teams_phase",
 )
 
 # ESPN Football Power Index. Separate from DERIVED because these are fetched from

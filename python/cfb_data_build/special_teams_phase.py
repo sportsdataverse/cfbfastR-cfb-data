@@ -48,9 +48,20 @@ OUTPUT_SCHEMA: dict[str, pl.DataType] = {
 
 
 def fbs_plays(pbp: pl.DataFrame, schedule: pl.DataFrame) -> pl.DataFrame:
-    """The season's pbp rows of FBS-vs-FBS games (schedule divisions), bad games removed."""
-    if schedule.height == 0 or "home_division" not in schedule.columns:
+    """The season's pbp rows of FBS-vs-FBS games (schedule divisions), bad games removed.
+
+    Raises:
+        KeyError: a non-empty schedule without the division columns.
+    """
+    if schedule.height == 0:  # no schedule published yet: nothing is FBS-vs-FBS
         return pbp.clear()
+    missing = [
+        c
+        for c in ("game_id", "home_division", "away_division")
+        if c not in schedule.columns
+    ]
+    if missing:  # never read a schema change as "no FBS games"
+        raise KeyError(f"special_teams_phase: the schedule lacks {missing}")
     fbs = schedule.filter(
         (pl.col("home_division") == "fbs") & (pl.col("away_division") == "fbs")
     ).select(pl.col("game_id").cast(pl.Int64, strict=True))

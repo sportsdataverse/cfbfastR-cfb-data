@@ -134,3 +134,8 @@ def test_an_output_missing_a_column_fails_the_season(plays, monkeypatch) -> None
     )
     with pytest.raises(ValueError, match="lacks"):
         stage.special_teams_table(plays, 2025)
+
+
+def test_a_schedule_without_divisions_fails(pbp, schedule) -> None:
+    with pytest.raises(KeyError, match="home_division"):
+        stage.fbs_plays(pbp, schedule.drop("home_division"))

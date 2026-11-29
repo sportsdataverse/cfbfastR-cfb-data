@@ -231,14 +231,14 @@ RELEASE_NOTES: dict[str, str] = {
         "records home / away / neutral."
     ),
     "cfb_adjusted_breakdowns": (
-        "the seasons `sportsdataverse.analytics.paper_index` names"
         "College Football adjusted team breakdowns: ONE ROW PER TEAM PER SEASON "
         "(`season`, `team_id` Int64, `pos_team`) from "
         "`sportsdataverse.cfb.cfb_adjusted_breakdowns`, run on the same "
         "FBS-vs-FBS pass / rush frame as espn_cfb_team_summaries (garbage time "
         "dropped by the score-margin rule). For each published breakdown "
         "(EPA and success rate on all plays, passes and rushes; early, "
-        "standard, passing and late downs; first half and quarters; explosive "
+        "standard, passing and late downs; first half, first and second "
+        "quarters; explosive "
         "rate; EPA on successful plays) and side (`off` / `def`): `_raw` (the "
         "team's mean), `_adj` (opponent-adjusted, on the same scale; null when "
         "the breakdown is published raw because adjusting did not make it more "

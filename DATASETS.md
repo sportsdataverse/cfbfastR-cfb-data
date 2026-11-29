@@ -2231,8 +2231,8 @@ is reliable enough; otherwise not published). Descriptive and in-sample: each va
 | `<breakdown>_<side>_raw` | double | The team's mean of the breakdown's response over its plays in the slice (`side` `off`: its offense; `def`: what its defense allowed). |
 | `<breakdown>_<side>_adj` | double | The opponent-adjusted value on the same scale (league mean of the slice + the team's residual); null for every team when the breakdown is published raw. |
 | `<breakdown>_<side>_shrunk` | double | The display value: `m + n / (n + k) * (v - m)`, `v` the adjusted value (or raw when published raw), `m` the slice's league mean, `k` a frozen penalty in plays per breakdown and side. |
-| `<breakdown>_<side>_n` | integer | The team's plays in the slice on that side. |
-| `<breakdown>_<side>_rank` | double | Rank on `_shrunk` among the season's teams: offense highest first, defense lowest first; average ties; an unrated team ranks last. |
+| `<breakdown>_<side>_n` | integer | The team's plays in the slice on that side; null when the team is not rated in this breakdown. |
+| `<breakdown>_<side>_rank` | double | Rank on `_shrunk` among the teams rated in this breakdown: offense highest first, defense lowest first; average ties; null when the team is not rated in it (as are `_raw`, `_adj` and `_shrunk`). |
 
 Breakdowns (response; slice) and the sides published, with the published value: `epa_all` (EPA; all plays) off/def
 adjusted; `success_all` (EPA success flag; all) off/def adjusted; `epa_early_down` (1st-2nd down) off/def adjusted;

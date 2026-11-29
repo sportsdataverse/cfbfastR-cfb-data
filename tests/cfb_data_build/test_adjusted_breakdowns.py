@@ -9,6 +9,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 from sportsdataverse.cfb import cfb_adjusted_breakdowns, cfb_adjusted_epa
 
 from cfb_data_build import adjusted_breakdowns as stage
@@ -39,10 +40,13 @@ def test_values_are_sdv_pys_unchanged(plays, table) -> None:
     direct = cfb_adjusted_breakdowns(plays).with_columns(
         pl.col("team_id").cast(pl.Int64)
     )
-    joined = table.join(direct, on="team_id", how="inner", suffix="_sdv")
-    assert joined.height == table.height
-    for c in ("epa_all_off_shrunk", "success_rush_def_adj", "epa_q2_def_raw"):
-        assert (joined[c] - joined[f"{c}_sdv"]).abs().max() < 1e-12
+    # every column, nulls included: only the season column, the Int64 casts and the order are the producer's
+    expected = direct.select(table.columns[1:]).with_columns(
+        pl.col(c).cast(stage.OUTPUT_SCHEMA[c]) for c in table.columns[1:]
+    )
+    assert_frame_equal(
+        table.drop("season").sort("team_id"), expected.sort("team_id"), abs_tol=1e-12
+    )
 
 
 def test_epa_all_adjusted_equals_the_summaries_fit(plays, table) -> None:
@@ -83,6 +87,19 @@ def test_a_season_with_no_plays_is_the_empty_schema(monkeypatch) -> None:
 
     monkeypatch.setattr(cfb, "load_cfb_pbp", lambda seasons: pl.DataFrame())
     out = stage.build_adjusted_breakdowns(2027)
+    assert out.height == 0 and dict(out.schema) == stage.OUTPUT_SCHEMA
+
+
+def test_a_season_with_no_fbs_vs_fbs_play_is_the_empty_schema(
+    plays, monkeypatch
+) -> None:
+    import sportsdataverse.cfb as cfb
+
+    # plays exist (e.g. only FBS-vs-FCS games so far) but the summaries input keeps none
+    monkeypatch.setattr(cfb, "load_cfb_pbp", lambda seasons: plays)
+    monkeypatch.setattr(cfb, "load_cfb_schedule", lambda seasons: pl.DataFrame())
+    monkeypatch.setattr(stage, "prepare_plays_input", lambda p, s, y: p.clear())
+    out = stage.build_adjusted_breakdowns(2025)
     assert out.height == 0 and dict(out.schema) == stage.OUTPUT_SCHEMA
 
 

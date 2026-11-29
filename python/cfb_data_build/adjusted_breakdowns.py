@@ -29,7 +29,8 @@ _SUFFIXES: dict[str, pl.DataType] = {
 }
 
 #: ``cfb_adjusted_breakdowns``, in column order: season, ids, then five columns per
-#: published (breakdown, side).
+#: published (breakdown, side). DATASETS.md lists the published set by hand: update it on a
+#: pin bump that changes sdv-py's published breakdowns (the schema test pins the count).
 OUTPUT_SCHEMA: dict[str, pl.DataType] = {
     "season": pl.Int64,
     "team_id": pl.Int64,

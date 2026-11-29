@@ -103,7 +103,11 @@ def test_wired_as_a_derived_dataset_on_its_tag() -> None:
 def test_a_season_with_no_plays_is_the_empty_schema(monkeypatch) -> None:
     import sportsdataverse.cfb as cfb
 
+    def no_schedule_read(seasons):
+        raise AssertionError("an empty pbp must return before the schedule is read")
+
     monkeypatch.setattr(cfb, "load_cfb_pbp", lambda seasons: pl.DataFrame())
+    monkeypatch.setattr(cfb, "load_cfb_schedule", no_schedule_read)
     out = stage.build_special_teams_phase(2027)
     assert out.height == 0 and dict(out.schema) == stage.OUTPUT_SCHEMA
 
@@ -125,6 +129,12 @@ def test_the_builder_reads_the_releases_through_the_same_frame(
     monkeypatch.setattr(cfb, "load_cfb_pbp", lambda seasons: pbp)
     monkeypatch.setattr(cfb, "load_cfb_schedule", lambda seasons: schedule)
     assert_frame_equal(stage.build_special_teams_phase(2025), table)
+
+
+def test_no_kept_special_teams_play_is_the_empty_schema(plays) -> None:
+    # sdv-py returns zero rows; the producer still publishes the documented schema
+    out = stage.special_teams_table(plays.clear(), 2025)
+    assert out.height == 0 and dict(out.schema) == stage.OUTPUT_SCHEMA
 
 
 def test_an_output_missing_a_column_fails_the_season(plays, monkeypatch) -> None:

@@ -66,7 +66,6 @@ def fbs_plays(pbp: pl.DataFrame, schedule: pl.DataFrame) -> pl.DataFrame:
         (pl.col("home_division") == "fbs") & (pl.col("away_division") == "fbs")
     ).select(pl.col("game_id").cast(pl.Int64, strict=True))
     plays = pbp.with_columns(pl.col("game_id").cast(pl.Int64, strict=True))
-    assert plays.schema["game_id"] == fbs.schema["game_id"]
     bad = [int(g) for g in _BAD_GAME_IDS]
     return plays.join(fbs, on="game_id", how="semi").filter(
         ~pl.col("game_id").is_in(bad)
@@ -79,9 +78,7 @@ def special_teams_table(plays: pl.DataFrame, season: int) -> pl.DataFrame:
     Raises:
         ValueError: the sdv-py output lacks a published column.
     """
-    out = cfb_special_teams_phase(plays)
-    if out.height == 0:  # no kept punt, kickoff or rated FG attempt
-        return pl.DataFrame(schema=OUTPUT_SCHEMA)
+    out = cfb_special_teams_phase(plays)  # zero rows cast to the empty schema below
     missing = [c for c in OUTPUT_SCHEMA if c != "season" and c not in out.columns]
     if missing:  # a renamed sdv-py column must fail the season, not publish as nulls
         raise ValueError(f"special_teams_phase {season}: the output lacks {missing}")

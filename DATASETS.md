@@ -2273,13 +2273,13 @@ noisier; read a kick-return rank as a weak signal.
 | `<phase>_epa_raw` | double | Mean EPA per opportunity, from the rated team's side. |
 | `<phase>_epa_shrunk` | double | The display value: `m + n / (n + k) * (raw - m)`, `m` the phase's league mean that season. |
 | `<phase>_epa_per_game` | double | The shrunk deviation from the league mean times the team's opportunities per game: points per game over an average unit. |
-| `<phase>_rank` | double | Rank on `_shrunk`, highest first, average ties; a team not rated in the phase ranks after every rated team. |
+| `<phase>_rank` | double | Rank on `_shrunk`, highest first, average ties. A team not rated in the phase gets a trailing rank (n + 1, n + 2, ... in team-id order, no meaning): filter on `<phase>_n` not null. |
 | st_epa_per_game | double | The sum of the four phases' `_epa_per_game` (a phase with no opportunities adds 0). |
 | st_rank | double | Rank on `st_epa_per_game`, highest first. |
 | fg_att | integer | FG attempts outside garbage time with EPA, a make probability and a kicker id; null when the team has none. |
 | fg_moe_raw | double | FG makes over expected per attempt (`fg_made - fg_make_prob`), the team's attempts. |
 | fg_moe_shrunk | double | The attempt-weighted mean of the team's kickers' shrunk makes over expected (beta-binomial prior of 118.6 attempts toward the season's league mean). |
-| fg_rank | double | Rank on `fg_moe_shrunk`, highest first, average ties; a team with no rated attempt ranks after every rated team. |
+| fg_rank | double | Rank on `fg_moe_shrunk`, highest first, average ties. A team with no rated attempt gets a trailing rank (no meaning): filter on `fg_att` not null. |
 
 Phases (`<phase>`): `punt`, `kickoff`, `punt_return`, `kick_return` (noisiest; see above). FG makes are not EPA and
 are not in `st_epa_per_game`.

@@ -19,7 +19,7 @@ schedules 2026: 899 rows from 970 games
 espn_cfb_schedules: 3 unchanged asset(s) skipped, 0 uploaded
 linescores 2026: 7292 rows from 970 games
 espn_cfb_linescores: 3 unchanged asset(s) skipped, 0 uploaded
-  power_index 2026: 1802 rows, 7 cols
+  power_index 2026: 1804 rows, 7 cols
 
 === power_index: 0 failures ===
 injuries 2026: 0 rows from 970 games
@@ -135,8 +135,7 @@ cfb_metric_curves: 3 unchanged asset(s) skipped, 0 uploaded
 
 === paper_index_games: 0 failures ===
 qa 2026: 899 rows from 970 games
-  cfb_schedules 2026: 3793 rows, 43 cols, fbs_game=774, fbs_participant=901, unplayed=0, ranked_sides=307
-cfb_schedules: 3 unchanged asset(s) skipped, 0 uploaded
+  cfb_schedules 2026: 3793 rows, 43 cols, fbs_game=775, fbs_participant=902, unplayed=0, ranked_sides=307
 
 === cfb_schedules: 0 failures ===
   pos_team: 98.8% of rows resolved to a team name
@@ -161,11 +160,18 @@ espn_cfb_percentiles: 3 unchanged asset(s) skipped, 0 uploaded
   adjustment_ledger 2026: 1528 rows, 27 cols
 
 === adjustment_ledger: 0 failures ===
+  adjusted_breakdowns 2026: 138 rows, 133 cols
+
+=== adjusted_breakdowns: 0 failures ===
+  special_teams_phase 2026: 138 rows, 30 cols
+cfb_special_teams_phase: 3 unchanged asset(s) skipped, 0 uploaded
+
+=== special_teams_phase: 0 failures ===
   rolling_windows 2026: 29314 rows, 20 cols
 cfb_rolling_windows: 3 unchanged asset(s) skipped, 0 uploaded
 
 === rolling_windows: 0 failures ===
-  cfb_ratings_weekly 2026: 1611 rows, 19 cols, 12 weekly snapshots
+  cfb_ratings_weekly 2026: 1749 rows, 19 cols, 13 weekly snapshots
 
 === ratings_weekly: 0 failures ===
 [summaries 2026] percentiles: 99 rows
@@ -243,20 +249,26 @@ cfb_rolling_windows: 3 unchanged asset(s) skipped, 0 uploaded
 [summaries 2026] rushing: 1525 rows
 [summaries 2026] receiving: 2254 rows
 [summaries 2026] league_averages: 890 rows
-  cfb_team_summaries_weekly 2026: 1611 rows, 789 cols, 12 weekly snapshots
+  !! 2026: 1 of 764 games have an implausible mean EPA/play (|mean| > 0.5) -- suspect corrupt end-state yardlines; worst +0.66 in game 401860911
+[summaries 2026] percentiles: 99 rows
+[summaries 2026] team_summaries: 138 rows
+[summaries 2026] passing: 537 rows
+[summaries 2026] rushing: 1571 rows
+[summaries 2026] receiving: 2304 rows
+[summaries 2026] league_averages: 890 rows
+  cfb_team_summaries_weekly 2026: 1749 rows, 789 cols, 13 weekly snapshots
 
 === team_summaries_weekly: 0 failures ===
   defense_vs_position 2026: 962 rows, 25 cols
 cfb_defense_vs_position: 3 unchanged asset(s) skipped, 0 uploaded
 
 === defense_vs_position: 0 failures ===
-  cfb_matchup_features 2026: 1675 rows, 45 cols
-cfb_matchup_features: 3 unchanged asset(s) skipped, 0 uploaded
+  cfb_matchup_features 2026: 1677 rows, 45 cols
 
 === matchup_features: 0 failures ===
 /mnt/sdv_repos/cfbfastR-cfb-data/python/cfb_data_build/matchup_features.py:507: UserWarning: Comparisons with None always result in null. Consider using `.is_null()` or `.is_not_null()`.
   prior = secs.filter(pl.col("play_date") < date)["sec_since_prev"]
-  cfb_matchup_line 2026: 774 rows, 268 cols
+  cfb_matchup_line 2026: 775 rows, 268 cols
 
 === matchup_line: 0 failures ===
   cfb_recruits 2026: 4453 rows
@@ -273,39 +285,15 @@ cfb_recruits: 1 unchanged asset(s) skipped, 0 uploaded
 cfb_team_portal: 1 unchanged asset(s) skipped, 0 uploaded
 
 === team_portal: 0 failures ===
-2026-11-29 11:40:16,286 INFO === season 2026 ===
-2026-11-29 11:40:16,860 INFO wrote cfb_teams_crosswalk_2026.parquet (827 rows, 11 cols)
-2026-11-29 11:40:28,871 INFO wrote cfb_schedule_crosswalk_2026.parquet (1690 rows, 11 cols)
-2026-11-29 11:40:28,871 INFO === rosters (current snapshot, season 2026) ===
-2026-11-29 11:40:34,416 INFO season 2026 rosters: 25/478 teams fetched (24 with players)
-2026-11-29 11:40:40,146 INFO season 2026 rosters: 50/478 teams fetched (49 with players)
-2026-11-29 11:40:44,853 INFO season 2026 rosters: 75/478 teams fetched (70 with players)
-2026-11-29 11:40:51,200 INFO season 2026 rosters: 100/478 teams fetched (93 with players)
-2026-11-29 11:40:58,777 INFO season 2026 rosters: 125/478 teams fetched (118 with players)
-2026-11-29 11:41:03,801 INFO season 2026 rosters: 150/478 teams fetched (141 with players)
-2026-11-29 11:41:08,741 INFO season 2026 rosters: 175/478 teams fetched (161 with players)
-2026-11-29 11:41:14,477 INFO season 2026 rosters: 200/478 teams fetched (186 with players)
-2026-11-29 11:41:20,282 INFO season 2026 rosters: 225/478 teams fetched (211 with players)
-2026-11-29 11:41:25,524 INFO season 2026 rosters: 250/478 teams fetched (234 with players)
-2026-11-29 11:41:30,785 INFO season 2026 rosters: 275/478 teams fetched (256 with players)
-2026-11-29 11:41:35,390 INFO season 2026 rosters: 300/478 teams fetched (279 with players)
-2026-11-29 11:41:40,626 INFO season 2026 rosters: 325/478 teams fetched (304 with players)
-2026-11-29 11:41:45,720 INFO season 2026 rosters: 350/478 teams fetched (328 with players)
-2026-11-29 11:41:51,487 INFO season 2026 rosters: 375/478 teams fetched (352 with players)
-2026-11-29 11:41:56,733 INFO season 2026 rosters: 400/478 teams fetched (377 with players)
-2026-11-29 11:42:03,573 INFO season 2026 rosters: 425/478 teams fetched (401 with players)
-2026-11-29 11:42:08,794 INFO season 2026 rosters: 450/478 teams fetched (424 with players)
-2026-11-29 11:42:13,767 INFO season 2026 rosters: 475/478 teams fetched (448 with players)
-2026-11-29 11:42:14,374 INFO season 2026 rosters: 478/478 teams fetched (451 with players)
-2026-11-29 11:42:14,422 INFO wrote cfb_rosters_crosswalk.parquet (47934 rows, 14 cols)
-2026-11-29 11:42:14,457 INFO wrote cfb_rosters_crosswalk_2026.parquet (47934 rows, 15 cols)
-2026-11-29 11:42:14,465 INFO wrote manifest cfb_crosswalk_in_data_repo.csv (50 rows)
-2026-11-29 11:42:14,465 INFO built 5 artifact(s) under cfb/crosswalk/parquet
-2026-11-29 11:42:15,545 INFO uploading 4 of 5 asset(s) to sportsdataverse/sportsdataverse-data@cfb_crosswalk (one at a time)
-2026-11-29 11:42:16,949 INFO   uploaded cfb_schedule_crosswalk_2026.parquet
-2026-11-29 11:42:18,284 INFO   uploaded cfb_rosters_crosswalk.parquet
-2026-11-29 11:42:19,526 INFO   uploaded cfb_rosters_crosswalk_2026.parquet
-2026-11-29 11:42:20,733 INFO   uploaded cfb_crosswalk_in_data_repo.csv
-2026-11-29 11:42:25,680 INFO published to sportsdataverse/sportsdataverse-data@cfb_crosswalk
-pin_guard: sportsdataverse-py bb1f71d3f9 matches this checkout's and main's uv.lock
-pushed: CFB Data Updated (Start: 2026 End: 2026) (attempt 1)
+2026-11-30 07:56:49,528 INFO === season 2026 ===
+2026-11-30 07:56:50,094 INFO wrote cfb_teams_crosswalk_2026.parquet (827 rows, 11 cols)
+2026-11-30 07:57:01,561 INFO wrote cfb_schedule_crosswalk_2026.parquet (1689 rows, 11 cols)
+2026-11-30 07:57:01,565 INFO wrote manifest cfb_crosswalk_in_data_repo.csv (50 rows)
+2026-11-30 07:57:01,565 INFO built 3 artifact(s) under cfb/crosswalk/parquet
+2026-11-30 07:57:02,648 INFO uploading 2 of 3 asset(s) to sportsdataverse/sportsdataverse-data@cfb_crosswalk (one at a time)
+2026-11-30 07:57:03,984 INFO   uploaded cfb_schedule_crosswalk_2026.parquet
+2026-11-30 07:57:05,375 INFO   uploaded cfb_crosswalk_in_data_repo.csv
+2026-11-30 07:57:11,211 INFO published to sportsdataverse/sportsdataverse-data@cfb_crosswalk
+pin_guard: sportsdataverse-py 9f434a6859 matches this checkout's and main's uv.lock
+push rejected (attempt 1); syncing with origin
+pushed: CFB Data Updated (Start: 2026 End: 2026) (attempt 2)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import traceback
 
 import argparse
 
@@ -80,6 +81,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--dataset",
         required=True,
+        nargs="+",
+        help="one or more datasets, built in order in this process",
         choices=sorted(REGISTRY)
         + [
             "summaries",
@@ -164,6 +167,32 @@ def _run_derived(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
+    if len(args.dataset) == 1:
+        args.dataset = args.dataset[0]
+        return _main_one(ap, args)
+    # Several datasets, ONE process: the usage-box datasets are sections of one
+    # create_usage_box call per final, memoised per process (build._USAGE_CACHE),
+    # so building them together computes it once per final instead of once per
+    # dataset (~2 h of a back season's ~3 h when the driver ran one per process).
+    # One failure does not cost the rest, as in _shim.run_many.
+    failed: list[str] = []
+    for dataset in args.dataset:
+        print(f"::group::{dataset}", flush=True)
+        try:
+            if _main_one(ap, argparse.Namespace(**{**vars(args), "dataset": dataset})):
+                failed.append(dataset)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            print(f"::warning ::{dataset} failed", flush=True)
+            failed.append(dataset)
+        finally:
+            print("::endgroup::", flush=True)
+    for dataset in failed:
+        print(f"::error ::{dataset} failed", flush=True)
+    return 1 if failed else 0
+
+
+def _main_one(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.through_week is not None:
         if args.dataset != "summaries":
             ap.error("--through-week only applies to --dataset summaries")

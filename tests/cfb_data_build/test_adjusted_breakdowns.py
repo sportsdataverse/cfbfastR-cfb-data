@@ -118,3 +118,30 @@ def test_an_output_missing_a_column_fails_the_season(plays, monkeypatch) -> None
     )
     with pytest.raises(ValueError, match="lacks"):
         stage.breakdowns_table(plays, 2025)
+
+
+def test_the_daily_driver_builds_stages_69_and_70_after_the_ledger() -> None:
+    # both read the released pbp + unified schedule: after the ledger, skipped when that schedule failed
+    import re
+
+    sh = (
+        Path(__file__).resolve().parents[2] / "scripts" / "daily_cfb_processor.sh"
+    ).read_text(encoding="utf-8")
+    assert re.search(
+        r'(?m)^PY_BREAKDOWNS="adjusted_breakdowns special_teams_phase"$', sh
+    )
+    line = lambda pattern: re.search(pattern, sh, re.M).start()  # noqa: E731  (anchored: a commented-out line fails)
+    pbp = line(r'^      run_py "\$PY_FIRST" --publish$')
+    schedules = line(r"^    for ds in \$PY_UNIFIED_SCHEDULES; do")
+    ledger = line(
+        r'^    for ds in \$PY_LEDGER; do run_py "\$ds" --no-fetch --publish; done$'
+    )
+    guard = line(
+        r'^    if \[ "\$SCHED_OK" = 1 \]; then\n      for ds in \$PY_BREAKDOWNS; do'
+    )
+    breakdowns = line(
+        r'^      for ds in \$PY_BREAKDOWNS; do run_py "\$ds" --no-fetch --publish; done$'
+    )
+    assert pbp < schedules < ledger < guard < breakdowns
+    derived = re.search(r'(?m)^PY_DERIVED="([^"]*)"', sh).group(1).split()
+    assert not {"adjusted_breakdowns", "special_teams_phase"} & set(derived)

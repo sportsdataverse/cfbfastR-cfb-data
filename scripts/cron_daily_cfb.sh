@@ -61,7 +61,7 @@ fi
 
 # The raw scrape just wrote this season's finals locally; read them there
 # instead of re-fetching ~1,000 files from GitHub.
-export CFB_FINAL_CACHE=/mnt/sdv_repos/cfbfastR-cfb-raw/cfb/json/final
+export CFB_FINAL_CACHE="${CFB_FINAL_CACHE:-/mnt/sdv_repos/cfbfastR-cfb-raw/cfb/json/final}"  # overridable: a local Windows rebuild points it at its own checkout
 # Python never sees ~/.Renviron (only R does); read the key at call time.
 CFBD_API_KEY=$(sed -n 's/^CFBD_API_KEY *= *//p' ~/.Renviron | tr -d "\"'" | head -1)
 export CFBD_API_KEY

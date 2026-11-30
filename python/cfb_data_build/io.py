@@ -18,6 +18,7 @@ git-ignored (they bloat the tree and the release is the distribution channel).
 from __future__ import annotations
 
 import gzip
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,35 +36,66 @@ RDS_CLASS: tuple[str, ...] = ("data.table", "data.frame")
 #: text (parity audit P1-8, 2026-10-31), so a join across tags raised or matched
 #: nothing. Add a key here to pin it; :func:`write_dataset` casts it and
 #: :func:`assert_int64_ids` refuses to upload a parquet that drifted.
-INT64_IDS: tuple[str, ...] = ("team_id",)
+#: ``player_id`` (the ESPN athlete id) joined it 2026-11-30 (ACC-2026-0088): it was
+#: text in the ``adv_*``/``usage_*`` tags and Int64 in passing/rushing/receiving.
+INT64_IDS: tuple[str, ...] = ("team_id", "player_id")
+
+#: Suffix-matched ids pinned the same way: every ``*_player_id`` role column
+#: (text in ``espn_cfb_play_participants``, Int64 in pbp). Every ESPN value in all
+#: 1,609 committed season parquets parsed as an integer when this was added (max
+#: 50,075,307, inside int32, so the rds stays an R integer). The plural
+#: ``*_player_ids`` list columns do not match and stay JSON text.
+INT64_ID_SUFFIXES: tuple[str, ...] = ("_player_id",)
+#: ... including numbered repeats (pbp ``sack_player_id2``), which were Null-typed in some seasons.
+_INT64_ID_SUFFIX_RE = re.compile(r"_player_id\d*$")
+
+#: Other providers' player ids share the suffix but are not ESPN athlete ids and
+#: are not integers (``cfb_players_crosswalk.yahoo_player_id`` is ``ncaaf.p.243714``).
+FOREIGN_ID_PREFIXES: tuple[str, ...] = ("cbs_", "yahoo_", "fox_", "ncaa_", "cfbd_", "pff_")
+
+
+def _int64_id_cols(names) -> list[str]:
+    """The columns of ``names`` that :data:`INT64_IDS` / :data:`INT64_ID_SUFFIXES` pin."""
+    return [
+        c
+        for c in names
+        if c in INT64_IDS
+        or (_INT64_ID_SUFFIX_RE.search(c) is not None and not c.startswith(FOREIGN_ID_PREFIXES))
+    ]
 
 
 def conform_ids(df: pl.DataFrame) -> pl.DataFrame:
-    """Cast every :data:`INT64_IDS` column to Int64.
+    """Cast every pinned id column (:data:`INT64_IDS` + the ``*_player_id`` roles) to Int64.
 
     Text is parsed as an integer, strictly: ``"2.0"`` or ``"UNK"`` raises rather
     than nulling a join key, and nothing goes through float. A float id raises
     too -- it would have to be fixed where it became a float.
     """
     casts = []
-    for col in INT64_IDS:
-        dtype = df.schema.get(col)
-        if dtype is None or dtype == pl.Int64:
+    for col in _int64_id_cols(df.columns):
+        dtype = df.schema[col]
+        if dtype == pl.Int64:
             continue
         if dtype.is_float():
             raise TypeError(
                 f"{col} is {dtype}; cast the id to an integer at its source"
             )
+        if dtype == pl.String:
+            s = df[col]
+            bad = s.filter(s.is_not_null() & s.cast(pl.Int64, strict=False).is_null())
+            if bad.len():
+                raise pl.exceptions.InvalidOperationError(
+                    f"{col}: {bad.len()} non-integer id value(s), e.g. "
+                    f"{bad.unique(maintain_order=True).head(5).to_list()}"
+                )
         casts.append(pl.col(col).cast(pl.Int64, strict=True))
     return df.with_columns(casts) if casts else df
 
 
 def assert_int64_ids(parquet: str | Path) -> None:
-    """Raise unless every :data:`INT64_IDS` column in ``parquet`` is Int64."""
+    """Raise unless every pinned id column (:func:`conform_ids`) in ``parquet`` is Int64."""
     schema = pl.read_parquet_schema(parquet)
-    bad = {
-        c: str(schema[c]) for c in INT64_IDS if c in schema and schema[c] != pl.Int64
-    }
+    bad = {c: str(schema[c]) for c in _int64_id_cols(schema) if schema[c] != pl.Int64}
     if bad:
         raise TypeError(f"{parquet}: id column(s) must be Int64, got {bad}")
 

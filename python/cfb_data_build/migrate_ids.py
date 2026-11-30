@@ -25,7 +25,7 @@ from pathlib import Path
 import polars as pl
 
 from cfb_data_build.config import SUMMARIES_REGISTRY, DatasetSpec
-from cfb_data_build.io import INT64_IDS, conform_ids, dataset_stem, write_dataset
+from cfb_data_build.io import _int64_id_cols, conform_ids, dataset_stem, write_dataset
 from cfb_data_build.publish import PUBLISH_REPOS, publish_dataset
 from cfb_data_build.recruiting import RECRUITING_SPECS
 
@@ -76,7 +76,7 @@ def migrate(spec: DatasetSpec, base: Path, *, publish: bool, repo: str) -> list[
                 check=True,
             )  # fmt: skip
             df = pl.read_parquet(Path(tmp) / f"{name}.parquet")
-            if all(df.schema.get(c) in (None, pl.Int64) for c in INT64_IDS):
+            if all(df.schema[c] == pl.Int64 for c in _int64_id_cols(df.columns)):
                 continue
             df = conform_ids(df)
             if f"{name}.rds" in names:  # the tag ships all three formats

@@ -174,21 +174,23 @@ def main(argv: list[str] | None = None) -> int:
     # create_usage_box call per final, memoised per process (build._USAGE_CACHE),
     # so building them together computes it once per final instead of once per
     # dataset (~2 h of a back season's ~3 h when the driver ran one per process).
-    # One failure does not cost the rest, as in _shim.run_many.
+    # One failure does not cost the rest, as in _shim.run_many -- including a
+    # per-dataset usage error (ap.error raises SystemExit, not Exception).
+    seasons = f"{args.start_year}-{args.end_year}"
     failed: list[str] = []
     for dataset in args.dataset:
         print(f"::group::{dataset}", flush=True)
         try:
             if _main_one(ap, argparse.Namespace(**{**vars(args), "dataset": dataset})):
                 failed.append(dataset)
-        except Exception:  # noqa: BLE001
+        except (Exception, SystemExit):  # noqa: BLE001
             traceback.print_exc()
-            print(f"::warning ::{dataset} failed", flush=True)
+            print(f"::warning ::{dataset} ({seasons}) failed", flush=True)
             failed.append(dataset)
         finally:
             print("::endgroup::", flush=True)
     for dataset in failed:
-        print(f"::error ::{dataset} failed", flush=True)
+        print(f"::error ::{dataset} ({seasons}) failed", flush=True)
     return 1 if failed else 0
 
 

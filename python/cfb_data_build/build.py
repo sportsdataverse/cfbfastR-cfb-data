@@ -172,9 +172,9 @@ def build_dataset_frame(
     raise ValueError(f"{spec.dataset}: spec has neither block nor reshaper")
 
 
-# Usage box per game, memoised for the PROCESS so the twelve usage datasets of
-# a season compute it once per final (the daily driver builds one dataset per
-# invocation, so this mostly pays off inside a single multi-dataset build).
+# Usage box per game, memoised for the PROCESS so the 22 usage datasets of a
+# season compute it once per final. The daily driver builds them in one
+# invocation (`--dataset $PY_USAGE`); one process per dataset recomputed it 22x.
 _USAGE_CACHE: dict[int, dict[str, list[dict[str, Any]]]] = {}
 
 

@@ -30,6 +30,43 @@ from sportsdataverse._rds import write_rds
 # no custom S3 stamp — so mirror that class vector rather than a ``*_data`` one.
 RDS_CLASS: tuple[str, ...] = ("data.table", "data.frame")
 
+#: Join keys every release publishes as Int64, the dtype ``espn_cfb_team_box``,
+#: ``espn_cfb_rosters`` and pbp already use. Eleven tags shipped ``team_id`` as
+#: text (parity audit P1-8, 2026-10-31), so a join across tags raised or matched
+#: nothing. Add a key here to pin it; :func:`write_dataset` casts it and
+#: :func:`assert_int64_ids` refuses to upload a parquet that drifted.
+INT64_IDS: tuple[str, ...] = ("team_id",)
+
+
+def conform_ids(df: pl.DataFrame) -> pl.DataFrame:
+    """Cast every :data:`INT64_IDS` column to Int64.
+
+    Text is parsed as an integer, strictly: ``"2.0"`` or ``"UNK"`` raises rather
+    than nulling a join key, and nothing goes through float. A float id raises
+    too -- it would have to be fixed where it became a float.
+    """
+    casts = []
+    for col in INT64_IDS:
+        dtype = df.schema.get(col)
+        if dtype is None or dtype == pl.Int64:
+            continue
+        if dtype.is_float():
+            raise TypeError(
+                f"{col} is {dtype}; cast the id to an integer at its source"
+            )
+        casts.append(pl.col(col).cast(pl.Int64, strict=True))
+    return df.with_columns(casts) if casts else df
+
+
+def assert_int64_ids(parquet: str | Path) -> None:
+    """Raise unless every :data:`INT64_IDS` column in ``parquet`` is Int64."""
+    schema = pl.read_parquet_schema(parquet)
+    bad = {
+        c: str(schema[c]) for c in INT64_IDS if c in schema and schema[c] != pl.Int64
+    }
+    if bad:
+        raise TypeError(f"{parquet}: id column(s) must be Int64, got {bad}")
+
 
 def _utc_now_str() -> str:
     """UTC timestamp, mirroring R ``format(Sys.time(), tz='UTC', usetz=TRUE)``."""
@@ -84,6 +121,7 @@ def write_dataset(
     """
     if df is None or df.height == 0:
         return None
+    df = conform_ids(df)
     root = Path(base) / dataset
     name = dataset_stem(stem, season)
     parquet_path = root / "parquet" / f"{name}.parquet"

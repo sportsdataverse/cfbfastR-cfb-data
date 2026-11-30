@@ -30,7 +30,7 @@ from cfb_model_build.cfb_model_publish.artifacts import (
 from sportsdataverse.release import upload_release_sidecars
 
 from cfb_data_build.config import PKG_FUNCTION, DatasetSpec
-from cfb_data_build.io import dataset_stem
+from cfb_data_build.io import assert_int64_ids, dataset_stem
 
 # Mirror R PUBLISH_REPOS (``R/_data_utils.R:5``).
 PUBLISH_REPOS: list[str] = ["sportsdataverse/sportsdataverse-data"]
@@ -476,6 +476,8 @@ def publish_dataset(
     files = _dataset_files(spec, season, base)
     files.sort(key=lambda f: f.suffix == ".parquet")
     pq = next((f for f in files if f.suffix == ".parquet"), None)
+    if pq is not None:
+        assert_int64_ids(pq)  # before any upload: a drifted id ships nothing
     uploaded: dict[str, int] = {}
     skipped: dict[str, list[str]] = {}
     for repo in target_repos:

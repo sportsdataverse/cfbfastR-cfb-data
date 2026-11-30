@@ -1,7 +1,10 @@
 """publish_dataset uploads only what changed (the droplet's shared 5,000/h API quota)."""
 
 import hashlib
+import io
 from pathlib import Path
+
+import polars as pl
 
 from cfb_data_build import publish
 from cfb_data_build.config import REGISTRY
@@ -9,11 +12,16 @@ from cfb_data_build.config import REGISTRY
 SPEC = REGISTRY["team_box"]
 REPO = "sportsdataverse/sportsdataverse-data"
 
+# a real parquet: publish_dataset reads its schema (the Int64 id guard)
+_buf = io.BytesIO()
+pl.DataFrame({"team_id": [1]}).write_parquet(_buf)
+PQ = _buf.getvalue()
+
 
 def _write(base: Path, season: int = 2026) -> dict[str, Path]:
     out = {}
     for sub, ext, body in [
-        ("parquet", "parquet", b"PQ"),
+        ("parquet", "parquet", PQ),
         ("rds", "rds", b"RDS-with-a-write-time"),
         ("csv", "csv", b"a,b\n1,2\n"),
     ]:

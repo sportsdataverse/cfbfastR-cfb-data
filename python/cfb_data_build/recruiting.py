@@ -45,6 +45,7 @@ from pathlib import Path
 import polars as pl
 
 from cfb_data_build.config import DatasetSpec
+from cfb_data_build.io import conform_ids
 
 _RAW_SUBPATH = "cfb/recruits/json"
 
@@ -407,6 +408,7 @@ def build_recruiting(
             # rows written and 0 failures.
             out = Path(base) / spec.dataset / "parquet"
             out.mkdir(parents=True, exist_ok=True)
+            df = conform_ids(df)  # write_dataset does this for every other stage
             df.write_parquet(out / f"{spec.stem}_{season}.parquet")
             print(f"  {spec.dataset} {season}: {df.height} rows", flush=True)
             if publish:

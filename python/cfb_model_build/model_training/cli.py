@@ -188,9 +188,12 @@ def main(argv=None) -> int:
             sorted(int(s) for s in df["season"].unique().to_list())
             if "season" in df.columns else None
         )
+        from cfb_model_build._xgb import effective_device
+
         write_xgb_model_card(
             args.out, model_type=_mtype, label=_label, model=model, n_rows=_n_rows,
             hyperparams=dict(_params or {}),
+            device=effective_device(),
             seasons=_seasons,
             extra={"num_boost_round": _rounds, "training_frame": str(args.pbp)},
         )

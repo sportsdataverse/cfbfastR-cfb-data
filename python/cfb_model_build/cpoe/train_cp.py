@@ -14,7 +14,7 @@ import pandas as pd
 import xgboost as xgb
 
 from .constants import FEATURE_COLS, TARGET_COL, XGB_NROUNDS, XGB_PARAMS
-from cfb_model_build._xgb import with_device
+from cfb_model_build._xgb import effective_device, with_device
 
 ArrayLike = Union[pd.DataFrame, np.ndarray]
 
@@ -104,6 +104,7 @@ def save_cp_model(
             model=booster,
             features=list(features) if features is not None else list(FEATURE_COLS),
             hyperparams=dict(XGB_PARAMS),
+            device=effective_device(),
         )
     except Exception as e:  # noqa: BLE001 - re-raised; see the docstring
         raise RuntimeError(

@@ -28,7 +28,7 @@ import polars as pl
 import xgboost as xgb
 
 from . import constants as C
-from cfb_model_build._xgb import with_device
+from cfb_model_build._xgb import effective_device, with_device
 
 SERVED = [
     "qbr_epa",
@@ -379,6 +379,7 @@ def train_qbr(data_dir, labels_path, incumbent_path, out) -> int:
             out,
             model_type="qbr",
             label="qbr",
+            device=effective_device(),
             model=model,
             hyperparams=C.QBR_PARAMS,
             n_rows=train.height,

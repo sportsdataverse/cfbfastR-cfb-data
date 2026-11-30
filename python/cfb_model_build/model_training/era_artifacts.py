@@ -30,7 +30,7 @@ import xgboost as xgb
 from . import constants as C
 from .features import fg_matrix, wp_matrix
 from .ingest import add_winner
-from cfb_model_build._xgb import with_device
+from cfb_model_build._xgb import effective_device, with_device
 
 
 def _save(model: xgb.Booster, path: Path, *, model_type: str, label: str, features: list[str]) -> None:
@@ -39,7 +39,7 @@ def _save(model: xgb.Booster, path: Path, *, model_type: str, label: str, featur
     try:
         from .model_card import write_xgb_model_card
         write_xgb_model_card(path, model_type=model_type, label=label, model=model,
-                             features=features)
+                             features=features, device=effective_device())
     except Exception:  # noqa: BLE001 — card is best-effort
         pass
     print(f"  wrote {path.name} ({len(features)} feats: {', '.join(features)})")

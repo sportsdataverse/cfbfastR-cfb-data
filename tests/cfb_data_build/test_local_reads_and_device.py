@@ -123,3 +123,76 @@ def test_every_training_stage_routes_through_with_device():
             if not m.group(1).startswith("with_device("):
                 bare.append(f"{p.relative_to(root)}: {m.group(1)}")
     assert bare == []
+
+
+def _tiny_booster():
+    import numpy as np
+    import xgboost as xgb
+
+    X = np.array([[0.0, 1.0], [1.0, 0.0], [0.5, 0.5], [1.0, 1.0]])
+    d = xgb.DMatrix(X, label=[0, 1, 0, 1], feature_names=["a", "b"])
+    return xgb.train(
+        {"objective": "binary:logistic", "max_depth": 1}, d, num_boost_round=2
+    )
+
+
+@pytest.mark.parametrize("env, expected", [(None, "cpu"), ("cuda", "cuda")])
+def test_the_card_records_the_training_device(tmp_path, monkeypatch, env, expected):
+    import json as _json
+
+    from cfb_model_build._xgb import effective_device
+    from cfb_model_build.model_training.model_card import write_xgb_model_card
+
+    if env is None:
+        monkeypatch.delenv("CFB_XGB_DEVICE", raising=False)
+    else:
+        monkeypatch.setenv("CFB_XGB_DEVICE", env)
+    card = write_xgb_model_card(
+        tmp_path / "m.ubj",
+        model_type="ep",
+        label="y",
+        model=_tiny_booster(),
+        device=effective_device(),
+    )
+    assert _json.loads(card.read_text(encoding="utf-8"))["xgb_device"] == expected
+
+
+def test_rebuild_cards_keeps_the_recorded_device(tmp_path, monkeypatch):
+    import json as _json
+
+    from cfb_model_build.model_training import rebuild_cards
+
+    monkeypatch.delenv("CFB_XGB_DEVICE", raising=False)
+    path = tmp_path / "ep_model.ubj"
+    _tiny_booster().save_model(str(path))
+    path.with_suffix(".card.json").write_text(
+        _json.dumps({"model_type": "ep", "xgb_device": "cuda"}), encoding="utf-8"
+    )
+    out = rebuild_cards.rebuild_card(path, model_type="ep", label="y")
+    assert _json.loads(out.read_text(encoding="utf-8"))["xgb_device"] == "cuda"
+
+
+def test_every_training_card_writer_records_the_device():
+    """A card written right after a with_device fit must say which device trained it."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[2] / "python" / "cfb_model_build"
+    sites = [
+        "model_training/cli.py",
+        "model_training/era_artifacts.py",
+        "model_training/fourth_down/cli.py",
+        "model_training/train_qbr.py",
+        "cpoe/train_cp.py",
+    ]
+    missing = []
+    for rel in sites:
+        text = (root / rel).read_text(encoding="utf-8")
+        for m in re.finditer(r"write_xgb_model_card\(", text):
+            depth, i = 1, m.end()
+            while depth:
+                depth += {"(": 1, ")": -1}.get(text[i], 0)
+                i += 1
+            if "device=" not in text[m.end() : i]:
+                missing.append(rel)
+    assert missing == []

@@ -13,6 +13,15 @@ import os
 from typing import Any
 
 
+def effective_device() -> str:
+    """The device ``with_device`` trains on: ``CFB_XGB_DEVICE``, else xgboost's default ``cpu``.
+
+    Model cards record it as ``xgb_device`` so a GPU-trained artifact is never
+    mistaken for a CPU one.
+    """
+    return os.environ.get("CFB_XGB_DEVICE", "").strip() or "cpu"
+
+
 def with_device(params: dict[str, Any]) -> dict[str, Any]:
     """Return ``params`` with ``device`` set from ``CFB_XGB_DEVICE`` (unset: unchanged)."""
     device = os.environ.get("CFB_XGB_DEVICE", "").strip()

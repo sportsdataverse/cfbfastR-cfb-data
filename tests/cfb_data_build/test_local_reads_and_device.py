@@ -41,10 +41,16 @@ def test_opt_in_reads_the_local_checkout(raw_root, monkeypatch):
     assert default_raw_base() == (raw_root / "cfb").as_posix()
 
 
-def test_opt_in_without_a_checkout_falls_back_to_http(tmp_path, monkeypatch):
-    monkeypatch.setenv("CFB_RAW_ROOT", str(tmp_path / "missing"))
+@pytest.mark.parametrize("root", [None, "missing"])
+def test_opt_in_without_a_checkout_raises_instead_of_reading_http(
+    tmp_path, monkeypatch, root
+):
+    monkeypatch.delenv("CFB_RAW_ROOT", raising=False)
+    if root:
+        monkeypatch.setenv("CFB_RAW_ROOT", str(tmp_path / root))
     monkeypatch.setenv("CFB_RAW_LOCAL_READS", "1")
-    assert default_raw_base() == RAW_BASE
+    with pytest.raises(RuntimeError, match="CFB_RAW_LOCAL_READS=1"):
+        default_raw_base()
 
 
 def test_teams_bundle_is_read_from_the_local_checkout(raw_root, monkeypatch):
@@ -109,22 +115,6 @@ def test_xgb_device_from_env(monkeypatch):
     assert with_device({"device": "cpu"}) == {"device": "cpu"}
 
 
-def test_every_training_stage_routes_through_with_device():
-    """No xgb.train call may bypass the device switch."""
-    import pathlib
-    import re
-
-    root = pathlib.Path(__file__).resolve().parents[2] / "python" / "cfb_model_build"
-    bare = []
-    for p in root.rglob("*.py"):
-        for m in re.finditer(
-            r"xgb\.train\(\s*([^\s,)]+)", p.read_text(encoding="utf-8")
-        ):
-            if not m.group(1).startswith("with_device("):
-                bare.append(f"{p.relative_to(root)}: {m.group(1)}")
-    assert bare == []
-
-
 def _tiny_booster():
     import numpy as np
     import xgboost as xgb
@@ -172,27 +162,54 @@ def test_rebuild_cards_keeps_the_recorded_device(tmp_path, monkeypatch):
     assert _json.loads(out.read_text(encoding="utf-8"))["xgb_device"] == "cuda"
 
 
-def test_every_training_card_writer_records_the_device():
-    """A card written right after a with_device fit must say which device trained it."""
+def _call_args(text: str, start: int) -> str:
+    """The argument text of the call whose ``(`` ends at ``start``."""
+    depth, i = 1, start
+    while depth:
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        i += 1
+    return text[start : i - 1]
+
+
+def _model_sources():
     import pathlib
-    import re
 
     root = pathlib.Path(__file__).resolve().parents[2] / "python" / "cfb_model_build"
-    sites = [
-        "model_training/cli.py",
-        "model_training/era_artifacts.py",
-        "model_training/fourth_down/cli.py",
-        "model_training/train_qbr.py",
-        "cpoe/train_cp.py",
+    return [
+        (p.relative_to(root).as_posix(), p.read_text(encoding="utf-8"))
+        for p in root.rglob("*.py")
     ]
+
+
+def test_every_training_stage_routes_through_with_device():
+    """No xgboost fit may bypass the device switch: native train/cv or the sklearn API."""
+    import re
+
+    bare = []
+    for rel, text in _model_sources():
+        for m in re.finditer(r"\b(?:xgb|xgboost)\.(?:train|cv)\(", text):
+            if not _call_args(text, m.end()).lstrip().startswith("with_device("):
+                bare.append(f"{rel}: {m.group(0)}")
+        for m in re.finditer(r"\bXGB(?:Regressor|Classifier|Ranker)\(", text):
+            args = _call_args(text, m.end()).strip()
+            if args and not args.startswith(
+                "**with_device("
+            ):  # an empty ctor only loads a model
+                bare.append(f"{rel}: {m.group(0)}")
+        if re.search(r"from xgboost import [^\n]*\b(?:train|cv)\b", text):
+            bare.append(f"{rel}: from xgboost import train/cv")
+    assert bare == []
+
+
+def test_every_training_card_writer_records_the_device():
+    """A card written after a fit must say which device trained it (rebuild_cards carries it)."""
+    import re
+
     missing = []
-    for rel in sites:
-        text = (root / rel).read_text(encoding="utf-8")
-        for m in re.finditer(r"write_xgb_model_card\(", text):
-            depth, i = 1, m.end()
-            while depth:
-                depth += {"(": 1, ")": -1}.get(text[i], 0)
-                i += 1
-            if "device=" not in text[m.end() : i]:
+    for rel, text in _model_sources():
+        if rel.endswith(("model_card.py", "rebuild_cards.py")):
+            continue
+        for m in re.finditer(r"\bwrite_xgb_model_card\(", text):
+            if "device=" not in _call_args(text, m.end()):
                 missing.append(rel)
     assert missing == []

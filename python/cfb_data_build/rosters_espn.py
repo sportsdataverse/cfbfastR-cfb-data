@@ -267,7 +267,7 @@ def _download_bytes(url: str) -> bytes | None:
 
 
 def _read_json(src: str, *, downloader: Callable[[str], str | None] | None = None):
-    """Read a JSON document from an HTTP URL (or a filesystem path when testing)."""
+    """Read a JSON document from an HTTP URL or a filesystem path (local mode / tests)."""
     if "://" in src:
         body = (downloader or _download)(src)
         return json.loads(body) if body else None

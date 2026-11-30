@@ -15,9 +15,16 @@ def default_raw_base() -> str:
     ``$CFB_RAW_ROOT/cfb`` instead -- e.g. ~850 per-game roster requests a season
     become local file reads. ``CFB_RAW_ROOT`` alone (which the daily driver always
     exports for the schedule master) does not switch it. Resolved at call time.
+
+    With the opt-in set, a missing or wrong ``CFB_RAW_ROOT`` raises rather than
+    quietly reading HTTP: a local rebuild must never mix in a remote (possibly
+    unpushed or CDN-stale) copy without saying so.
     """
     if os.environ.get("CFB_RAW_LOCAL_READS") == "1":
         root = os.environ.get("CFB_RAW_ROOT")
-        if root and (Path(root) / "cfb").is_dir():
-            return (Path(root) / "cfb").as_posix()
+        if not root or not (Path(root) / "cfb").is_dir():
+            raise RuntimeError(
+                f"CFB_RAW_LOCAL_READS=1 but CFB_RAW_ROOT={root!r} has no cfb/ directory"
+            )
+        return (Path(root) / "cfb").as_posix()
     return RAW_BASE

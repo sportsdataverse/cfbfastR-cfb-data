@@ -49,7 +49,7 @@ def test_opt_in_without_a_checkout_raises_instead_of_reading_http(
     if root:
         monkeypatch.setenv("CFB_RAW_ROOT", str(tmp_path / root))
     monkeypatch.setenv("CFB_RAW_LOCAL_READS", "1")
-    with pytest.raises(RuntimeError, match="CFB_RAW_LOCAL_READS=1"):
+    with pytest.raises(RuntimeError, match="CFB_RAW_LOCAL_READS is set"):
         default_raw_base()
 
 
@@ -213,3 +213,24 @@ def test_every_training_card_writer_records_the_device():
             if "device=" not in _call_args(text, m.end()):
                 missing.append(rel)
     assert missing == []
+
+
+@pytest.mark.parametrize("flag", ["1", "true", "Yes", " on "])
+def test_common_truthy_opt_ins_read_the_checkout(raw_root, monkeypatch, flag):
+    monkeypatch.setenv("CFB_RAW_ROOT", str(raw_root))
+    monkeypatch.setenv("CFB_RAW_LOCAL_READS", flag)
+    assert default_raw_base() == (raw_root / "cfb").as_posix()
+
+
+@pytest.mark.parametrize("flag", ["0", "false", "no", "off", ""])
+def test_explicit_opt_outs_stay_on_http(raw_root, monkeypatch, flag):
+    monkeypatch.setenv("CFB_RAW_ROOT", str(raw_root))
+    monkeypatch.setenv("CFB_RAW_LOCAL_READS", flag)
+    assert default_raw_base() == RAW_BASE
+
+
+def test_an_unrecognised_opt_in_raises_instead_of_guessing(raw_root, monkeypatch):
+    monkeypatch.setenv("CFB_RAW_ROOT", str(raw_root))
+    monkeypatch.setenv("CFB_RAW_LOCAL_READS", "maybe")
+    with pytest.raises(ValueError, match="CFB_RAW_LOCAL_READS"):
+        default_raw_base()

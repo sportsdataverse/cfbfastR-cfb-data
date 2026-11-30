@@ -20,11 +20,16 @@ def default_raw_base() -> str:
     quietly reading HTTP: a local rebuild must never mix in a remote (possibly
     unpushed or CDN-stale) copy without saying so.
     """
-    if os.environ.get("CFB_RAW_LOCAL_READS") == "1":
-        root = os.environ.get("CFB_RAW_ROOT")
-        if not root or not (Path(root) / "cfb").is_dir():
-            raise RuntimeError(
-                f"CFB_RAW_LOCAL_READS=1 but CFB_RAW_ROOT={root!r} has no cfb/ directory"
-            )
-        return (Path(root) / "cfb").as_posix()
-    return RAW_BASE
+    flag = os.environ.get("CFB_RAW_LOCAL_READS", "").strip().lower()
+    if flag in ("", "0", "false", "no", "off"):
+        return RAW_BASE
+    if flag not in ("1", "true", "yes", "on"):
+        raise ValueError(
+            f"CFB_RAW_LOCAL_READS={flag!r}: use 1/true/yes/on, or 0/false/no/off"
+        )
+    root = os.environ.get("CFB_RAW_ROOT")
+    if not root or not (Path(root) / "cfb").is_dir():
+        raise RuntimeError(
+            f"CFB_RAW_LOCAL_READS is set but CFB_RAW_ROOT={root!r} has no cfb/ directory"
+        )
+    return (Path(root) / "cfb").as_posix()

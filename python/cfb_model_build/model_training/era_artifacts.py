@@ -30,6 +30,7 @@ import xgboost as xgb
 from . import constants as C
 from .features import fg_matrix, wp_matrix
 from .ingest import add_winner
+from cfb_model_build._xgb import effective_device, with_device
 
 
 def _save(model: xgb.Booster, path: Path, *, model_type: str, label: str, features: list[str]) -> None:
@@ -38,7 +39,7 @@ def _save(model: xgb.Booster, path: Path, *, model_type: str, label: str, featur
     try:
         from .model_card import write_xgb_model_card
         write_xgb_model_card(path, model_type=model_type, label=label, model=model,
-                             features=features)
+                             features=features, device=effective_device())
     except Exception:  # noqa: BLE001 — card is best-effort
         pass
     print(f"  wrote {path.name} ({len(features)} feats: {', '.join(features)})")
@@ -46,7 +47,7 @@ def _save(model: xgb.Booster, path: Path, *, model_type: str, label: str, featur
 
 def fit_fg_era(canonical: pl.DataFrame, out: Path) -> None:
     X, y, _ = fg_matrix(canonical, era_onehot=True)
-    m = xgb.train(C.FG_PARAMS, xgb.DMatrix(X, label=y), num_boost_round=C.FG_NROUNDS)
+    m = xgb.train(with_device(C.FG_PARAMS), xgb.DMatrix(X, label=y), num_boost_round=C.FG_NROUNDS)
     _save(m, out / "fg_era.ubj", model_type="fg_era", label="fg_made", features=list(X.columns))
 
 
@@ -54,7 +55,7 @@ def fit_fd_era(backfilled: pl.DataFrame, out: Path) -> None:
     from .fourth_down.constants import FD_NROUNDS, FD_PARAMS
     from .fourth_down.features import fd_features
     X, y = fd_features(backfilled, era_onehot=True)
-    m = xgb.train(FD_PARAMS, xgb.DMatrix(X, label=y), num_boost_round=FD_NROUNDS)
+    m = xgb.train(with_device(FD_PARAMS), xgb.DMatrix(X, label=y), num_boost_round=FD_NROUNDS)
     _save(m, out / "fd_model_era.ubj", model_type="fourth_down_era", label="yards_gained_class",
           features=list(X.columns))
 
@@ -62,7 +63,7 @@ def fit_fd_era(backfilled: pl.DataFrame, out: Path) -> None:
 def fit_wp_spread_backfilled(backfilled: pl.DataFrame, out: Path) -> None:
     df = add_winner(backfilled)
     X, y, _ = wp_matrix(df, variant="spread", era_onehot=False)  # era neutral; shipped 13-feat
-    m = xgb.train(C.WP_SPREAD_PARAMS, xgb.DMatrix(X, label=y), num_boost_round=C.WP_SPREAD_NROUNDS)
+    m = xgb.train(with_device(C.WP_SPREAD_PARAMS), xgb.DMatrix(X, label=y), num_boost_round=C.WP_SPREAD_NROUNDS)
     _save(m, out / "wp_spread_backfilled.ubj", model_type="wp_spread_backfilled", label="win_indicator",
           features=list(X.columns))
 

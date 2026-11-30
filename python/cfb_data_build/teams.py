@@ -3,9 +3,10 @@
 Reads the season bundles the ``cfbfastR-cfb-raw`` scraper
 (``python/scrape_cfb_teams.py``) commits at
 ``cfb/teams/json/{season}.json`` **over HTTP** from raw.githubusercontent.com,
-the same way ``R/_data_utils.R`` reads ``final`` JSON. There is deliberately no
-local-filesystem path: the raw repo is the published input, so a build here can
-never silently depend on a sibling checkout being fresh.
+the same way ``R/_data_utils.R`` reads ``final`` JSON. HTTP is the default: the raw
+repo is the published input, so a build here never silently depends on a sibling
+checkout being fresh. A full-history local rebuild opts in to the local checkout
+with ``CFB_RAW_LOCAL_READS=1`` + ``CFB_RAW_ROOT`` (:func:`cfb_data_ingest.default_raw_base`).
 
 The bundle is a container of verbatim ESPN payloads; every tidying decision
 lives here.
@@ -35,12 +36,14 @@ import io
 import json
 import re
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 import polars as pl
 
 from cfb_data_build.config import DatasetSpec
 from cfb_data_build.io import write_dataset
+from cfb_data_ingest import default_raw_base
 
 RAW_BASE = "https://raw.githubusercontent.com/sportsdataverse/cfbfastR-cfb-raw/main/cfb"
 _UA = {"User-Agent": "Mozilla/5.0 (compatible; sportsdataverse/cfb-data)"}
@@ -178,9 +181,16 @@ def bundle_url(season: int, raw_base: str = RAW_BASE) -> str:
     return f"{raw_base}/teams/json/{season}.json"
 
 
-def load_bundle(season: int, *, raw_base: str = RAW_BASE, timeout: int = 60) -> dict:
-    """Fetch one season bundle. A missing season raises rather than returning {}."""
-    req = urllib.request.Request(bundle_url(season, raw_base), headers=_UA)
+def load_bundle(season: int, *, raw_base: str | None = None, timeout: int = 60) -> dict:
+    """Fetch one season bundle. A missing season raises rather than returning {}.
+
+    ``raw_base`` None resolves through :func:`cfb_data_ingest.default_raw_base`
+    (HTTP unless the local opt-in is set); a filesystem root is read directly.
+    """
+    src = bundle_url(season, raw_base or default_raw_base())
+    if "://" not in src:
+        return json.loads(Path(src).read_text(encoding="utf-8"))
+    req = urllib.request.Request(src, headers=_UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
 
@@ -427,7 +437,7 @@ def compile_teams(bundle: dict, team_info: pl.DataFrame | None = None) -> pl.Dat
 def build_teams(
     season: int,
     *,
-    raw_base: str = RAW_BASE,
+    raw_base: str | None = None,
     team_info_base: str = TEAM_INFO_BASE,
     **_: Any,
 ) -> pl.DataFrame:
@@ -444,7 +454,7 @@ def build(
     base: str = "cfb",
     publish: bool = False,
     dry_run: bool = False,
-    raw_base: str = RAW_BASE,
+    raw_base: str | None = None,
 ) -> list[tuple[int, str]]:
     """Build (and optionally publish) cfb_teams across a season range.
 

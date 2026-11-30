@@ -6,6 +6,7 @@ import xgboost as xgb
 
 from . import constants as C
 from .features import wp_matrix
+from cfb_model_build._xgb import with_device
 
 _PARAMS = {"spread": (C.WP_SPREAD_PARAMS, C.WP_SPREAD_NROUNDS),
            "naive": (C.WP_NAIVE_PARAMS, C.WP_NAIVE_NROUNDS)}
@@ -20,4 +21,4 @@ def train_wp(df: pl.DataFrame, variant: str = "spread", stage: int = 2,
         params, default_rounds = _PARAMS[variant]
     X, y, _ = wp_matrix(df, variant=variant)
     dtrain = xgb.DMatrix(X, label=y)
-    return xgb.train(params, dtrain, num_boost_round=nrounds or default_rounds)
+    return xgb.train(with_device(params), dtrain, num_boost_round=nrounds or default_rounds)

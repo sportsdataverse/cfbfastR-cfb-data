@@ -64,9 +64,12 @@ def main(argv=None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         model.save_model(str(out))
 
+        from cfb_model_build._xgb import effective_device
+
         write_xgb_model_card(
             out,
             model_type="fourth_down",
+            device=effective_device(),
             label=FD_YARDS_GAINED_COL,
             model=model,
             features=FD_FEATURES,

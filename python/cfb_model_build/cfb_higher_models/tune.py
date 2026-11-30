@@ -31,6 +31,7 @@ import polars as pl
 
 from .backtest import season_splits
 from .train_game import _xy
+from cfb_model_build._xgb import with_device
 
 #: Hand-picked incumbent, kept here so a tuned candidate always has something
 #: concrete to beat and so the comparison is reproducible.
@@ -60,7 +61,7 @@ def _walk_forward_mae(
             continue
         Xtr, ytr = _xy(tr, feats)
         Xte, yte = _xy(te, feats)
-        bst = xgb.train(params, xgb.DMatrix(Xtr, label=ytr), num_boost_round=rounds)
+        bst = xgb.train(with_device(params), xgb.DMatrix(Xtr, label=ytr), num_boost_round=rounds)
         errs.append(np.abs(bst.predict(xgb.DMatrix(Xte)) - yte))
     if not errs:
         raise ValueError("no folds produced -- too few seasons?")

@@ -13,6 +13,7 @@ import polars as pl
 import xgboost as xgb
 
 from .constants import FD_FEATURES, FD_NROUNDS, FD_PARAMS
+from cfb_model_build._xgb import with_device
 
 
 def train_fourth_down(
@@ -31,7 +32,7 @@ def train_fourth_down(
         Trained xgboost.Booster with multi:softprob objective, 6 features, 76 classes.
     """
     dtrain = xgb.DMatrix(X[FD_FEATURES], label=y)
-    return xgb.train(FD_PARAMS, dtrain, num_boost_round=nrounds)
+    return xgb.train(with_device(FD_PARAMS), dtrain, num_boost_round=nrounds)
 
 
 def train_from_plays(

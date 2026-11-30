@@ -23,9 +23,11 @@ Why this module exists rather than a ``REGISTRY`` row:
   ``cfbd_`` prefix (:data:`CFBD_COLS`). Hometown is NOT birthplace -- the two are
   distinct facts and both are shipped.
 
-Everything is read over HTTP from ``RAW_BASE`` (raw.githubusercontent.com) -- the
-same contract as ``R/_data_utils.R``. ``raw_base`` is overridable for offline
-testing only; the shipped default is the HTTP URL.
+Everything is read over HTTP from ``RAW_BASE`` (raw.githubusercontent.com) by
+default -- the same contract as ``R/_data_utils.R``. A full-history local rebuild
+opts in to the local cfb-raw checkout with ``CFB_RAW_LOCAL_READS=1`` +
+``CFB_RAW_ROOT`` (:func:`cfb_data_ingest.default_raw_base`); ``raw_base`` is also
+overridable directly for offline testing.
 
 Grain: one row per ``(season, team_id, athlete_id)``. When an athlete appears on
 several game rosters in a season the LAST one (by week, then game id) supplies the
@@ -51,7 +53,7 @@ import polars as pl
 from cfb_data_build.config import DatasetSpec
 from cfb_data_build.io import gzip_csv, write_dataset
 from cfb_data_build.teams import DIVISIONS as _TEAM_DIVISIONS
-from cfb_data_ingest import RAW_BASE
+from cfb_data_ingest import RAW_BASE, default_raw_base
 from cfb_data_ingest.schedule import season_completed_games, season_game_ids
 
 SPEC = DatasetSpec(
@@ -265,7 +267,7 @@ def _download_bytes(url: str) -> bytes | None:
 
 
 def _read_json(src: str, *, downloader: Callable[[str], str | None] | None = None):
-    """Read a JSON document from an HTTP URL (or a filesystem path when testing)."""
+    """Read a JSON document from an HTTP URL or a filesystem path (local mode / tests)."""
     if "://" in src:
         body = (downloader or _download)(src)
         return json.loads(body) if body else None
@@ -592,7 +594,7 @@ _gzip_csv = gzip_csv
 def build_season(
     season: int,
     *,
-    raw_base: str = RAW_BASE,
+    raw_base: str | None = None,
     cfbd_base: str = CFBD_ROSTER_BASE,
     schedule: str | Path | None = None,
     cache_dir: str | Path | None = ".cache/cfb_game_rosters",
@@ -602,6 +604,9 @@ def build_season(
     write: bool = True,
 ) -> pl.DataFrame:
     """Compile, write and optionally publish one season of ``cfb_rosters``."""
+    raw_base = raw_base or default_raw_base()
+    if "://" not in raw_base:
+        cache_dir = None  # a local checkout is its own cache; never trust a stale copy over it
     positions = load_positions(raw_base)
     divisions = load_divisions(season, raw_base)
     cfbd = load_cfbd_rosters(season, cfbd_base)

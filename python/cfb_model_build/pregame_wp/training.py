@@ -11,6 +11,8 @@ import polars as pl
 import xgboost as xgb
 from scipy import stats
 
+from cfb_model_build._xgb import effective_device, with_device
+
 from .constants import OUTLIER_Z_5FR, OUTLIER_Z_PTS, XGB_N_ESTIMATORS, XGB_SEED, WP_MU
 
 
@@ -37,9 +39,7 @@ def train_pgwp_model(
     y = df["PtsDiff"].to_numpy()
 
     model = xgb.XGBRegressor(
-        n_estimators=XGB_N_ESTIMATORS,
-        seed=XGB_SEED,
-        verbosity=0,
+        **with_device({"n_estimators": XGB_N_ESTIMATORS, "seed": XGB_SEED, "verbosity": 0})
     )
     model.fit(X, y)
 
@@ -77,6 +77,7 @@ def save_pgwp_model(
         p,
         model_type="pregame_wp",
         label="PtsDiff",
+        device=effective_device(),
         features=["5FRDiff"],
         model=model,
         seasons=season_range,

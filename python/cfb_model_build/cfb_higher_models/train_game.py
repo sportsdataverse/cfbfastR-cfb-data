@@ -20,6 +20,7 @@ import polars as pl
 
 from .backtest import shipped_margin, walk_forward
 from .data import OUTCOME_FRAGMENTS, build_game_frame, diff_features, paired_features
+from cfb_model_build._xgb import with_device
 
 # Column-name fragments that define a feature family. Used for ablation: which
 # part of the play-level substrate actually carries pregame signal?
@@ -181,7 +182,7 @@ def head_gbm(train, test, *, feats, params=None, rounds: int = 400, **_):
         "nthread": 4,
         **(params or {}),
     }
-    bst = xgb.train(p, xgb.DMatrix(Xtr, label=ytr), num_boost_round=rounds)
+    bst = xgb.train(with_device(p), xgb.DMatrix(Xtr, label=ytr), num_boost_round=rounds)
     return bst.predict(xgb.DMatrix(Xte))
 
 
@@ -208,7 +209,7 @@ def head_gbm_wp(train, test, *, feats, rounds: int = 400, **_):
         "reg_lambda": 2.0,
         "nthread": 4,
     }
-    bst = xgb.train(p, xgb.DMatrix(Xtr, label=ytr), num_boost_round=rounds)
+    bst = xgb.train(with_device(p), xgb.DMatrix(Xtr, label=ytr), num_boost_round=rounds)
     return bst.predict(xgb.DMatrix(Xte))
 
 

@@ -26,6 +26,7 @@ def write_xgb_model_card(
     source: str = "cfb_final_json",
     metrics: Optional[Dict[str, Any]] = None,
     extra: Optional[Dict[str, Any]] = None,
+    device: Optional[str] = None,
 ) -> Path:
     """Write ``<model_path>.json`` describing how an XGBoost model was trained.
 
@@ -44,6 +45,9 @@ def write_xgb_model_card(
         source: Data source label (default the committed final.json library).
         metrics: Optional metrics snapshot.
         extra: Optional extra keys merged into the card.
+        device: The xgboost device the model was trained on (``cpu`` / ``cuda``),
+            recorded as ``xgb_device``; pass ``cfb_model_build._xgb.effective_device()``.
+            A CUDA fit is not bit-identical to a CPU fit, so the card says which.
 
     Returns:
         Path to the written ``.json`` card.
@@ -74,6 +78,8 @@ def write_xgb_model_card(
     era = _era_contract(feats)
     if era:
         card["era_contract"] = era
+    if device:
+        card["xgb_device"] = device
     if metrics:
         card["metrics"] = metrics
     if extra:

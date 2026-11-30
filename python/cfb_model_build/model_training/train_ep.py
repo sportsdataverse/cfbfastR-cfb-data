@@ -6,9 +6,10 @@ import xgboost as xgb
 
 from . import constants as C
 from .features import ep_matrix
+from cfb_model_build._xgb import with_device
 
 
 def train_ep(df: pl.DataFrame, nrounds: int = C.EP_NROUNDS) -> xgb.Booster:
     X, y, w = ep_matrix(df)
     dtrain = xgb.DMatrix(X, label=y, weight=w)
-    return xgb.train(C.EP_PARAMS, dtrain, num_boost_round=nrounds)
+    return xgb.train(with_device(C.EP_PARAMS), dtrain, num_boost_round=nrounds)

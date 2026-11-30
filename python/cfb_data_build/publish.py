@@ -249,6 +249,27 @@ RELEASE_NOTES: dict[str, str] = {
         "pre-registered split-half reliability rule fitted on 2014-2023. "
         "Descriptive and in-sample: each value uses the whole season."
     ),
+    "cfb_special_teams_phase": (
+        "College Football special teams by phase: ONE ROW PER TEAM PER SEASON "
+        "(`season`, `team_id` Int64, `pos_team`, `games`) from "
+        "`sportsdataverse.cfb.cfb_special_teams_phase`, run on the released pbp "
+        "of the season's FBS-vs-FBS games (every play type; garbage time dropped "
+        "by the score-margin rule). Per phase (`punt`, `kickoff`, `punt_return`, "
+        "`kick_return`), from the side of the team rated (the kicking team for "
+        "punts and kickoffs, the returning team for returns; higher = better): "
+        "`_n` (opportunities), `_epa_raw` (mean EPA per opportunity), "
+        "`_epa_shrunk` (the display value, pulled toward the phase's league mean "
+        "by n / (n + k) with a frozen k per phase), `_epa_per_game` (the shrunk "
+        "deviation from the league mean per game) and `_rank`; "
+        "`st_epa_per_game` sums the four phases. Field goals: `fg_att`, "
+        "`fg_moe_raw` / `fg_moe_shrunk` (makes over expected per attempt, each "
+        "kicker shrunk with a beta-binomial prior) and `fg_rank`. All four "
+        "phases are low-reliability on one season; KICK RETURNS ARE THE "
+        "NOISIEST: on 2014-2023 their shrunk value's split-half reliability "
+        "(.259) is below the raw value's (.267), the one phase that fails that "
+        "pre-registered check. No opponent adjustment. Descriptive and "
+        "in-sample: each value uses the whole season."
+    ),
     "cfb_team_opponent_splits": (
         "College Football by-opponent team-game splits: ONE ROW PER TEAM PER "
         "GAME with season, season_type, week, game_id, team_id, opponent_id, "

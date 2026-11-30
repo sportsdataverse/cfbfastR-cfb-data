@@ -436,6 +436,8 @@ PKG_FUNCTION: dict[str, str] = {
     "cfb_team_adjustment_ledger": "python/espn_cfb_68_adjustment_ledger_creation.py",
     # the sdv-py loader load_cfb_adjusted_breakdowns is newer than this repo's pin; sdv-db reads the asset
     "cfb_adjusted_breakdowns": "python/espn_cfb_69_adjusted_breakdowns_creation.py",
+    # the sdv-py loader load_cfb_special_teams_phase is newer than this repo's pin; sdv-db reads the asset
+    "cfb_special_teams_phase": "python/espn_cfb_70_special_teams_phase_creation.py",
     # no loader yet; consumers read sdv-db cfb.team_opponent_splits
     "cfb_team_opponent_splits": "python/cfb_data_build/derived.py",
     # no loader yet; consumers read sdv-db cfb.league_averages

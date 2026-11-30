@@ -122,3 +122,16 @@ def test_publish_checks_every_pinned_column_not_just_the_first(tmp_path):
         )
     assert "passer_player_id" not in str(e.value)
     assert calls == []
+
+
+def test_a_numbered_repeat_role_id_is_pinned_too():
+    # pbp sack_player_id2 was Null-typed in some seasons, Int64 in others
+    out = conform_ids(
+        pl.DataFrame(
+            {"sack_player_id2": ["4711408", None], "sack_player_ids": ['["1"]', None]}
+        )
+    )
+    assert out.schema["sack_player_id2"] == pl.Int64
+    assert (
+        out.schema["sack_player_ids"] == pl.String
+    )  # the plural list column stays text

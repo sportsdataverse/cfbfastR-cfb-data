@@ -18,6 +18,7 @@ git-ignored (they bloat the tree and the release is the distribution channel).
 from __future__ import annotations
 
 import gzip
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,6 +46,8 @@ INT64_IDS: tuple[str, ...] = ("team_id", "player_id")
 #: 50,075,307, inside int32, so the rds stays an R integer). The plural
 #: ``*_player_ids`` list columns do not match and stay JSON text.
 INT64_ID_SUFFIXES: tuple[str, ...] = ("_player_id",)
+#: ... including numbered repeats (pbp ``sack_player_id2``), which were Null-typed in some seasons.
+_INT64_ID_SUFFIX_RE = re.compile(r"_player_id\d*$")
 
 #: Other providers' player ids share the suffix but are not ESPN athlete ids and
 #: are not integers (``cfb_players_crosswalk.yahoo_player_id`` is ``ncaaf.p.243714``).
@@ -57,7 +60,7 @@ def _int64_id_cols(names) -> list[str]:
         c
         for c in names
         if c in INT64_IDS
-        or (c.endswith(INT64_ID_SUFFIXES) and not c.startswith(FOREIGN_ID_PREFIXES))
+        or (_INT64_ID_SUFFIX_RE.search(c) is not None and not c.startswith(FOREIGN_ID_PREFIXES))
     ]
 
 

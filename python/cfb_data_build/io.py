@@ -35,7 +35,19 @@ RDS_CLASS: tuple[str, ...] = ("data.table", "data.frame")
 #: text (parity audit P1-8, 2026-10-31), so a join across tags raised or matched
 #: nothing. Add a key here to pin it; :func:`write_dataset` casts it and
 #: :func:`assert_int64_ids` refuses to upload a parquet that drifted.
-INT64_IDS: tuple[str, ...] = ("team_id",)
+#: ``player_id`` (the ESPN athlete id) joined it 2026-11-30 (ACC-2026-0088): it was
+#: text in the ``adv_*``/``usage_*`` tags and Int64 in passing/rushing/receiving.
+INT64_IDS: tuple[str, ...] = ("team_id", "player_id")
+
+#: Suffix-matched ids pinned the same way: every ``*_player_id`` role column
+#: (text in ``espn_cfb_play_participants``, Int64 in pbp). Every value in every
+#: committed 2004-2026 season parsed as an integer when this was added.
+INT64_ID_SUFFIXES: tuple[str, ...] = ("_player_id",)
+
+
+def _int64_id_cols(names) -> list[str]:
+    """The columns of ``names`` that :data:`INT64_IDS` / :data:`INT64_ID_SUFFIXES` pin."""
+    return [c for c in names if c in INT64_IDS or c.endswith(INT64_ID_SUFFIXES)]
 
 
 def conform_ids(df: pl.DataFrame) -> pl.DataFrame:
@@ -46,9 +58,9 @@ def conform_ids(df: pl.DataFrame) -> pl.DataFrame:
     too -- it would have to be fixed where it became a float.
     """
     casts = []
-    for col in INT64_IDS:
-        dtype = df.schema.get(col)
-        if dtype is None or dtype == pl.Int64:
+    for col in _int64_id_cols(df.columns):
+        dtype = df.schema[col]
+        if dtype == pl.Int64:
             continue
         if dtype.is_float():
             raise TypeError(
@@ -61,9 +73,7 @@ def conform_ids(df: pl.DataFrame) -> pl.DataFrame:
 def assert_int64_ids(parquet: str | Path) -> None:
     """Raise unless every :data:`INT64_IDS` column in ``parquet`` is Int64."""
     schema = pl.read_parquet_schema(parquet)
-    bad = {
-        c: str(schema[c]) for c in INT64_IDS if c in schema and schema[c] != pl.Int64
-    }
+    bad = {c: str(schema[c]) for c in _int64_id_cols(schema) if schema[c] != pl.Int64}
     if bad:
         raise TypeError(f"{parquet}: id column(s) must be Int64, got {bad}")
 

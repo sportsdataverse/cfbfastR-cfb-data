@@ -14,6 +14,7 @@ import pandas as pd
 import xgboost as xgb
 
 from .constants import FEATURE_COLS, TARGET_COL, XGB_NROUNDS, XGB_PARAMS
+from cfb_model_build._xgb import with_device
 
 ArrayLike = Union[pd.DataFrame, np.ndarray]
 
@@ -56,7 +57,7 @@ def train_cp_model(
         X, label=y, feature_names=names if isinstance(X, np.ndarray) else None
     )
     booster = xgb.train(
-        _params,
+        with_device(_params),
         dmat,
         num_boost_round=nrounds,
         verbose_eval=verbose_eval,

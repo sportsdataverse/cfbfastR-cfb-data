@@ -1,2 +1,23 @@
+import os
+from pathlib import Path
+
 __version__ = "0.1.0"
 RAW_BASE = "https://raw.githubusercontent.com/sportsdataverse/cfbfastR-cfb-raw/main/cfb"
+
+
+def default_raw_base() -> str:
+    """The cfb-raw ``cfb/`` root that the teams and rosters builders read.
+
+    :data:`RAW_BASE` (HTTP) by default: the raw repo is the published input, so a
+    build never silently depends on a sibling checkout being fresh. A full-history
+    local rebuild that has just reprocessed and pushed its raw checkout opts in with
+    ``CFB_RAW_LOCAL_READS=1`` plus ``CFB_RAW_ROOT`` (the checkout root), and reads
+    ``$CFB_RAW_ROOT/cfb`` instead -- e.g. ~850 per-game roster requests a season
+    become local file reads. ``CFB_RAW_ROOT`` alone (which the daily driver always
+    exports for the schedule master) does not switch it. Resolved at call time.
+    """
+    if os.environ.get("CFB_RAW_LOCAL_READS") == "1":
+        root = os.environ.get("CFB_RAW_ROOT")
+        if root and (Path(root) / "cfb").is_dir():
+            return (Path(root) / "cfb").as_posix()
+    return RAW_BASE

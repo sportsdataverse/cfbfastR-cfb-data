@@ -50,6 +50,7 @@ from .constants import (
     FD_PARAMS,
 )
 from .features import fd_features
+from cfb_model_build._xgb import with_device
 
 HOLDOUT_SEASON, HOLDOUT_SEASON_TYPE = 2026, 2
 TRAIN_SEASONS = tuple(range(2004, 2026))
@@ -177,7 +178,7 @@ def fit(train: pl.DataFrame, one_hot: bool, seasons: tuple[int, ...]) -> xgb.Boo
         train.filter(pl.col("season").is_in(list(seasons))), era_onehot=one_hot
     )
     params = {**FD_PARAMS, "seed": SEED}
-    return xgb.train(params, xgb.DMatrix(X, label=y), num_boost_round=FD_NROUNDS)
+    return xgb.train(with_device(params), xgb.DMatrix(X, label=y), num_boost_round=FD_NROUNDS)
 
 
 def decide(results: dict) -> str | None:

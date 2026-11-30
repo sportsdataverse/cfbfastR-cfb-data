@@ -1,0 +1,125 @@
+"""Opt-in local cfb-raw reads (CFB_RAW_LOCAL_READS) and the xgboost device switch.
+
+Both default to the old behaviour: HTTP reads, CPU training. Only a full-history
+local rebuild sets them.
+"""
+
+from __future__ import annotations
+
+import json
+
+import polars as pl
+import pytest
+
+from cfb_data_build import rosters_espn as R
+from cfb_data_build import teams as T
+from cfb_data_ingest import RAW_BASE, default_raw_base
+from cfb_model_build._xgb import with_device
+
+
+@pytest.fixture
+def raw_root(tmp_path, monkeypatch):
+    (tmp_path / "cfb" / "teams" / "json").mkdir(parents=True)
+    monkeypatch.delenv("CFB_RAW_LOCAL_READS", raising=False)
+    monkeypatch.delenv("CFB_RAW_ROOT", raising=False)
+    return tmp_path
+
+
+def test_default_is_http(raw_root):
+    assert default_raw_base() == RAW_BASE
+
+
+def test_cfb_raw_root_alone_does_not_switch(raw_root, monkeypatch):
+    # the daily driver always exports CFB_RAW_ROOT (for the schedule master)
+    monkeypatch.setenv("CFB_RAW_ROOT", str(raw_root))
+    assert default_raw_base() == RAW_BASE
+
+
+def test_opt_in_reads_the_local_checkout(raw_root, monkeypatch):
+    monkeypatch.setenv("CFB_RAW_ROOT", str(raw_root))
+    monkeypatch.setenv("CFB_RAW_LOCAL_READS", "1")
+    assert default_raw_base() == (raw_root / "cfb").as_posix()
+
+
+def test_opt_in_without_a_checkout_falls_back_to_http(tmp_path, monkeypatch):
+    monkeypatch.setenv("CFB_RAW_ROOT", str(tmp_path / "missing"))
+    monkeypatch.setenv("CFB_RAW_LOCAL_READS", "1")
+    assert default_raw_base() == RAW_BASE
+
+
+def test_teams_bundle_is_read_from_the_local_checkout(raw_root, monkeypatch):
+    bundle = {"season": 2024, "teams": {"1": {"id": "1"}}}
+    (raw_root / "cfb" / "teams" / "json" / "2024.json").write_text(
+        json.dumps(bundle), encoding="utf-8"
+    )
+    monkeypatch.setenv("CFB_RAW_ROOT", str(raw_root))
+    monkeypatch.setenv("CFB_RAW_LOCAL_READS", "1")
+
+    def no_http(*a, **k):
+        raise AssertionError("HTTP used in local mode")
+
+    monkeypatch.setattr(T.urllib.request, "urlopen", no_http)
+    assert T.load_bundle(2024) == bundle
+
+
+def test_rosters_local_mode_reads_the_checkout_and_skips_the_cache(
+    raw_root, monkeypatch
+):
+    seen: dict = {}
+
+    def fake_fetch(ids, raw_base, *, cache_dir, **k):
+        seen.update(raw_base=raw_base, cache_dir=cache_dir)
+        return []
+
+    monkeypatch.setattr(R, "load_positions", lambda *a, **k: {})
+    monkeypatch.setattr(R, "load_divisions", lambda *a, **k: {})
+    monkeypatch.setattr(
+        R,
+        "load_cfbd_rosters",
+        lambda *a, **k: pl.DataFrame(
+            schema={
+                "athlete_id": pl.Int64,
+                **{v: pl.Utf8 for v in R.CFBD_COLS.values()},
+            }
+        ),
+    )
+    monkeypatch.setattr(R, "season_game_ids", lambda *a, **k: [1])
+    monkeypatch.setattr(R, "fetch_game_rosters", fake_fetch)
+    monkeypatch.setattr(R, "season_completed_games", lambda *a, **k: 0)
+
+    R.build_season(2026, write=False, publish=False)  # default: HTTP + cache
+    assert seen == {"raw_base": RAW_BASE, "cache_dir": ".cache/cfb_game_rosters"}
+
+    monkeypatch.setenv("CFB_RAW_ROOT", str(raw_root))
+    monkeypatch.setenv("CFB_RAW_LOCAL_READS", "1")
+    R.build_season(2026, write=False, publish=False)
+    assert seen == {"raw_base": (raw_root / "cfb").as_posix(), "cache_dir": None}
+
+
+def test_xgb_device_unset_leaves_params_untouched(monkeypatch):
+    monkeypatch.delenv("CFB_XGB_DEVICE", raising=False)
+    p = {"max_depth": 5}
+    assert with_device(p) is p
+
+
+def test_xgb_device_from_env(monkeypatch):
+    monkeypatch.setenv("CFB_XGB_DEVICE", "cuda")
+    assert with_device({"max_depth": 5}) == {"max_depth": 5, "device": "cuda"}
+    # an explicit device in the params wins
+    assert with_device({"device": "cpu"}) == {"device": "cpu"}
+
+
+def test_every_training_stage_routes_through_with_device():
+    """No xgb.train call may bypass the device switch."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[2] / "python" / "cfb_model_build"
+    bare = []
+    for p in root.rglob("*.py"):
+        for m in re.finditer(
+            r"xgb\.train\(\s*([^\s,)]+)", p.read_text(encoding="utf-8")
+        ):
+            if not m.group(1).startswith("with_device("):
+                bare.append(f"{p.relative_to(root)}: {m.group(1)}")
+    assert bare == []

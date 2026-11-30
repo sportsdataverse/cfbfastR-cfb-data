@@ -40,6 +40,7 @@ import polars as pl
 
 from cfb_model_build.model_training import constants as C
 from cfb_model_build.model_training import features as F
+from cfb_model_build._xgb import with_device
 
 # Rule-era buckets (constants.ERA_BOUNDS = 2006/2013/2020):
 #   era0 2004-2006, era1 2007-2013, era2 2014-2020, era3 2021+
@@ -251,7 +252,7 @@ def cv_score(
         Xte, yte, *_ = spec.matrix(te, era_onehot=era_onehot)
         dtr, dte = xgb.DMatrix(Xtr, label=ytr), xgb.DMatrix(Xte, label=yte)
         booster = xgb.train(
-            params,
+            with_device(params),
             dtr,
             num_boost_round=max_rounds,
             evals=[(dte, "held")],

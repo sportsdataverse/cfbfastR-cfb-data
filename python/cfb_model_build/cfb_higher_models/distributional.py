@@ -29,6 +29,7 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 from scipy import stats
+from cfb_model_build._xgb import with_device
 
 
 def crps_gaussian(y, mu, sigma) -> np.ndarray:
@@ -152,7 +153,7 @@ def fit_sigma_model(train: pl.DataFrame, feats: list[str], resid: np.ndarray, **
         "nthread": 4,
         **kw,
     }
-    return xgb.train(params, xgb.DMatrix(X, label=target), num_boost_round=200)
+    return xgb.train(with_device(params), xgb.DMatrix(X, label=target), num_boost_round=200)
 
 
 #: E[log|Z|] for standard normal Z. log|Z| = (1/2)log(Z^2), Z^2 ~ chi^2_1, so

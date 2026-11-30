@@ -2224,6 +2224,17 @@ adjusted or a raw value, follows a pre-registered split-half reliability rule fi
 adjusted value is reliable every season and clearly more reliable than raw; raw with shrinkage when only the raw value
 is reliable enough; otherwise not published). Descriptive and in-sample: each value uses the whole season.
 
+Seasons 2004+. 2004-2013 sit outside the tier fit (2014-2023): the frozen tiers and `k` apply to them unchanged.
+Per-season caveats (numbers from the 2026-11-30 pre-2014 evaluation):
+
+- Play-by-play covers 67% of FBS-vs-FBS games in 2004 (50 teams have fewer than 6), 85% in 2005, 87% in 2006 and 90%
+  in 2007 (97-100% from 2008), so before 2008 the opponent adjustment rests on partial schedules.
+- On split-half reliability, 2004 (20 of the 26 published breakdown-sides at their tier's floor; `epa_standard_down`
+  def 0.480) and 2007 (18 of 26; mean 0.492) fall below every 2014-2025 season.
+- `success_rush` off's adjusted value is below 0.50 split-half in 2009 (0.465) and 2010 (0.461).
+- Pre-2014 play-by-play yardage agrees poorly with the ESPN box score (2004-2006 near zero); these breakdowns use EPA,
+  down and period, not yardage.
+
 | col_name | col_type | col_description |
 | --- | --- | --- |
 | season | integer | Season year. |

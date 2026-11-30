@@ -218,7 +218,12 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
     # games and the Python driver builds all 6 tables for 2025. R retired here.
     run_py summaries --publish
     for ds in $PY_LEDGER; do run_py "$ds" --no-fetch --publish; done
-    for ds in $PY_BREAKDOWNS; do run_py "$ds" --no-fetch --publish; done
+    # like the tendencies: a failed unified schedule would leave them reading the prior run's
+    if [ "$SCHED_OK" = 1 ]; then
+      for ds in $PY_BREAKDOWNS; do run_py "$ds" --no-fetch --publish; done
+    else
+      echo "::warning ::skipped $PY_BREAKDOWNS for season $i: $PY_UNIFIED_SCHEDULES failed"
+    fi
 
     for ds in $PY_WEEKLY; do run_py "$ds" --no-fetch --publish; done
     for ds in $PY_MATCHUP; do run_py "$ds" --publish; done

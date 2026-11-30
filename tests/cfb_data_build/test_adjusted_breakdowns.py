@@ -121,7 +121,7 @@ def test_an_output_missing_a_column_fails_the_season(plays, monkeypatch) -> None
 
 
 def test_the_daily_driver_builds_stages_69_and_70_after_the_ledger() -> None:
-    # both read the released pbp + unified schedule: after PY_UNIFIED_SCHEDULES, like the ledger
+    # both read the released pbp + unified schedule: after the ledger, skipped when that schedule failed
     import re
 
     sh = (
@@ -136,9 +136,12 @@ def test_the_daily_driver_builds_stages_69_and_70_after_the_ledger() -> None:
     ledger = line(
         r'^    for ds in \$PY_LEDGER; do run_py "\$ds" --no-fetch --publish; done$'
     )
-    breakdowns = line(
-        r'^    for ds in \$PY_BREAKDOWNS; do run_py "\$ds" --no-fetch --publish; done$'
+    guard = line(
+        r'^    if \[ "\$SCHED_OK" = 1 \]; then\n      for ds in \$PY_BREAKDOWNS; do'
     )
-    assert pbp < schedules < ledger < breakdowns
+    breakdowns = line(
+        r'^      for ds in \$PY_BREAKDOWNS; do run_py "\$ds" --no-fetch --publish; done$'
+    )
+    assert pbp < schedules < ledger < guard < breakdowns
     derived = re.search(r'(?m)^PY_DERIVED="([^"]*)"', sh).group(1).split()
     assert not {"adjusted_breakdowns", "special_teams_phase"} & set(derived)

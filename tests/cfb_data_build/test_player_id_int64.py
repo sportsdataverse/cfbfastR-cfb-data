@@ -81,3 +81,44 @@ def test_publish_refuses_a_text_role_player_id_before_uploading_anything(tmp_pat
             spec, 2025, base=tmp_path, runner=calls.append, digests=lambda t, r: {}
         )
     assert calls == []
+
+
+def test_plural_list_columns_and_foreign_ids_are_untouched():
+    # *_player_ids are JSON-list text; yahoo/cbs ids are another namespace (real values)
+    df = pl.DataFrame(
+        {
+            "tackler_player_ids": ['["4711408","5079376"]'],
+            "yahoo_player_id": ["ncaaf.p.243714"],
+            "cbs_player_id": ["2873045"],
+            "fox_player_id": ["104"],
+        }
+    )
+    assert conform_ids(df) is df
+
+
+def test_a_bad_value_names_the_column_and_the_values():
+    with pytest.raises(pl.exceptions.InvalidOperationError) as e:
+        conform_ids(pl.DataFrame({"passer_player_id": ["1", "2.0", "UNK", None]}))
+    msg = str(e.value)
+    assert "passer_player_id" in msg and "'2.0'" in msg and "'UNK'" in msg
+
+
+def test_publish_checks_every_pinned_column_not_just_the_first(tmp_path):
+    spec = REGISTRY["play_participants"]
+    d = tmp_path / spec.dataset / "parquet"
+    d.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "team_id": pl.Series([2], dtype=pl.Int64),
+            "player_id": pl.Series([7], dtype=pl.Int64),
+            "passer_player_id": pl.Series([8], dtype=pl.Int64),
+            "recoverer_player_id": ["5079376"],
+        }
+    ).write_parquet(d / f"{spec.stem}_2025.parquet")
+    calls: list[list[str]] = []
+    with pytest.raises(TypeError, match="recoverer_player_id") as e:
+        publish.publish_dataset(
+            spec, 2025, base=tmp_path, runner=calls.append, digests=lambda t, r: {}
+        )
+    assert "passer_player_id" not in str(e.value)
+    assert calls == []

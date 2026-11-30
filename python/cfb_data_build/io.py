@@ -40,18 +40,29 @@ RDS_CLASS: tuple[str, ...] = ("data.table", "data.frame")
 INT64_IDS: tuple[str, ...] = ("team_id", "player_id")
 
 #: Suffix-matched ids pinned the same way: every ``*_player_id`` role column
-#: (text in ``espn_cfb_play_participants``, Int64 in pbp). Every value in every
-#: committed 2004-2026 season parsed as an integer when this was added.
+#: (text in ``espn_cfb_play_participants``, Int64 in pbp). Every ESPN value in all
+#: 1,609 committed season parquets parsed as an integer when this was added (max
+#: 50,075,307, inside int32, so the rds stays an R integer). The plural
+#: ``*_player_ids`` list columns do not match and stay JSON text.
 INT64_ID_SUFFIXES: tuple[str, ...] = ("_player_id",)
+
+#: Other providers' player ids share the suffix but are not ESPN athlete ids and
+#: are not integers (``cfb_players_crosswalk.yahoo_player_id`` is ``ncaaf.p.243714``).
+FOREIGN_ID_PREFIXES: tuple[str, ...] = ("cbs_", "yahoo_", "fox_", "ncaa_", "cfbd_", "pff_")
 
 
 def _int64_id_cols(names) -> list[str]:
     """The columns of ``names`` that :data:`INT64_IDS` / :data:`INT64_ID_SUFFIXES` pin."""
-    return [c for c in names if c in INT64_IDS or c.endswith(INT64_ID_SUFFIXES)]
+    return [
+        c
+        for c in names
+        if c in INT64_IDS
+        or (c.endswith(INT64_ID_SUFFIXES) and not c.startswith(FOREIGN_ID_PREFIXES))
+    ]
 
 
 def conform_ids(df: pl.DataFrame) -> pl.DataFrame:
-    """Cast every :data:`INT64_IDS` column to Int64.
+    """Cast every pinned id column (:data:`INT64_IDS` + the ``*_player_id`` roles) to Int64.
 
     Text is parsed as an integer, strictly: ``"2.0"`` or ``"UNK"`` raises rather
     than nulling a join key, and nothing goes through float. A float id raises
@@ -66,12 +77,20 @@ def conform_ids(df: pl.DataFrame) -> pl.DataFrame:
             raise TypeError(
                 f"{col} is {dtype}; cast the id to an integer at its source"
             )
+        if dtype == pl.String:
+            s = df[col]
+            bad = s.filter(s.is_not_null() & s.cast(pl.Int64, strict=False).is_null())
+            if bad.len():
+                raise pl.exceptions.InvalidOperationError(
+                    f"{col}: {bad.len()} non-integer id value(s), e.g. "
+                    f"{bad.unique(maintain_order=True).head(5).to_list()}"
+                )
         casts.append(pl.col(col).cast(pl.Int64, strict=True))
     return df.with_columns(casts) if casts else df
 
 
 def assert_int64_ids(parquet: str | Path) -> None:
-    """Raise unless every :data:`INT64_IDS` column in ``parquet`` is Int64."""
+    """Raise unless every pinned id column (:func:`conform_ids`) in ``parquet`` is Int64."""
     schema = pl.read_parquet_schema(parquet)
     bad = {c: str(schema[c]) for c in _int64_id_cols(schema) if schema[c] != pl.Int64}
     if bad:

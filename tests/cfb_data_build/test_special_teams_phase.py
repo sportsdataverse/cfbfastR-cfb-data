@@ -97,7 +97,7 @@ def test_wired_as_a_derived_dataset_on_its_tag() -> None:
     assert spec.stem == "cfb_special_teams_phase"
     assert callable(BUILDERS["special_teams_phase"])
     assert spec.tag in RELEASE_NOTES and spec.tag in PKG_FUNCTION
-    assert "KICK RETURNS ARE THE NOISIEST" in RELEASE_NOTES[spec.tag]
+    assert "KICK RETURNS ARE LABELLED NOISIER" in RELEASE_NOTES[spec.tag]
 
 
 def test_a_season_with_no_plays_is_the_empty_schema(monkeypatch) -> None:

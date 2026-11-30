@@ -264,10 +264,11 @@ RELEASE_NOTES: dict[str, str] = {
         "`st_epa_per_game` sums the four phases. Field goals: `fg_att`, "
         "`fg_moe_raw` / `fg_moe_shrunk` (makes over expected per attempt, each "
         "kicker shrunk with a beta-binomial prior) and `fg_rank`. All four "
-        "phases are low-reliability on one season; KICK RETURNS ARE THE "
-        "NOISIEST: on 2014-2023 their shrunk value's split-half reliability "
-        "(.259) is below the raw value's (.267), the one phase that fails that "
-        "pre-registered check. No opponent adjustment. Descriptive and "
+        "phases are low-reliability on one season; KICK RETURNS ARE LABELLED "
+        "NOISIER: they are the one phase whose shrunk value's split-half "
+        "reliability on 2014-2023 (.259) is below the raw value's (.267), the "
+        "pre-registered check the other three pass. No opponent adjustment. "
+        "Descriptive and "
         "in-sample: each value uses the whole season."
     ),
     "cfb_team_opponent_splits": (

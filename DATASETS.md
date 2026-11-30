@@ -2258,10 +2258,10 @@ display value is shrunk toward the phase's league mean that season by `n / (n + 
 opportunities per phase fitted on 2014-2023 (punt 63.1, kickoff 160.2, punt return 215.6, kick return 119.5). No
 opponent adjustment. Descriptive and in-sample: each value uses the whole season.
 
-Reliability: every phase is low-reliability on one season (split-half reliability .16-.41 on 2014-2023). **Kick
-returns are the noisiest**: theirs is the one phase whose shrunk value is less reliable than the raw value on
-2014-2023 (.259 vs .267; it is higher on the 2024-2025 holdout, .188 vs .162). The phase is published, labelled as
-noisier; read a kick-return rank as a weak signal.
+Reliability: every phase is low-reliability on one season (split-half reliability of the shrunk value .19-.41 on
+2014-2023). **Kick returns are labelled noisier**: theirs is the one phase whose shrunk value is less reliable than
+the raw value on 2014-2023 (.259 vs .267; it is higher on the 2024-2025 holdout, .188 vs .162), so shrinking does not
+help it as it helps the other three. The phase is published; read a kick-return rank as a weak signal.
 
 | col_name | col_type | col_description |
 | --- | --- | --- |
@@ -2281,7 +2281,7 @@ noisier; read a kick-return rank as a weak signal.
 | fg_moe_shrunk | double | The attempt-weighted mean of the team's kickers' shrunk makes over expected (beta-binomial prior of 118.6 attempts toward the season's league mean). |
 | fg_rank | double | Rank on `fg_moe_shrunk`, highest first, average ties. A team with no rated attempt gets a trailing rank (no meaning): filter on `fg_att` not null. |
 
-Phases (`<phase>`): `punt`, `kickoff`, `punt_return`, `kick_return` (noisiest; see above). FG makes are not EPA and
+Phases (`<phase>`): `punt`, `kickoff`, `punt_return`, `kick_return` (labelled noisier; see above). FG makes are not EPA and
 are not in `st_epa_per_game`.
 
 _Release tag: `cfb_special_teams_phase`_

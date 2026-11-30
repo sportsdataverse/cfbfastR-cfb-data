@@ -6,9 +6,10 @@ FBS-vs-FBS games (both schedule divisions ``fbs``), every play type, the corrupt
 removed. One row per team per season, a ``season`` column first, ids and counts as Int64
 (the released summaries' dtype; sdv-py returns Utf8 ids and UInt32 counts).
 
-Kick returns are published with the other three phases although they are the least
-reliable: on 2014-2023 the shrunk kick-return value's split-half reliability (.259) is
-below the raw value's (.267), the one phase that fails that check.
+Kick returns are published with the other three phases, labelled noisier: on 2014-2023
+the shrunk kick-return value's split-half reliability (.259) is below the raw value's
+(.267), the one phase that fails that check. Punt returns are less reliable on both
+values (.156 raw, .192 shrunk), but shrinking helps them.
 """
 
 from __future__ import annotations

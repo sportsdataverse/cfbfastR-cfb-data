@@ -27,7 +27,16 @@ done
 END_YEAR=${END_YEAR:-$START_YEAR}
 
 PY_FIRST="pbp"
-PY_REST="play_participants team_box player_box drives game_rosters betting schedules linescores power_index injuries adv_team adv_passing adv_rushing adv_receiving adv_defensive adv_turnover adv_drives adv_situational adv_defensive_players adv_specialists adv_player_usage adv_position_group_usage adv_tackles adv_position_group_tackles adv_team_usage adv_drive_scripting usage_players usage_position_groups usage_tackles usage_position_group_tackles usage_teams usage_drive_scripting adv_st_kickers adv_st_punters adv_st_returners adv_st_blocks adv_st_team usage_st_kickers usage_st_punters usage_st_returners usage_st_blocks usage_st_team"
+PY_REST="play_participants team_box player_box drives game_rosters betting schedules linescores power_index injuries adv_team adv_passing adv_rushing adv_receiving adv_defensive adv_turnover adv_drives adv_situational adv_defensive_players adv_specialists"
+# The 22 usage-box datasets: each is one section of sportsdataverse's create_usage_box,
+# which returns all of them from ONE call per final. cfb_data_build memoises that call
+# per process (build._USAGE_CACHE), so they build in a single invocation (run_py with
+# the whole list), right after PY_REST as before. One process per dataset recomputed it
+# 22 times: ~2h18m of a back season's 3h00m (2008, measured 2026-11-30). Each dataset
+# still publishes right after its own build, and one that raises does not stop the rest;
+# a crash of the process (OOM, segfault) loses the datasets after it, the season goes red
+# (rc >= 128), and the log's last ::group:: names where it stopped.
+PY_USAGE="adv_player_usage adv_position_group_usage adv_tackles adv_position_group_tackles adv_team_usage adv_drive_scripting usage_players usage_position_groups usage_tackles usage_position_group_tackles usage_teams usage_drive_scripting adv_st_kickers adv_st_punters adv_st_returners adv_st_blocks adv_st_team usage_st_kickers usage_st_punters usage_st_returners usage_st_blocks usage_st_team"
 # Derived datasets -- each reads an artifact an earlier step produced, so order
 # matters: gamelog <- adv_team; team_opponent_splits <- gamelog + adv_situational;
 # metric_curves <- this run's cfb/pbp only (per-season curves, no schedule, no
@@ -166,10 +175,12 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
     git config --local user.name "Github Action"
     SEASON_RC=0
 
-    # Build one Python dataset (writes to the repo-root cfb/ via --base ../cfb).
+    # Build one Python dataset (writes to the repo-root cfb/ via --base ../cfb). "$1" may
+    # be a space-separated list (PY_USAGE): cfb_data_build builds them in ONE process.
     run_py() {
       local ds="$1"; shift
-      (cd python && "$PY" -m cfb_data_build --dataset "$ds" --base ../cfb --cache-dir "$CFB_FINAL_CACHE" -s "$i" -e "$i" "$@") || {
+      # shellcheck disable=SC2086  # $ds is split on purpose: dataset names have no spaces
+      (cd python && "$PY" -m cfb_data_build --dataset $ds --base ../cfb --cache-dir "$CFB_FINAL_CACHE" -s "$i" -e "$i" "$@") || {
         rc=$?; echo "::warning ::cfb_data_build $ds for season $i exited with code $rc"; SEASON_RC=$rc
         return "$rc"
       }
@@ -198,6 +209,7 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
       rc=$?; echo "::warning ::coach roster refresh for season $i exited with code $rc"; SEASON_RC=$rc
     }
     for ds in $PY_REST; do run_py "$ds" --no-fetch --publish; done
+    [ -n "$PY_USAGE" ] && run_py "$PY_USAGE" --no-fetch --publish
     for ds in $PY_DERIVED; do run_py "$ds" --no-fetch --publish; done
     for ds in $PY_QA; do run_py "$ds" --no-fetch --publish; done
     # The tendencies' game-context splits read this season's unified schedule

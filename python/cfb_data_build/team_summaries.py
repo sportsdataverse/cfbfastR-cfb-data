@@ -170,7 +170,17 @@ PERCENTILE_METRICS: list[str] = [
     "lineyards",
     "opportunity_run",
     "third_down_distance",
+    # Python-only (no R column): the ladder GOP's Binion box ranks its Def Run Stop
+    # Rate and Power Success Rate rows on. Both read sdv-py's own play flags, so a
+    # team-game here equals the box's rushing_stopped_rate / rushing_power_success_rate
+    # (all 1,912 2025 team-games match espn_cfb_adv_team exactly).
+    "run_stopped",
+    "power_success",
 ]
+
+#: a team-game's power success rate joins the ladder only with this many power
+#: attempts: with 0-1 the rate can only be 0 or 1 (2025: 82% of team-games have 2+)
+POWER_SUCCESS_MIN_ATTEMPTS = 2
 
 
 def _rank(col: str, *, descending: bool) -> pl.Expr:
@@ -1022,6 +1032,13 @@ def per_game_metrics(df: pl.DataFrame) -> pl.DataFrame:
     """One row per (game_id, pos_team): the team-game metrics both the percentile
     ladder and the ``team_game`` league baselines are cut over.
     """
+    # sdv-py's play flags behind run_stopped / power_success. The released pbp carries
+    # them (2004+); an R-captured input does not, and those two metrics are then null.
+    df = df.with_columns(
+        pl.lit(None, pl.Boolean).alias(c)
+        for c in ("stopped_run", "power_rush_attempt", "power_rush_success")
+        if c not in df.columns
+    )
     per_game = df.group_by(["game_id", "pos_team"]).agg(
         GEI=pl.col("GEI").drop_nulls().first(),
         EPAplay=pl.col("EPA").mean(),
@@ -1072,6 +1089,22 @@ def per_game_metrics(df: pl.DataFrame) -> pl.DataFrame:
         lineyards=pl.col("line_yards").mean(),
         opportunity_run=pl.col("opportunity_run").mean(),
         third_down_distance=pl.col("third_down_distance").mean(),
+        # sdv-py's box: rushing_stopped_rate is stopped_run over rushes, and
+        # rushing_power_success_rate is power_rush_success over power attempts
+        run_stopped=pl.col("stopped_run")
+        .filter(pl.col("rush") == 1)
+        .cast(pl.Float64)
+        .mean(),
+        power_attempts=pl.col("power_rush_attempt").fill_null(False).sum(),
+        power_success=pl.col("power_rush_success")
+        .filter(pl.col("power_rush_attempt") == True)  # noqa: E712
+        .cast(pl.Float64)
+        .mean(),
+    )
+    per_game = per_game.with_columns(
+        power_success=pl.when(
+            pl.col("power_attempts") >= POWER_SUCCESS_MIN_ATTEMPTS
+        ).then(pl.col("power_success"))
     )
     per_game = per_game.with_columns(
         EPAdropback=pl.when(pl.col("dropbacks") == 0)
@@ -1098,6 +1131,11 @@ def _quantiles(per_game: pl.DataFrame) -> pl.DataFrame:
     rows = {"pctile": pctiles}
     for c in PERCENTILE_METRICS:
         vals = per_game[c].to_numpy().astype(float)
+        if np.isnan(
+            vals
+        ).all():  # no input carries it (power_success without the flags)
+            rows[c] = [None] * len(pctiles)
+            continue
         rows[c] = [float(np.nanquantile(vals, p, method="linear")) for p in pctiles]
     return pl.DataFrame(rows)
 

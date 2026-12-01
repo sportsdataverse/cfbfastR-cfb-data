@@ -215,6 +215,8 @@ _RUSHER_TIERS = {
     "EPAplay_not_one_score",
 }
 PYTHON_ONLY = {
+    # GOP's Binion box run rows (Def Run Stop Rate, Power Success Rate): R never built them
+    "percentiles": {"run_stopped", "power_success"},
     "team_summaries": _FIVE_FACTORS
     | _DRIVE_EFFICIENCY
     | _FACTOR_EXTENSIONS

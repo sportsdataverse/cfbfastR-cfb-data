@@ -73,6 +73,10 @@ def _snap(off: str, **kw) -> dict:
         "yds_rushed": None,
         "yds_receiving": None,
         "yds_sacked": None,
+        # sdv-py's play flags, as the released pbp carries them off a run
+        "stopped_run": False,
+        "power_rush_attempt": None,
+        "power_rush_success": None,
         **{c: 0.0 for c in ("pass", "rush", "pass_attempt", "completion", "int")},
         **{c: 0.0 for c in ("sack_vec", "fumble_vec", "pass_td", "rush_td")},
         **{c: None for c in _IDS},
@@ -130,8 +134,24 @@ def _incomplete(off: str) -> dict:
 
 
 PLAYS = [
-    _run("1", -2, EPA=-0.5),
-    _run("1", 5, EPA=0.3, epa_success=1.0, success=1.0),
+    _run(
+        "1",
+        -2,
+        EPA=-0.5,
+        stopped_run=True,
+        power_rush_attempt=True,
+        power_rush_success=False,
+    ),
+    _run(
+        "1",
+        5,
+        EPA=0.3,
+        epa_success=1.0,
+        success=1.0,
+        power_rush_attempt=True,
+        power_rush_success=True,
+    ),
+    # sdv-py does not flag a fumbled run as a stop, though it gained <= 2
     _run("1", -1, play_type="Fumble Recovery (Own)", EPA=-0.6),
     _complete("1", 8),
     _incomplete("1"),
@@ -154,8 +174,8 @@ PLAYS = [
         success=1.0,
         interception_thrown_player_id="1Q",
     ),
-    _run("2", 3, EPA=0.1),
-    _run("2", 0, EPA=-0.4),
+    _run("2", 3, EPA=0.1, power_rush_attempt=True, power_rush_success=True),
+    _run("2", 0, EPA=-0.4, stopped_run=True),
     _complete("2", 12),
     _incomplete("2"),
 ]
@@ -235,6 +255,16 @@ def test_play_stuffed_is_a_run_stuff_rate_over_rushes(tables):
     assert one["play_stuffed_off_pass"] is None
     # the team-game ladder is cut over the same definition
     assert _ladder_median(tables, "play_stuffed") == pytest.approx((1 / 3 + 1 / 2) / 2)
+
+
+def test_run_stop_and_power_success_ladders_match_the_box(tables):
+    """GOP's Binion box ranks rushing_stopped_rate / rushing_power_success_rate here."""
+    # sdv-py's stopped_run over RUSHES: team 1 has 1 of 3 (not 1 of 7 plays), team 2 1 of 2
+    assert _ladder_median(tables, "run_stopped") == pytest.approx((1 / 3 + 1 / 2) / 2)
+    # power success over power attempts; team 2's single attempt is under the minimum,
+    # so only team 1's 1-of-2 is on the ladder (0.75 if team 2's 1-of-1 slipped in)
+    assert team_summaries.POWER_SUCCESS_MIN_ATTEMPTS == 2
+    assert _ladder_median(tables, "power_success") == pytest.approx(0.5)
 
 
 def test_opportunity_rate_is_over_rushes(tables):
@@ -337,3 +367,16 @@ def test_line_yards_use_the_standard_per_yard_band(tables):
     """R843-3: sdv-py's band (losses 120%, 0-4 100%, 5-10 50%, cap 7). Home U's carries are
     -2, 5 and -1: the 5-yard carry is 4 + 0.5 = 4.5 line yards (the old band said 2.5)."""
     assert _team(tables, "1")["line_yards_off"] == pytest.approx((-2.4 + 4.5 - 1.2) / 3)
+
+
+def test_a_ladder_column_with_no_values_is_float_nulls():
+    """An input without sdv-py's run flags still publishes the column as Float64, not Null."""
+    per_game = pl.DataFrame(
+        {c: [0.1, 0.2] for c in team_summaries.PERCENTILE_METRICS}
+    ).with_columns(
+        run_stopped=pl.lit(None, pl.Float64), power_success=pl.lit(None, pl.Float64)
+    )
+    ladder = team_summaries._quantiles(per_game)
+    assert ladder.schema["run_stopped"] == pl.Float64
+    assert ladder.schema["power_success"] == pl.Float64
+    assert ladder["run_stopped"].null_count() == ladder.height == 99

@@ -35,7 +35,7 @@ Expected `col_name | col_type | col_description` for each per-game-compiled **se
 | [passing](#passing) † | one row per (team, passer) per season | 43 | `espn_cfb_passing` |
 | [rushing](#rushing) † | one row per (team, rusher) per season | 28 | `espn_cfb_rushing` |
 | [receiving](#receiving) † | one row per (team, receiver) per season | 32 | `espn_cfb_receiving` |
-| [percentiles](#percentiles) † | one row per percentile (1–99) | 27 | `espn_cfb_percentiles` |
+| [percentiles](#percentiles) † | one row per percentile (1–99) | 29 | `espn_cfb_percentiles` |
 | [cfb_league_averages](#cfb_league_averages) † | one row per (season, level, entity, category, metric) | 10 | `cfb_league_averages` |
 | [cfb_poll_analytics](#cfb_poll_analytics) | one row per (season, season_type, week, poll, team) | 13 | `cfb_poll_analytics` |
 | [cfb_poll_week_summary](#cfb_poll_week_summary) | one row per (season, season_type, week, poll) | 8 | `cfb_poll_week_summary` |
@@ -1867,6 +1867,8 @@ team's number against the FBS field. No team identity columns.
 | lineyards | double | Offensive-line-credited rushing yards. |
 | opportunity_run | double | Share of rushes gaining 4+ yards. |
 | third_down_distance | double | Third-down distance to go. |
+| run_stopped | double | Run-stop rate: share of rushes sdv-py flags `stopped_run` (the box's `rushing_stopped_rate`). The flag is a plain Rush of 2 yards or fewer: a rushing touchdown, a fumbled run or a safety of 2 yards or fewer stays in the rushes but is not a stop. |
+| power_success | double | Power success rate over power-situation rushes (the box's `rushing_power_success_rate`); team-games with fewer than 2 power attempts are left out. |
 
 _Release tag: `espn_cfb_percentiles`_
 

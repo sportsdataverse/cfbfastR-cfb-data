@@ -274,6 +274,8 @@ def published_nothing(res: object) -> bool:
     """
     if not isinstance(res, dict):
         return True
+    if res.get("queued"):  # handed to the season's upload pool, which reports its own failures
+        return False
     return not any((res.get("uploaded") or {}).values()) and not any(
         (res.get("skipped") or {}).values()
     )

@@ -12,10 +12,13 @@ hermetic tests (same convention as ``upload_artifacts``).
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import os
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
@@ -432,6 +435,85 @@ def _sha256(path: Path) -> str:
         return "sha256:" + hashlib.file_digest(fh, "sha256").hexdigest()
 
 
+#: Directory of the season's upload queue (scripts/daily_cfb_processor.sh sets it for the steps
+#: whose releases nothing later in the season reads). When set, publish_dataset checks the
+#: dataset and hands it to :mod:`cfb_data_build.upload_pool` instead of uploading in-process.
+QUEUE_ENV = "CFB_PUBLISH_QUEUE"
+#: How many of one dataset's files upload at once (rds + csv side by side, the parquet after
+#: both); also the upload pool's size. Unset or 1 = one file at a time, as before.
+UPLOAD_JOBS_ENV = "CFB_UPLOAD_JOBS"
+
+
+def upload_jobs() -> int:
+    """``CFB_UPLOAD_JOBS`` as a positive int (1 when unset or malformed)."""
+    try:
+        return max(1, int(os.environ.get(UPLOAD_JOBS_ENV, "1")))
+    except ValueError:
+        return 1
+
+
+def enqueue_publish(
+    spec: DatasetSpec, season: int | None, base: str | Path, repos: list[str], queue: str | Path
+) -> Path:
+    """Write one publish job to the upload queue; the file appears whole (temp + rename)."""
+    q = Path(queue)
+    q.mkdir(parents=True, exist_ok=True)
+    job = {
+        "dataset": spec.dataset,
+        "stem": spec.stem,
+        "tag": spec.tag,
+        "season": season,
+        "base": str(Path(base).resolve()),
+        "repos": repos,
+    }
+    name = f"{time.time_ns():020d}-{os.getpid()}-{spec.tag}-{spec.dataset}-{season}.json"
+    tmp = q / f".{name}.tmp"
+    tmp.write_text(json.dumps(job), encoding="utf-8")
+    os.replace(tmp, q / name)
+    return q / name
+
+
+def _upload_files(
+    files: list[Path],
+    pq: Path | None,
+    *,
+    tag: str,
+    repo: str,
+    run: Callable[[list[str]], object],
+    digests: Callable[[str, str], dict[str, str] | None],
+    jobs: int,
+) -> None:
+    """Upload ``files`` (``--clobber``), the parquet only after every other file succeeded.
+
+    With ``jobs`` > 1 the non-parquet files (rds, csv) go up side by side. Any failure is
+    re-listed for ASSET MISSING and raised; the parquet then never goes, so a matching parquet
+    on the release still means the whole set finished.
+    """
+
+    def up(f: Path) -> None:
+        try:
+            run(["release", "upload", tag, str(f), "--repo", repo, "--clobber"])
+        except subprocess.CalledProcessError:
+            report_missing(tag, repo, f.name, digests)
+            raise
+
+    others = [f for f in files if f is not pq]
+    workers = min(jobs, len(others))
+    if workers > 1:
+        errors: list[BaseException] = []
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for fut in [ex.submit(up, f) for f in others]:
+                if (err := fut.exception()) is not None:
+                    errors.append(err)
+        if errors:
+            raise errors[0]
+    else:
+        for f in others:  # a failed sibling raises before the parquet goes
+            up(f)
+    if pq is not None and pq in files:
+        up(pq)
+
+
 def publish_dataset(
     spec: DatasetSpec,
     season: int | None,
@@ -458,7 +540,31 @@ def publish_dataset(
     whole set finished. ``digests`` (``{name: "sha256:..."}`` or ``None`` = no
     release) is injectable for tests; an injected ``exists_check`` alone keeps
     the old probe-and-upload-everything behaviour.
+
+    With ``CFB_UPLOAD_JOBS`` > 1 the rds and csv go up side by side, and the parquet only
+    after both succeeded. With ``CFB_PUBLISH_QUEUE`` set (and the real transport), the
+    dataset is checked (``assert_int64_ids``), written to that queue and left to
+    :mod:`cfb_data_build.upload_pool`, which runs this function for it; the result then
+    carries ``queued`` and empty ``uploaded`` / ``skipped``.
     """
+    target_repos = repos if repos is not None else PUBLISH_REPOS
+    files = _dataset_files(spec, season, base)
+    files.sort(key=lambda f: f.suffix == ".parquet")
+    pq = next((f for f in files if f.suffix == ".parquet"), None)
+    if pq is not None:
+        assert_int64_ids(pq)  # before any upload: a drifted id ships nothing
+    queue = os.environ.get(QUEUE_ENV) if runner is None and not dry_run else None
+    if queue:
+        # the season's upload pool publishes it (this same function, run there in-process)
+        job = enqueue_publish(spec, season, base, target_repos, queue)
+        print(f"{spec.tag}: queued for upload ({job.name})", flush=True)
+        return {
+            "tag": spec.tag,
+            "files": [str(f) for f in files],
+            "uploaded": {},
+            "skipped": {},
+            "queued": str(job),
+        }
     if runner is None and not dry_run:
         # the real transport: never publish from an sdv-py that main no longer pins
         from cfb_data_build.pin_guard import require_current_pin
@@ -472,12 +578,6 @@ def publish_dataset(
             if exists_check is not None
             else _release_digests
         )
-    target_repos = repos if repos is not None else PUBLISH_REPOS
-    files = _dataset_files(spec, season, base)
-    files.sort(key=lambda f: f.suffix == ".parquet")
-    pq = next((f for f in files if f.suffix == ".parquet"), None)
-    if pq is not None:
-        assert_int64_ids(pq)  # before any upload: a drifted id ships nothing
     uploaded: dict[str, int] = {}
     skipped: dict[str, list[str]] = {}
     for repo in target_repos:
@@ -500,12 +600,8 @@ def publish_dataset(
         else:
             todo = [f for f in files if f is pq or remote.get(f.name) != _sha256(f)]
         skipped[repo] = [f.name for f in files if f not in todo]
-        for f in todo:  # a failed sibling raises before the parquet goes
-            try:
-                run(["release", "upload", spec.tag, str(f), "--repo", repo, "--clobber"])
-            except subprocess.CalledProcessError:
-                report_missing(spec.tag, repo, f.name, digests)
-                raise
+        # rds + csv side by side when CFB_UPLOAD_JOBS > 1; the parquet only after both
+        _upload_files(todo, pq, tag=spec.tag, repo=repo, run=run, digests=digests, jobs=upload_jobs())
         if skipped[repo]:
             print(f"{spec.tag}: {len(skipped[repo])} unchanged asset(s) skipped, {len(todo)} uploaded")
         if todo:

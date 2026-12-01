@@ -1867,7 +1867,7 @@ team's number against the FBS field. No team identity columns.
 | lineyards | double | Offensive-line-credited rushing yards. |
 | opportunity_run | double | Share of rushes gaining 4+ yards. |
 | third_down_distance | double | Third-down distance to go. |
-| run_stopped | double | Run-stop rate: share of rushes gaining 2 yards or fewer (sdv-py `stopped_run`; the box's `rushing_stopped_rate`). |
+| run_stopped | double | Run-stop rate: share of rushes sdv-py flags `stopped_run` (the box's `rushing_stopped_rate`). The flag is a plain Rush of 2 yards or fewer: a rushing touchdown, a fumbled run or a safety of 2 yards or fewer stays in the rushes but is not a stop. |
 | power_success | double | Power success rate over power-situation rushes (the box's `rushing_power_success_rate`); team-games with fewer than 2 power attempts are left out. |
 
 _Release tag: `espn_cfb_percentiles`_

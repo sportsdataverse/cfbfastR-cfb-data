@@ -54,15 +54,24 @@ sched_step() {
   _S_CMDS+=("${*@Q}")
 }
 
-sched_rc() { cat "$SCHED_DIR/$1.rc" 2>/dev/null; }
-sched_ok() { [ "$(sched_rc "$1")" = 0 ]; }
+# Step $1's rc into _S_RC with no fork: on a box out of processes a `$(cat ...)` comes back
+# empty, and an empty verdict once read as a pass. A missing or empty .rc is a failure (255).
+_sched_read_rc() {
+  _S_RC=
+  [ -f "$SCHED_DIR/$1.rc" ] && read -r _S_RC <"$SCHED_DIR/$1.rc"
+  : "${_S_RC:=255}"
+}
+sched_rc() { _sched_read_rc "$1"; echo "$_S_RC"; }
+sched_ok() { _sched_read_rc "$1"; [ "$_S_RC" = 0 ]; }
 
+# Also sets SCHED_LAST, so a caller can read the verdict without a `$(...)` fork.
 sched_last_failure() {
-  local n rc last=0
+  local n last=0
   for n in "${_S_NAMES[@]}"; do
-    rc=$(sched_rc "$n")
-    if [ -n "$rc" ] && [ "$rc" != 0 ]; then last=$rc; fi
+    _sched_read_rc "$n"
+    [ "$_S_RC" = 0 ] || last=$_S_RC
   done
+  SCHED_LAST=$last
   echo "$last"
 }
 
@@ -79,7 +88,8 @@ _sched_exec() {
   local k="$1" name="${_S_NAMES[$1]}" rc
   ( export SCHED_STEP="$name"; eval "${_S_CMDS[$k]}" )
   rc=$?
-  echo "$rc" >"$SCHED_DIR/$name.rc.tmp" && mv -f "$SCHED_DIR/$name.rc.tmp" "$SCHED_DIR/$name.rc"
+  # mv forks; if it cannot run, write the .rc in place (a redirect needs no new process)
+  echo "$rc" >"$SCHED_DIR/$name.rc.tmp" && mv -f "$SCHED_DIR/$name.rc.tmp" "$SCHED_DIR/$name.rc"     || echo "$rc" >"$SCHED_DIR/$name.rc"
   return "$rc"
 }
 
@@ -102,8 +112,10 @@ sched_run() {
       [ "$running" -lt "$jobs" ] || break
       if [ "${state[$k]}" != pending ] || ! _sched_ready "$k"; then continue; fi
       name="${_S_NAMES[$k]}"
-      start[k]=$EPOCHSECONDS  # bash builtin: no fork, so a box out of processes cannot blank it
-      echo "----- step $name: start $(date -u +%H:%M:%S)${_S_DEPS[$k]:+ (after: ${_S_DEPS[$k]})}"
+      # printf's %()T is a builtin clock: no fork, so a box out of processes cannot blank it
+      printf -v 'start[k]' '%(%s)T' -1
+      TZ=UTC printf -- '----- step %s: start %(%H:%M:%S)T%s
+' "$name" -1 "${_S_DEPS[$k]:+ (after: ${_S_DEPS[$k]})}"
       if [ "$jobs" = 1 ]; then
         _sched_exec "$k"
         state[k]=ran
@@ -128,14 +140,15 @@ sched_run() {
       state[k]=reported
       finished=$((finished + 1))
       reaped=1
-      rc=$(sched_rc "$name")
-      now=$EPOCHSECONDS
+      _sched_read_rc "$name"
+      rc=$_S_RC
+      printf -v now '%(%s)T' -1
       printf '%s\t%s\t%s\t%s\n' "$name" "${start[$k]}" "$now" "$rc" >>"$SCHED_DIR/timeline.tsv"
       if [ "$jobs" != 1 ]; then
-        echo "===== step $name: rc=$rc in $((now - ${start[$k]}))s -- its output:"
+        echo "===== step $name: rc=$rc in $((now - start[k]))s -- its output:"
         cat "$SCHED_DIR/$name.log"
       fi
-      echo "===== step $name: end rc=$rc ($((now - ${start[$k]}))s)"
+      echo "===== step $name: end rc=$rc ($((now - start[k]))s)"
     done
     [ "$finished" -lt "$n" ] || break
     if [ "$running" -gt 0 ] && [ "$reaped" = 0 ]; then

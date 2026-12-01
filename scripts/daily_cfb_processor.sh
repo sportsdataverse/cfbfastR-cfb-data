@@ -240,9 +240,10 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
     for ds in $PY_WEEKLY; do run_py "$ds" --no-fetch --publish; done
     for ds in $PY_MATCHUP; do run_py "$ds" --publish; done
 
-    # Model PBP + the training frame for the season (espn_cfb_model_pbp, cfb/model_pbp + cfb/pbp_train),
-    # committed with the season below. EP/WP are carried from the finals, so this follows the finals'
-    # engine; CPOE uses the CP model the pinned sdv-py ships. CFB_MODEL_PBP=0 skips it.
+    # Model PBP for the season (espn_cfb_model_pbp, cfb/model_pbp), committed with the season below.
+    # EP/WP are carried from the finals, so it follows the finals' engine; CPOE uses the CP model the
+    # pinned sdv-py ships. CFB_MODEL_PBP=0 skips it. The training frame (cfb/pbp_train) is NOT built
+    # here: it is sliced from the stage-10 corpus after each corpus build (seasons --corpus).
     if [ "${CFB_MODEL_PBP:-1}" = 1 ]; then
       (cd python && "$PY" -m cfb_model_build.cfb_model_pbp.seasons -s "$i" --final-dir "$CFB_FINAL_CACHE" --base ../cfb --publish) || {
         rc=$?; echo "::warning ::model_pbp/pbp_train for season $i exited with code $rc"; SEASON_RC=$rc

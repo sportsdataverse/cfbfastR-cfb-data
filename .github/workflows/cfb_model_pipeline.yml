@@ -227,7 +227,9 @@ jobs:
           gh release download cfb_model_artifacts --repo "$PUBLISH_REPO" -p MANIFEST.json -O artifacts/bundle_manifest_prev.json --clobber
           uv run python -m cfb_model_build.cfb_model_publish artifacts --artifacts artifacts --tag cfb_model_artifacts --repo "$PUBLISH_REPO" --bundle-manifest artifacts/bundle_manifest_prev.json
           uv run python -m cfb_model_build.cfb_model_publish verify --tag cfb_model_artifacts --repo "$PUBLISH_REPO"
-          gh release upload espn_cfb_model_pbp artifacts/model_pbp/cfb_model_pbp_full.parquet --repo "$PUBLISH_REPO" --clobber
+          # model PBP is published per season (parquet + rds + csv.gz) by the data build:
+          # scripts/daily_cfb_processor.sh -> cfb_model_build.cfb_model_pbp.seasons. The single
+          # full-history file this step uploaded was read by no loader.
 
       - name: Stage the bundle without publishing (dry run)
         if: ${{ inputs.dry_run }}

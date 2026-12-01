@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import threading
 import time
@@ -132,7 +133,8 @@ def test_queue_mode_still_refuses_a_drifted_id_before_queueing(tmp_path, monkeyp
 def _job(q: Path, n: int, tag: str, dataset: str) -> Path:
     q.mkdir(parents=True, exist_ok=True)
     p = q / f"{n:020d}-1-{tag}-{dataset}-2026.json"
-    p.write_text(
+    tmp = q / f".{p.name}.tmp"  # the pool may be polling: never expose a half-written job
+    tmp.write_text(
         json.dumps(
             {
                 "dataset": dataset,
@@ -144,6 +146,7 @@ def _job(q: Path, n: int, tag: str, dataset: str) -> Path:
             }
         )
     )
+    os.replace(tmp, p)
     return p
 
 

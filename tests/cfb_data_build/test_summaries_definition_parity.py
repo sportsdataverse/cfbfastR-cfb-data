@@ -367,3 +367,16 @@ def test_line_yards_use_the_standard_per_yard_band(tables):
     """R843-3: sdv-py's band (losses 120%, 0-4 100%, 5-10 50%, cap 7). Home U's carries are
     -2, 5 and -1: the 5-yard carry is 4 + 0.5 = 4.5 line yards (the old band said 2.5)."""
     assert _team(tables, "1")["line_yards_off"] == pytest.approx((-2.4 + 4.5 - 1.2) / 3)
+
+
+def test_a_ladder_column_with_no_values_is_float_nulls():
+    """An input without sdv-py's run flags still publishes the column as Float64, not Null."""
+    per_game = pl.DataFrame(
+        {c: [0.1, 0.2] for c in team_summaries.PERCENTILE_METRICS}
+    ).with_columns(
+        run_stopped=pl.lit(None, pl.Float64), power_success=pl.lit(None, pl.Float64)
+    )
+    ladder = team_summaries._quantiles(per_game)
+    assert ladder.schema["run_stopped"] == pl.Float64
+    assert ladder.schema["power_success"] == pl.Float64
+    assert ladder["run_stopped"].null_count() == ladder.height == 99

@@ -1131,13 +1131,16 @@ def _quantiles(per_game: pl.DataFrame) -> pl.DataFrame:
     rows = {"pctile": pctiles}
     for c in PERCENTILE_METRICS:
         vals = per_game[c].to_numpy().astype(float)
-        if np.isnan(
-            vals
-        ).all():  # no input carries it (power_success without the flags)
+        # no value at all (an input without sdv-py's run flags): a null column, not
+        # numpy's All-NaN warning
+        if np.isnan(vals).all():
             rows[c] = [None] * len(pctiles)
             continue
         rows[c] = [float(np.nanquantile(vals, p, method="linear")) for p in pctiles]
-    return pl.DataFrame(rows)
+    # Float64 throughout, so an all-null column is not published as the Null dtype
+    return pl.DataFrame(
+        rows, schema_overrides={c: pl.Float64 for c in PERCENTILE_METRICS}
+    )
 
 
 #: below this many games with a play, every dispersion column is null: a spread, a

@@ -1,10 +1,9 @@
   pos_team: 99.8% of rows resolved to a team name
   def_pos_team: 99.8% of rows resolved to a team name
 pbp 2026: 156138 rows from 970 games
-espn_cfb_pbp: 3 unchanged asset(s) skipped, 0 uploaded
 2026: 138 coach-seasons, 138 cleanly attributed
 play_participants 2026: 145015 rows from 970 games
-espn_cfb_play_participants: 3 unchanged asset(s) skipped, 0 uploaded
+espn_cfb_play_participants: 1 unchanged asset(s) skipped, 2 uploaded
 team_box 2026: 1798 rows from 970 games
 espn_cfb_team_box: 3 unchanged asset(s) skipped, 0 uploaded
 player_box 2026: 76450 rows from 970 games
@@ -20,24 +19,20 @@ espn_cfb_schedules: 3 unchanged asset(s) skipped, 0 uploaded
 linescores 2026: 7292 rows from 970 games
 espn_cfb_linescores: 3 unchanged asset(s) skipped, 0 uploaded
   power_index 2026: 1804 rows, 7 cols
+espn_cfb_power_index: 3 unchanged asset(s) skipped, 0 uploaded
 
 === power_index: 0 failures ===
 injuries 2026: 0 rows from 970 games
   pos_team: 99.8% of rows resolved to a team name
 adv_team 2026: 1798 rows from 970 games
-espn_cfb_adv_team: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.9% of rows resolved to a team name
-adv_passing 2026: 2894 rows from 970 games
-espn_cfb_adv_passing: 3 unchanged asset(s) skipped, 0 uploaded
+adv_passing 2026: 2892 rows from 970 games
   pos_team: 99.9% of rows resolved to a team name
-adv_rushing 2026: 10501 rows from 970 games
-espn_cfb_adv_rushing: 3 unchanged asset(s) skipped, 0 uploaded
+adv_rushing 2026: 10500 rows from 970 games
   pos_team: 99.9% of rows resolved to a team name
 adv_receiving 2026: 17324 rows from 970 games
-espn_cfb_adv_receiving: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 99.8% of rows resolved to a team name
 adv_defensive 2026: 1798 rows from 970 games
-espn_cfb_adv_defensive: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_turnover 2026: 1798 rows from 970 games
 espn_cfb_adv_turnover: 3 unchanged asset(s) skipped, 0 uploaded
@@ -46,89 +41,112 @@ adv_drives 2026: 1798 rows from 970 games
 espn_cfb_adv_drives: 3 unchanged asset(s) skipped, 0 uploaded
   pos_team: 99.8% of rows resolved to a team name
 adv_situational 2026: 1798 rows from 970 games
-espn_cfb_adv_situational: 3 unchanged asset(s) skipped, 0 uploaded
   def_pos_team: 99.8% of rows resolved to a team name
-adv_defensive_players 2026: 11097 rows from 970 games
-espn_cfb_adv_defensive_players: 3 unchanged asset(s) skipped, 0 uploaded
+adv_defensive_players 2026: 11247 rows from 970 games
   pos_team: 99.8% of rows resolved to a team name
 adv_specialists 2026: 8084 rows from 970 games
 espn_cfb_adv_specialists: 3 unchanged asset(s) skipped, 0 uploaded
+::group::adv_player_usage
   pos_team: 99.9% of rows resolved to a team name
 adv_player_usage 2026: 20898 rows from 970 games
-espn_cfb_adv_player_usage: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::adv_position_group_usage
   pos_team: 99.8% of rows resolved to a team name
-adv_position_group_usage 2026: 7203 rows from 970 games
-espn_cfb_adv_position_group_usage: 3 unchanged asset(s) skipped, 0 uploaded
+adv_position_group_usage 2026: 7204 rows from 970 games
+::endgroup::
+::group::adv_tackles
   def_pos_team: 99.9% of rows resolved to a team name
 adv_tackles 2026: 37203 rows from 970 games
-espn_cfb_adv_tackles: 3 unchanged asset(s) skipped, 0 uploaded
+espn_cfb_adv_tackles: 1 unchanged asset(s) skipped, 2 uploaded
+::endgroup::
+::group::adv_position_group_tackles
   def_pos_team: 99.8% of rows resolved to a team name
 adv_position_group_tackles 2026: 6851 rows from 970 games
 espn_cfb_adv_position_group_tackles: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::adv_team_usage
   pos_team: 99.8% of rows resolved to a team name
 adv_team_usage 2026: 1798 rows from 970 games
-espn_cfb_adv_team_usage: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::adv_drive_scripting
   pos_team: 99.8% of rows resolved to a team name
 adv_drive_scripting 2026: 3596 rows from 970 games
-espn_cfb_adv_drive_scripting: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::usage_players
   pos_team: 99.5% of rows resolved to a team name
-usage_players 2026: 4610 rows from 970 games
-espn_cfb_usage_players: 3 unchanged asset(s) skipped, 0 uploaded
+usage_players 2026: 4576 rows from 970 games
+::endgroup::
+::group::usage_position_groups
   pos_team: 98.9% of rows resolved to a team name
 usage_position_groups 2026: 1101 rows from 970 games
-espn_cfb_usage_position_groups: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::usage_tackles
   def_pos_team: 99.4% of rows resolved to a team name
 usage_tackles 2026: 8813 rows from 970 games
-espn_cfb_usage_tackles: 3 unchanged asset(s) skipped, 0 uploaded
+espn_cfb_usage_tackles: 1 unchanged asset(s) skipped, 2 uploaded
+::endgroup::
+::group::usage_position_group_tackles
   def_pos_team: 99.2% of rows resolved to a team name
 usage_position_group_tackles 2026: 1438 rows from 970 games
 espn_cfb_usage_position_group_tackles: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::usage_teams
   pos_team: 98.8% of rows resolved to a team name
 usage_teams 2026: 241 rows from 970 games
-espn_cfb_usage_teams: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::usage_drive_scripting
   pos_team: 98.8% of rows resolved to a team name
 usage_drive_scripting 2026: 482 rows from 970 games
-espn_cfb_usage_drive_scripting: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::adv_st_kickers
   pos_team: 99.8% of rows resolved to a team name
-adv_st_kickers 2026: 3944 rows from 970 games
-espn_cfb_adv_st_kickers: 3 unchanged asset(s) skipped, 0 uploaded
+adv_st_kickers 2026: 3251 rows from 970 games
+::endgroup::
+::group::adv_st_punters
   pos_team: 99.8% of rows resolved to a team name
 adv_st_punters 2026: 1862 rows from 970 games
-espn_cfb_adv_st_punters: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::adv_st_returners
   pos_team: 99.8% of rows resolved to a team name
 adv_st_returners 2026: 2741 rows from 970 games
-espn_cfb_adv_st_returners: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::adv_st_blocks
   def_pos_team: 100.0% of rows resolved to a team name
 adv_st_blocks 2026: 120 rows from 970 games
-espn_cfb_adv_st_blocks: 3 unchanged asset(s) skipped, 0 uploaded
+espn_cfb_adv_st_blocks: 1 unchanged asset(s) skipped, 2 uploaded
+::endgroup::
+::group::adv_st_team
   pos_team: 99.8% of rows resolved to a team name
 adv_st_team 2026: 1798 rows from 970 games
-espn_cfb_adv_st_team: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::usage_st_kickers
   pos_team: 99.4% of rows resolved to a team name
-usage_st_kickers 2026: 998 rows from 970 games
-espn_cfb_usage_st_kickers: 3 unchanged asset(s) skipped, 0 uploaded
+usage_st_kickers 2026: 773 rows from 970 games
+::endgroup::
+::group::usage_st_punters
   pos_team: 98.7% of rows resolved to a team name
-usage_st_punters 2026: 318 rows from 970 games
-espn_cfb_usage_st_punters: 3 unchanged asset(s) skipped, 0 uploaded
+usage_st_punters 2026: 317 rows from 970 games
+::endgroup::
+::group::usage_st_returners
   pos_team: 99.5% of rows resolved to a team name
 usage_st_returners 2026: 934 rows from 970 games
-espn_cfb_usage_st_returners: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
+::group::usage_st_blocks
   def_pos_team: 100.0% of rows resolved to a team name
 usage_st_blocks 2026: 116 rows from 970 games
-espn_cfb_usage_st_blocks: 3 unchanged asset(s) skipped, 0 uploaded
+espn_cfb_usage_st_blocks: 1 unchanged asset(s) skipped, 2 uploaded
+::endgroup::
+::group::usage_st_team
   pos_team: 98.8% of rows resolved to a team name
 usage_st_team 2026: 241 rows from 970 games
-espn_cfb_usage_st_team: 3 unchanged asset(s) skipped, 0 uploaded
+::endgroup::
   adv_team_gamelog 2026: 1798 rows, 94 cols
-espn_cfb_adv_team_gamelog: 3 unchanged asset(s) skipped, 0 uploaded
 
 === gamelog: 0 failures ===
   team_opponent_splits 2026: 1798 rows, 24 cols
-cfb_team_opponent_splits: 3 unchanged asset(s) skipped, 0 uploaded
 
 === team_opponent_splits: 0 failures ===
   metric_curves 2026: 18215 rows, 14 cols
-cfb_metric_curves: 3 unchanged asset(s) skipped, 0 uploaded
 
 === metric_curves: 0 failures ===
   paper_index_games 2026: 1794 rows, 17 cols
@@ -136,27 +154,25 @@ cfb_metric_curves: 3 unchanged asset(s) skipped, 0 uploaded
 === paper_index_games: 0 failures ===
 qa 2026: 899 rows from 970 games
   cfb_schedules 2026: 3793 rows, 43 cols, fbs_game=775, fbs_participant=902, unplayed=0, ranked_sides=307
+cfb_schedules: 3 unchanged asset(s) skipped, 0 uploaded
 
 === cfb_schedules: 0 failures ===
   pos_team: 98.8% of rows resolved to a team name
 team_tendencies 2026: 241 rows from 970 games
-espn_cfb_team_tendencies: 3 unchanged asset(s) skipped, 0 uploaded
   coaches: 138 attributed team-seasons for 2026
   pos_team: 100.0% of rows resolved to a team name
 coach_tendencies 2026: 138 rows from 970 games
-espn_cfb_coach_tendencies: 3 unchanged asset(s) skipped, 0 uploaded
 cfb_rosters 2026: 26644 rows from 968/970 games | position 100.0% | division 100.0% | cfbd_recruit_ids 91.8% of 29305 cfbd athletes
 espn_cfb_rosters: 3 unchanged asset(s) skipped, 0 uploaded
 
 === cfb_rosters: 0 failures ===
   !! 2026: 1 of 764 games have an implausible mean EPA/play (|mean| > 0.5) -- suspect corrupt end-state yardlines; worst +0.66 in game 401860911
-espn_cfb_percentiles: 3 unchanged asset(s) skipped, 0 uploaded
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 537 rows
-[summaries 2026] rushing: 1571 rows
-[summaries 2026] receiving: 2304 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] rushing: 1574 rows
+[summaries 2026] receiving: 2309 rows
+[summaries 2026] league_averages: 892 rows
   adjustment_ledger 2026: 1528 rows, 27 cols
 
 === adjustment_ledger: 0 failures ===
@@ -164,11 +180,9 @@ espn_cfb_percentiles: 3 unchanged asset(s) skipped, 0 uploaded
 
 === adjusted_breakdowns: 0 failures ===
   special_teams_phase 2026: 138 rows, 30 cols
-cfb_special_teams_phase: 3 unchanged asset(s) skipped, 0 uploaded
 
 === special_teams_phase: 0 failures ===
-  rolling_windows 2026: 29314 rows, 20 cols
-cfb_rolling_windows: 3 unchanged asset(s) skipped, 0 uploaded
+  rolling_windows 2026: 29358 rows, 20 cols
 
 === rolling_windows: 0 failures ===
   cfb_ratings_weekly 2026: 1749 rows, 19 cols, 13 weekly snapshots
@@ -178,101 +192,100 @@ cfb_rolling_windows: 3 unchanged asset(s) skipped, 0 uploaded
 [summaries 2026] team_summaries: 94 rows
 [summaries 2026] passing: 153 rows
 [summaries 2026] rushing: 520 rows
-[summaries 2026] receiving: 864 rows
-[summaries 2026] league_averages: 842 rows
+[summaries 2026] receiving: 868 rows
+[summaries 2026] league_averages: 844 rows
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 137 rows
 [summaries 2026] passing: 249 rows
 [summaries 2026] rushing: 819 rows
-[summaries 2026] receiving: 1389 rows
-[summaries 2026] league_averages: 887 rows
+[summaries 2026] receiving: 1393 rows
+[summaries 2026] league_averages: 889 rows
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 284 rows
 [summaries 2026] rushing: 949 rows
-[summaries 2026] receiving: 1605 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] receiving: 1611 rows
+[summaries 2026] league_averages: 892 rows
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 314 rows
 [summaries 2026] rushing: 1042 rows
-[summaries 2026] receiving: 1741 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] receiving: 1747 rows
+[summaries 2026] league_averages: 892 rows
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 335 rows
 [summaries 2026] rushing: 1130 rows
-[summaries 2026] receiving: 1848 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] receiving: 1853 rows
+[summaries 2026] league_averages: 892 rows
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 365 rows
 [summaries 2026] rushing: 1217 rows
-[summaries 2026] receiving: 1923 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] receiving: 1927 rows
+[summaries 2026] league_averages: 892 rows
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 392 rows
 [summaries 2026] rushing: 1289 rows
-[summaries 2026] receiving: 1982 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] receiving: 1985 rows
+[summaries 2026] league_averages: 892 rows
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 415 rows
-[summaries 2026] rushing: 1345 rows
-[summaries 2026] receiving: 2043 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] rushing: 1346 rows
+[summaries 2026] receiving: 2048 rows
+[summaries 2026] league_averages: 892 rows
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 435 rows
-[summaries 2026] rushing: 1383 rows
-[summaries 2026] receiving: 2100 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] rushing: 1384 rows
+[summaries 2026] receiving: 2105 rows
+[summaries 2026] league_averages: 892 rows
   !! 2026: 1 of 562 games have an implausible mean EPA/play (|mean| > 0.5) -- suspect corrupt end-state yardlines; worst +0.66 in game 401860911
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 455 rows
-[summaries 2026] rushing: 1425 rows
-[summaries 2026] receiving: 2154 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] rushing: 1428 rows
+[summaries 2026] receiving: 2159 rows
+[summaries 2026] league_averages: 892 rows
   !! 2026: 1 of 629 games have an implausible mean EPA/play (|mean| > 0.5) -- suspect corrupt end-state yardlines; worst +0.66 in game 401860911
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 479 rows
-[summaries 2026] rushing: 1475 rows
-[summaries 2026] receiving: 2206 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] rushing: 1478 rows
+[summaries 2026] receiving: 2209 rows
+[summaries 2026] league_averages: 892 rows
   !! 2026: 1 of 695 games have an implausible mean EPA/play (|mean| > 0.5) -- suspect corrupt end-state yardlines; worst +0.66 in game 401860911
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 509 rows
-[summaries 2026] rushing: 1525 rows
-[summaries 2026] receiving: 2254 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] rushing: 1528 rows
+[summaries 2026] receiving: 2259 rows
+[summaries 2026] league_averages: 892 rows
   !! 2026: 1 of 764 games have an implausible mean EPA/play (|mean| > 0.5) -- suspect corrupt end-state yardlines; worst +0.66 in game 401860911
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 138 rows
 [summaries 2026] passing: 537 rows
-[summaries 2026] rushing: 1571 rows
-[summaries 2026] receiving: 2304 rows
-[summaries 2026] league_averages: 890 rows
+[summaries 2026] rushing: 1574 rows
+[summaries 2026] receiving: 2309 rows
+[summaries 2026] league_averages: 892 rows
   cfb_team_summaries_weekly 2026: 1749 rows, 789 cols, 13 weekly snapshots
 
 === team_summaries_weekly: 0 failures ===
   defense_vs_position 2026: 962 rows, 25 cols
-cfb_defense_vs_position: 3 unchanged asset(s) skipped, 0 uploaded
 
 === defense_vs_position: 0 failures ===
   cfb_matchup_features 2026: 1677 rows, 45 cols
 
 === matchup_features: 0 failures ===
-/mnt/sdv_repos/cfbfastR-cfb-data/python/cfb_data_build/matchup_features.py:507: UserWarning: Comparisons with None always result in null. Consider using `.is_null()` or `.is_not_null()`.
+C:\Users\saiem\Documents\GitHub-Data\sdv-dev\cfbfastR-dev\cfbfastR-cfb-data\python\cfb_data_build\matchup_features.py:507: UserWarning: Comparisons with None always result in null. Consider using `.is_null()` or `.is_not_null()`.
   prior = secs.filter(pl.col("play_date") < date)["sec_since_prev"]
   cfb_matchup_line 2026: 775 rows, 268 cols
 
 === matchup_line: 0 failures ===
+2026: {'model_pbp': 156131} (published)
   cfb_recruits 2026: 4453 rows
-cfb_recruits: 1 unchanged asset(s) skipped, 0 uploaded
 
 === recruits: 0 failures ===
   cfb_team_talent 2026: 312 rows
@@ -285,15 +298,14 @@ cfb_recruits: 1 unchanged asset(s) skipped, 0 uploaded
 cfb_team_portal: 1 unchanged asset(s) skipped, 0 uploaded
 
 === team_portal: 0 failures ===
-2026-11-30 07:56:49,528 INFO === season 2026 ===
-2026-11-30 07:56:50,094 INFO wrote cfb_teams_crosswalk_2026.parquet (827 rows, 11 cols)
-2026-11-30 07:57:01,561 INFO wrote cfb_schedule_crosswalk_2026.parquet (1689 rows, 11 cols)
-2026-11-30 07:57:01,565 INFO wrote manifest cfb_crosswalk_in_data_repo.csv (50 rows)
-2026-11-30 07:57:01,565 INFO built 3 artifact(s) under cfb/crosswalk/parquet
-2026-11-30 07:57:02,648 INFO uploading 2 of 3 asset(s) to sportsdataverse/sportsdataverse-data@cfb_crosswalk (one at a time)
-2026-11-30 07:57:03,984 INFO   uploaded cfb_schedule_crosswalk_2026.parquet
-2026-11-30 07:57:05,375 INFO   uploaded cfb_crosswalk_in_data_repo.csv
-2026-11-30 07:57:11,211 INFO published to sportsdataverse/sportsdataverse-data@cfb_crosswalk
-pin_guard: sportsdataverse-py 9f434a6859 matches this checkout's and main's uv.lock
+2026-12-01 10:59:03,644 INFO === season 2026 ===
+2026-12-01 10:59:06,670 INFO wrote cfb_teams_crosswalk_2026.parquet (827 rows, 11 cols)
+2026-12-01 10:59:19,076 INFO wrote cfb_schedule_crosswalk_2026.parquet (1689 rows, 11 cols)
+2026-12-01 10:59:19,079 INFO wrote manifest cfb_crosswalk_in_data_repo.csv (27 rows)
+2026-12-01 10:59:19,079 INFO built 3 artifact(s) under cfb\crosswalk\parquet
+2026-12-01 10:59:20,801 INFO uploading 0 of 3 asset(s) to sportsdataverse/sportsdataverse-data@cfb_crosswalk (one at a time)
+2026-12-01 10:59:20,801 INFO published to sportsdataverse/sportsdataverse-data@cfb_crosswalk
+pin_guard: sportsdataverse-py 064a3c5d75 matches this checkout's and main's uv.lock
+forbid AI co-author trailers (SDV policy)................................Passed
 push rejected (attempt 1); syncing with origin
 pushed: CFB Data Updated (Start: 2026 End: 2026) (attempt 2)

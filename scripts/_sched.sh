@@ -84,10 +84,25 @@ sched_plan() {
 
 # Run step $1 (an index): the command in a subshell, then its rc to the .rc file (written last,
 # through a rename, so a present .rc always means the step is over).
+#
+# A step that exits with a code in SCHED_RETRY_RCS (default "139 127") runs once more after
+# SCHED_RETRY_PAUSE_S seconds (default 30); set SCHED_RETRY_RCS="" to turn this off. A Windows
+# box short of processes kills a step as it starts a child: 139 is a segfault inside
+# CreateProcess (`import polars` spawning `cmd /c ver`), 127 a child that died with 0xC0000142.
+# That is the host, not the step, and one rerun of the step is cheaper than a rerun of the season.
 _sched_exec() {
-  local k="$1" name="${_S_NAMES[$1]}" rc
+  local k="$1" name="${_S_NAMES[$1]}" rc r
   ( export SCHED_STEP="$name"; eval "${_S_CMDS[$k]}" )
   rc=$?
+  for r in ${SCHED_RETRY_RCS-139 127}; do
+    [ "$rc" = "$r" ] || continue
+    echo "::warning ::step $name exited $rc (a host-crash code); running it once more in ${SCHED_RETRY_PAUSE_S:-30}s"
+    sleep "${SCHED_RETRY_PAUSE_S:-30}" || :
+    ( export SCHED_STEP="$name"; eval "${_S_CMDS[$k]}" )
+    rc=$?
+    echo "===== step $name: retry ended rc=$rc"
+    break
+  done
   # mv forks; if it cannot run, write the .rc in place (a redirect needs no new process)
   echo "$rc" >"$SCHED_DIR/$name.rc.tmp" && mv -f "$SCHED_DIR/$name.rc.tmp" "$SCHED_DIR/$name.rc"     || echo "$rc" >"$SCHED_DIR/$name.rc"
   return "$rc"

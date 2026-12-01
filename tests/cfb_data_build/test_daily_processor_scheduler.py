@@ -178,7 +178,7 @@ work() {  # name seconds rc
 def _events(tmp_path: Path, jobs: int, steps: str) -> tuple[list[str], str]:
     ev = tmp_path / "events.txt"
     prog = f"""{_STUBS}
-SCHED_POLL_S=0.1
+SCHED_POLL_S=0.1 SCHED_RETRY_PAUSE_S=0
 sched_init
 {steps}
 sched_run {jobs}
@@ -366,6 +366,7 @@ def stub_driver(tmp_path):
             "CFB_UPLOAD_JOBS": str(upload_jobs),
             "FAIL_POOL": fail_pool,
             "SCHED_POLL_S": "0.1",
+            "SCHED_RETRY_PAUSE_S": "0",
             "CFB_DATA_BASE": (tmp_path / "cfb").as_posix(),
             "CFB_LOG_DIR": (tmp_path / "logs").as_posix(),
             "CFB_RAW_ROOT": (tmp_path / "raw").as_posix(),
@@ -532,3 +533,57 @@ sched_step b "" work b 0.3 0""",
     assert "===== step a: end rc=137" in out
     assert "LAST=137" in out
     assert "===== step b: end rc=0" in out
+
+
+# --- one rerun of a step the host crashed --------------------------------------------------
+
+_FLAKY = """flaky() {  # name first_rc then_rc: exits first_rc on its first run, then_rc after
+  local n=0 f="${EV%/*}/runs_$1"
+  [ -f "$f" ] && read -r n <"$f"
+  echo $((n + 1)) >"$f"
+  echo "start $1" >>"$EV"; echo "end $1" >>"$EV"
+  [ "$n" = 0 ] && return "$2"
+  return "$3"
+}
+"""
+
+
+@pytest.mark.parametrize("jobs", [1, 3])
+@pytest.mark.parametrize("crash", [139, 127])
+def test_a_step_the_host_crashed_runs_once_more(tmp_path, jobs, crash):
+    events, out = _events(
+        tmp_path,
+        jobs,
+        _FLAKY
+        + f"""sched_step a "" flaky a {crash} 0
+sched_step b "a" work b 0 0""",
+    )
+    assert events.count("start a") == 2
+    assert f"::warning ::step a exited {crash} (a host-crash code)" in out
+    assert "===== step a: end rc=0" in out
+    assert "LAST=0" in out
+    # a dependent waits for the rerun, not the crash
+    assert events.index("start b") > len(events) - 3
+
+
+@pytest.mark.parametrize("jobs", [1, 3])
+def test_a_step_that_crashes_twice_fails_after_one_rerun(tmp_path, jobs):
+    events, out = _events(tmp_path, jobs, _FLAKY + 'sched_step a "" flaky a 139 139')
+    assert events.count("start a") == 2
+    assert "===== step a: end rc=139" in out
+    assert "LAST=139" in out
+
+
+def test_an_ordinary_failure_is_not_rerun(tmp_path):
+    events, out = _events(tmp_path, 2, _FLAKY + 'sched_step a "" flaky a 3 0')
+    assert events.count("start a") == 1
+    assert "===== step a: end rc=3" in out
+    assert "host-crash" not in out
+
+
+def test_an_empty_retry_list_turns_the_rerun_off(tmp_path):
+    events, out = _events(
+        tmp_path, 2, 'SCHED_RETRY_RCS=""\n' + _FLAKY + 'sched_step a "" flaky a 139 0'
+    )
+    assert events.count("start a") == 1
+    assert "===== step a: end rc=139" in out

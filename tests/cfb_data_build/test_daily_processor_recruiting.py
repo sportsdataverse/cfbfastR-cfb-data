@@ -4,8 +4,8 @@ Runs the block itself out of ``scripts/daily_cfb_processor.sh`` under bash with
 ``run_py`` stubbed to echo, so the assertion is on what the driver would build,
 not on a re-implementation of its rules.
 
-Portability: on Windows a bare ``"bash"`` resolves to the WSL launcher (``System32`` or
-``WindowsApps`` ``bash.exe``, a different filesystem) before Git Bash, so :func:`_bash` skips
+Portability: on Windows a bare ``"bash"`` resolves to the WSL launcher (a ``System32``,
+``Sysnative`` or ``WindowsApps`` ``bash.exe``, a different filesystem) before Git Bash, so :func:`_bash` skips
 those and falls back to Git Bash's install path. The raw root goes in through the environment
 as a forward-slash path, since splicing a Windows path into the script text lets bash eat its
 backslashes.
@@ -30,9 +30,9 @@ def _bash() -> str | None:
     """A real bash: on Windows, the first ``bash.exe`` on PATH that is not a WSL launcher, else Git Bash."""
     if os.name != "nt":
         return shutil.which("bash")
-    for d in os.environ.get("PATH", "").split(os.pathsep):
+    for d in filter(None, os.environ.get("PATH", "").split(os.pathsep)):
         exe = Path(d) / "bash.exe"
-        if exe.is_file() and not {"system32", "windowsapps"} & {x.lower() for x in exe.parts}:
+        if exe.is_file() and not {"system32", "sysnative", "windowsapps"} & {x.lower() for x in exe.parts}:
             return str(exe)
     git = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
     return str(git) if git.is_file() else None

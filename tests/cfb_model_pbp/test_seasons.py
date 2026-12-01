@@ -61,3 +61,21 @@ def test_run_season_without_publish_never_uploads(tmp_path, monkeypatch):
 
     monkeypatch.setattr(P, "publish_dataset", boom)
     assert S.run_season(2025, tmp_path, base=tmp_path / "cfb", cp_model="cp.ubj") == {"model_pbp": 1}
+
+
+def test_pbp_train_is_a_season_slice_of_the_corpus(tmp_path):
+    """The training frame is never rebuilt per season: its sample weights are corpus-wide."""
+    corpus = tmp_path / "pbp_full.parquet"
+    pl.DataFrame({"season": [2024, 2025, 2025], "id": [1, 2, 3], "Total_W_Scaled": [0.1, 0.5, 0.9]}).write_parquet(
+        corpus
+    )
+    out = S.build_frames(2025, None, cp_model="cp.ubj", datasets=("pbp_train",), corpus=corpus)
+    assert out["pbp_train"]["id"].to_list() == [2, 3]
+    assert out["pbp_train"]["Total_W_Scaled"].to_list() == [0.5, 0.9]  # the corpus weights, unchanged
+
+
+def test_pbp_train_without_a_corpus_refuses():
+    import pytest
+
+    with pytest.raises(ValueError, match="corpus"):
+        S.build_frames(2025, None, cp_model="cp.ubj", datasets=("pbp_train",))

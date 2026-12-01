@@ -101,7 +101,7 @@ models:
   model_pbp:
     registry_model: "model_pbp (scored PBP)"
     stage: "10"
-    artifact: cfb_model_pbp_full.parquet
+    artifact: model_pbp_{season}.parquet
   cfb_ratings:
     registry_model: "cfb_ratings"
     stage: "60"

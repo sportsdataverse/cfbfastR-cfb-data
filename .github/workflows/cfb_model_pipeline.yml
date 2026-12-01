@@ -36,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       stages:
-        description: 'Model families to run (space-separated: core fd cpoe loso model_pbp); empty = all. extras/t4 keep their own toggles.'
+        description: 'Model families to run (space-separated: core fd cpoe loso); empty = all. extras/t4 keep their own toggles.'
         required: false
         type: string
         default: ''
@@ -199,11 +199,6 @@ jobs:
           uv run python -m cfb_model_build.model_training loso --pbp artifacts/pbp_full.parquet --model wp --oof-out artifacts/loso_wp_oof.parquet
           # QBR's out-of-fold frame is written by train-qbr itself (served features).
 
-      # ---- scored model play-by-play ----
-      - name: Build scored model-PBP
-        if: ${{ github.event_name == 'schedule' || !inputs.stages || contains(inputs.stages, 'model_pbp') }}
-        run: uv run python -m cfb_model_build.cfb_model_pbp --final-dir "$FINAL_DIR" --cp-model artifacts/cfb_cp_model.ubj --out artifacts/model_pbp/cfb_model_pbp_full.parquet
-
       # ---- Track 4 (optional; CFBD-sourced, needs the secret) ----
       # build-boxes writes a DIRECTORY of per-game box parquets; train reads that directory.
       - name: Track-4 pregame-WP (optional)
@@ -218,7 +213,7 @@ jobs:
       # The models go to cfb_model_artifacts, the bundle cfbfastR and sportsdataverse-py read
       # (cfbfastR-cfb-data#154): bundle names + a MANIFEST rebuilt from the files, uploaded
       # MANIFEST last, then re-downloaded and checked against it.
-      - name: Publish model artifacts + model-PBP
+      - name: Publish model artifacts + the per-season training frame
         if: ${{ !inputs.dry_run && inputs.publish != false }}
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
@@ -227,7 +222,11 @@ jobs:
           gh release download cfb_model_artifacts --repo "$PUBLISH_REPO" -p MANIFEST.json -O artifacts/bundle_manifest_prev.json --clobber
           uv run python -m cfb_model_build.cfb_model_publish artifacts --artifacts artifacts --tag cfb_model_artifacts --repo "$PUBLISH_REPO" --bundle-manifest artifacts/bundle_manifest_prev.json
           uv run python -m cfb_model_build.cfb_model_publish verify --tag cfb_model_artifacts --repo "$PUBLISH_REPO"
-          gh release upload espn_cfb_model_pbp artifacts/model_pbp/cfb_model_pbp_full.parquet --repo "$PUBLISH_REPO" --clobber
+          # The training frame one season at a time (cfb_pbp_train_{Y}: parquet + rds + csv.gz to
+          # espn_cfb_model_pbp): season slices of the corpus every model above was fit on. Model PBP
+          # itself is built and published per season by the data build (daily_cfb_processor.sh ->
+          # cfb_model_pbp.seasons); the full-history file this pipeline used to upload had no reader.
+          uv run python -m cfb_model_build.cfb_model_pbp.seasons -s 2004 -e "$(date +%Y)" --datasets pbp_train --corpus artifacts/pbp_full.parquet --base artifacts/cfb --publish
 
       - name: Stage the bundle without publishing (dry run)
         if: ${{ inputs.dry_run }}

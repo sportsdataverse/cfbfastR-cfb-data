@@ -75,9 +75,16 @@ def clean_plays(df: pl.DataFrame) -> pl.DataFrame:
     return df.filter(~pl.col("type.text").is_in(list(REMOVE_PLAYS)))
 
 
-def _read_final_plays(final_dir: Path, seasons) -> pl.DataFrame:
+def _read_final_plays(final_dir, seasons) -> pl.DataFrame:
+    """Plays of every final in ``final_dir`` whose season is in ``seasons``.
+
+    ``final_dir`` may also be a list of final paths: every file in a directory is parsed to read
+    its season, so a caller that already knows one season's files (``cfb_model_pbp.seasons``)
+    passes them instead of paying for a scan of the whole store.
+    """
     frames = []
-    for f in sorted(Path(final_dir).glob("*.json")):
+    paths = final_dir if isinstance(final_dir, (list, tuple)) else Path(final_dir).glob("*.json")
+    for f in sorted(Path(p) for p in paths):
         obj = json.loads(f.read_text())
         season = obj.get("season")
         if seasons is not None and season not in seasons:

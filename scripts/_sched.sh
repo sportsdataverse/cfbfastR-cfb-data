@@ -102,7 +102,7 @@ sched_run() {
       [ "$running" -lt "$jobs" ] || break
       if [ "${state[$k]}" != pending ] || ! _sched_ready "$k"; then continue; fi
       name="${_S_NAMES[$k]}"
-      start[k]=$(date +%s)
+      start[k]=$EPOCHSECONDS  # bash builtin: no fork, so a box out of processes cannot blank it
       echo "----- step $name: start $(date -u +%H:%M:%S)${_S_DEPS[$k]:+ (after: ${_S_DEPS[$k]})}"
       if [ "$jobs" = 1 ]; then
         _sched_exec "$k"
@@ -129,7 +129,7 @@ sched_run() {
       finished=$((finished + 1))
       reaped=1
       rc=$(sched_rc "$name")
-      now=$(date +%s)
+      now=$EPOCHSECONDS
       printf '%s\t%s\t%s\t%s\n' "$name" "${start[$k]}" "$now" "$rc" >>"$SCHED_DIR/timeline.tsv"
       if [ "$jobs" != 1 ]; then
         echo "===== step $name: rc=$rc in $((now - ${start[$k]}))s -- its output:"

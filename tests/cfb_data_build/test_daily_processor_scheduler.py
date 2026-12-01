@@ -249,6 +249,21 @@ sched_step d "" work d 0 0""",
     assert "===== step a: end rc=3" in out
 
 
+def test_step_timings_survive_a_date_that_prints_nothing(tmp_path):
+    # On a box out of processes, `$(date +%s)` came back empty and `now - start` raised an
+    # arithmetic error that ended the season block without a verdict (2026-12-01, season 2024).
+    _, out = _events(
+        tmp_path,
+        2,
+        """date() { :; }
+sched_step a "" work a 0 0
+sched_step b "a" work b 0 4""",
+    )
+    assert "===== step a: end rc=0" in out
+    assert "===== step b: end rc=4" in out
+    assert "LAST=4" in out
+
+
 def test_a_step_reads_a_dependency_verdict(tmp_path):
     _, out = _events(
         tmp_path,

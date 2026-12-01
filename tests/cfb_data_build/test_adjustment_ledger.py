@@ -100,20 +100,23 @@ def test_a_season_where_no_team_has_two_games_is_the_empty_schema(plays) -> None
 
 
 def test_the_daily_driver_builds_the_ledger_right_after_summaries() -> None:
-    # it must read the same pbp + schedule releases as summaries: after PY_UNIFIED_SCHEDULES and the summaries publish
+    # it reads the same pbp + schedule releases as summaries: it waits for pbp and cfb_schedules
+    # (both publish in their own step, before any reader starts) and is declared right after
+    # summaries, so CFB_DATA_JOBS=1 runs it there
     import re
+
+    from tests.cfb_data_build.test_daily_processor_scheduler import _plan
 
     sh = (
         Path(__file__).resolve().parents[2] / "scripts" / "daily_cfb_processor.sh"
     ).read_text(encoding="utf-8")
     assert re.search(r'(?m)^PY_LEDGER="adjustment_ledger"$', sh)
-    line = lambda pattern: re.search(pattern, sh, re.M).start()  # noqa: E731  (anchored: a commented-out line fails)
-    schedules = line(r"^    for ds in \$PY_UNIFIED_SCHEDULES; do")
-    summaries = line(r"^    run_py summaries --publish$")
-    ledger = line(
-        r'^    for ds in \$PY_LEDGER; do run_py "\$ds" --no-fetch --publish; done$'
-    )
-    assert schedules < summaries < ledger
+    order = [name for name, _, _ in _plan()]
+    plan = {name: (deps, cmd) for name, deps, cmd in _plan()}
+    deps, cmd = plan["adjustment_ledger"]
+    assert {"pbp", "cfb_schedules"} <= set(deps)
+    assert cmd[1:] == ["run_py", "adjustment_ledger", "--no-fetch", "--publish"]
+    assert order.index("summaries") + 1 == order.index("adjustment_ledger")
     assert "adjustment_ledger" not in re.search(r'(?m)^PY_DERIVED="([^"]*)"', sh).group(
         1
     )

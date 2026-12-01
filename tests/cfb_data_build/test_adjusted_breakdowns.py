@@ -121,8 +121,11 @@ def test_an_output_missing_a_column_fails_the_season(plays, monkeypatch) -> None
 
 
 def test_the_daily_driver_builds_stages_69_and_70_after_the_ledger() -> None:
-    # both read the released pbp + unified schedule: after the ledger, skipped when that schedule failed
+    # both read the released pbp + unified schedule: they wait for pbp and cfb_schedules, are
+    # declared after the ledger, and skip (run_py_after_schedule) when that schedule failed
     import re
+
+    from tests.cfb_data_build.test_daily_processor_scheduler import _plan
 
     sh = (
         Path(__file__).resolve().parents[2] / "scripts" / "daily_cfb_processor.sh"
@@ -130,18 +133,12 @@ def test_the_daily_driver_builds_stages_69_and_70_after_the_ledger() -> None:
     assert re.search(
         r'(?m)^PY_BREAKDOWNS="adjusted_breakdowns special_teams_phase"$', sh
     )
-    line = lambda pattern: re.search(pattern, sh, re.M).start()  # noqa: E731  (anchored: a commented-out line fails)
-    pbp = line(r'^      run_py "\$PY_FIRST" --publish$')
-    schedules = line(r"^    for ds in \$PY_UNIFIED_SCHEDULES; do")
-    ledger = line(
-        r'^    for ds in \$PY_LEDGER; do run_py "\$ds" --no-fetch --publish; done$'
-    )
-    guard = line(
-        r'^    if \[ "\$SCHED_OK" = 1 \]; then\n      for ds in \$PY_BREAKDOWNS; do'
-    )
-    breakdowns = line(
-        r'^      for ds in \$PY_BREAKDOWNS; do run_py "\$ds" --no-fetch --publish; done$'
-    )
-    assert pbp < schedules < ledger < guard < breakdowns
+    order = [name for name, _, _ in _plan()]
+    plan = {name: (deps, cmd) for name, deps, cmd in _plan()}
+    for ds in ("adjusted_breakdowns", "special_teams_phase"):
+        deps, cmd = plan[ds]
+        assert {"pbp", "cfb_schedules"} <= set(deps)
+        assert cmd[1:] == ["run_py_after_schedule", ds, "--no-fetch", "--publish"]
+        assert order.index("adjustment_ledger") < order.index(ds)
     derived = re.search(r'(?m)^PY_DERIVED="([^"]*)"', sh).group(1).split()
     assert not {"adjusted_breakdowns", "special_teams_phase"} & set(derived)

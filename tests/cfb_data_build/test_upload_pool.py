@@ -206,3 +206,17 @@ def test_pool_keeps_taking_jobs_until_closed(tmp_path, monkeypatch):
     (q / upload_pool.CLOSED).touch()
     t.join(timeout=10)
     assert rc == [0] and [d for _, d, _, _ in fake.log] == ["late"]
+
+
+def test_a_secondary_rate_limit_is_retried_after_a_pause(monkeypatch):
+    class P:
+        def __init__(self, rc, err=""):
+            self.returncode, self.stdout, self.stderr = rc, "", err
+
+    results = iter([(1, "HTTP 403: You have exceeded a secondary rate limit"), (0,)])
+    monkeypatch.setattr(publish.subprocess, "run", lambda argv, **kw: P(*next(results)))
+    sleeps: list[float] = []
+    monkeypatch.setattr(publish.time, "sleep", sleeps.append)
+    monkeypatch.setattr(publish, "GH_RATE_LIMIT_WAIT_S", 60.0)
+    publish.gh_retry(["release", "upload", "t", "f", "--clobber"])
+    assert sleeps == [60.0]  # retried, after the rate-limit pause rather than the 5 s backoff

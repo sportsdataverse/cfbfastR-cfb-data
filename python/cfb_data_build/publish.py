@@ -385,6 +385,10 @@ _TRANSIENT = re.compile(
     r"|no such host|temporary failure",
     re.IGNORECASE,
 )
+#: A 403/429 for GitHub's secondary (content-creation) rate limit IS worth repeating, after a
+#: real pause: with steps and uploads side by side a season uploads faster than it used to.
+_RATE_LIMITED = re.compile(r"secondary rate limit|rate limit exceeded|HTTP 429", re.IGNORECASE)
+GH_RATE_LIMIT_WAIT_S = float(os.getenv("CFB_GH_RATE_LIMIT_WAIT_S", "60"))
 
 
 def gh_retry(args: list[str]) -> None:
@@ -400,15 +404,17 @@ def gh_retry(args: list[str]) -> None:
         if proc.returncode == 0:
             return
         err = proc.stderr or ""
-        transient = not _PERMANENT.search(err) and _TRANSIENT.search(err)
+        limited = bool(_RATE_LIMITED.search(err))
+        transient = limited or (not _PERMANENT.search(err) and _TRANSIENT.search(err))
         if attempt == GH_RETRY_ATTEMPTS or not transient:
             raise subprocess.CalledProcessError(proc.returncode, ["gh", *args], proc.stdout, err)
         print(
-            f"  gh {' '.join(args[:2])}: transient failure (attempt {attempt}/"
-            f"{GH_RETRY_ATTEMPTS}, retrying): {err.strip()[:200]}",
+            f"  gh {' '.join(args[:2])}: {'rate-limited' if limited else 'transient failure'} "
+            f"(attempt {attempt}/{GH_RETRY_ATTEMPTS}, retrying): {err.strip()[:200]}",
             flush=True,
         )
-        time.sleep(GH_RETRY_BACKOFF_S * attempt)
+        wait = GH_RETRY_BACKOFF_S * attempt
+        time.sleep(max(wait, GH_RATE_LIMIT_WAIT_S * attempt) if limited else wait)
 
 
 log = logging.getLogger(__name__)

@@ -3,11 +3,19 @@
 Runs the block itself out of ``scripts/daily_cfb_processor.sh`` under bash with
 ``run_py`` stubbed to echo, so the assertion is on what the driver would build,
 not on a re-implementation of its rules.
+
+Portability: on Windows a bare ``"bash"`` resolves to the WSL launcher (``System32`` or
+``WindowsApps`` ``bash.exe``, a different filesystem) before Git Bash, so :func:`_bash` skips
+those and falls back to Git Bash's install path. The raw root goes in through the environment
+as a forward-slash path, since splicing a Windows path into the script text lets bash eat its
+backslashes.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -18,8 +26,25 @@ from cfb_data_build.recruiting import TEAM_PORTAL_FIRST_SEASON
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "daily_cfb_processor.sh"
 
 
+def _bash() -> str | None:
+    """A real bash: on Windows, the first ``bash.exe`` on PATH that is not a WSL launcher, else Git Bash."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        exe = Path(d) / "bash.exe"
+        if exe.is_file() and not {"system32", "windowsapps"} & {x.lower() for x in exe.parts}:
+            return str(exe)
+    git = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+    return str(git) if git.is_file() else None
+
+
+BASH = _bash()
+
+
 def _run_block(season: int, raw_root: Path) -> list[str]:
-    sh = SCRIPT.read_text()
+    if BASH is None:
+        pytest.skip("needs bash on PATH (Git Bash on Windows)")
+    sh = SCRIPT.read_text(encoding="utf-8")
     lists = "\n".join(re.findall(r'^PY_RECRUITING(?:_NO_STORE)?="[^"]*"$', sh, re.M))
     block = re.search(
         r"^    # team_portal starts at .*?^      for ds in \$REC_NO_STORE.*?^    fi$",
@@ -28,11 +53,19 @@ def _run_block(season: int, raw_root: Path) -> list[str]:
     ).group(0)
     prog = f"""set -uo pipefail
 {lists}
-i={season}; CFB_RAW_ROOT={raw_root}
+i={season}
 run_py() {{ echo "RUN $1"; }}
 {block}
 """
-    out = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, check=True)
+    env = {**os.environ, "CFB_RAW_ROOT": raw_root.as_posix()}
+    out = subprocess.run(
+        [BASH, "-c", prog],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        check=True,
+    )
     return [ln.split()[1] for ln in out.stdout.splitlines() if ln.startswith("RUN ")]
 
 

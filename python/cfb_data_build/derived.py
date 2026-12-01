@@ -399,6 +399,29 @@ def build_gamelog(
     if "week" in ctx.columns and "week" in adv.columns:
         ctx = ctx.drop("week")
 
+    # A master row still holding ESPN's bracket placeholders (team id -1/-2,
+    # "TBD", 0-0), or no team id at all, is stale: the 2026 FCS first round left
+    # the FBS scoreboard the raw scrape reads once its slots filled, so the
+    # master never got the real teams, and that scrape alone will not refresh
+    # them. Joined, every such game would publish opponent TBD, a 0-0 score and
+    # both teams away. Those games are held back for as long as the master row
+    # is a placeholder; refreshing it is cfbfastR-cfb-raw's job, not this one's.
+    placeholder = ctx.filter(
+        pl.col("home_id").is_null()
+        | pl.col("away_id").is_null()
+        | (pl.col("home_id") <= 0)
+        | (pl.col("away_id") <= 0)
+    )
+    held = adv.join(placeholder.select("game_id"), on="game_id", how="semi")
+    if held.height:
+        print(
+            f"  adv_team_gamelog {season}: held back {held['game_id'].n_unique()} "
+            f"games ({held.height} team-games) whose schedule master row has a "
+            f"placeholder team: {sorted(held['game_id'].unique().to_list())}",
+            flush=True,
+        )
+        adv = adv.join(placeholder.select("game_id"), on="game_id", how="anti")
+
     out = adv.join(ctx, on="game_id", how="left")
     is_home = pl.col("team_id") == pl.col("home_id")
     out = out.with_columns(

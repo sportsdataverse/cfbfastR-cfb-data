@@ -134,3 +134,14 @@ def test_no_pass_plays_returns_empty_df(raw_pass_plays):
     rush_only = [p for p in raw_pass_plays if p["playType"] == "Rush"]
     result = extract_pass_features(pd.DataFrame(rush_only))
     assert len(result) == 0
+
+
+def test_extract_drops_pass_plays_with_an_unknown_outcome(raw_pass_plays):
+    """An unprocessed game's pass plays carry no completion: dropped, not cast (int(None) crashed the fit)."""
+    from cfb_model_build.cpoe.features import extract_pass_features
+
+    unknown = dict(raw_pass_plays[0], completion=None, **{"start.is_home": None})
+    out = extract_pass_features(pd.DataFrame([*raw_pass_plays, unknown]))
+    known = extract_pass_features(pd.DataFrame(raw_pass_plays))
+    assert len(out) == len(known) == 2
+    assert out["completion"].tolist() == known["completion"].tolist() == [1, 0]

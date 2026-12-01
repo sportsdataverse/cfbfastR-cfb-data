@@ -95,6 +95,11 @@ def extract_pass_features(df: pd.DataFrame) -> pd.DataFrame:
             .astype(int)
         )
     else:
+        # the target is unknown where the engine left a game unprocessed (partial ESPN coverage: raw
+        # keys only, no completion / EPA; 176 pass plays over 2006-2018 at 0.2.0b1+9d7bfe00.17). The
+        # model is fit on pass plays WITH a known outcome, so they are dropped, as clean_plays drops them
+        # from the stage-10 corpus; casting them crashed the whole fit.
+        plays = plays[plays["completion"].notna()].copy()
         plays["completion"] = plays["completion"].astype(int)
 
     # --- coerce boolean columns to int ---

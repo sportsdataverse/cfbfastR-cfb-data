@@ -30,6 +30,9 @@ from cfb_data_build.publish import QUEUE_ENV, publish_dataset
 
 CLOSED = "CLOSED"
 POLL_S = 0.5
+#: Give up when nothing has been queued or uploading for this long and the queue is still open:
+#: the driver that would close it is gone (killed mid-season), so do not poll forever.
+IDLE_S = float(os.environ.get("CFB_UPLOAD_POOL_IDLE_S", str(6 * 3600)))
 
 
 def _publish(job: Path) -> None:
@@ -52,6 +55,7 @@ def run_pool(queue: Path, jobs: int) -> int:
     busy: dict[str, tuple[Path, Future]] = {}  # tag -> its running job
     seen: set[str] = set()
     failed: list[str] = []
+    last_active = time.monotonic()
     with ThreadPoolExecutor(max_workers=jobs) as ex:
         while True:
             for tag, (job, fut) in list(busy.items()):
@@ -79,10 +83,19 @@ def run_pool(queue: Path, jobs: int) -> int:
                     continue  # same tag: wait for the one in flight
                 seen.add(job.name)
                 busy[tag] = (job, ex.submit(_publish, job))
-            if closed and not busy and not [p for p in pending if p.name not in seen]:
+            idle = not busy and not [p for p in pending if p.name not in seen]
+            if closed and idle:
                 break
+            if not idle:
+                last_active = time.monotonic()
+            elif time.monotonic() - last_active > IDLE_S:
+                print(
+                    f"::error ::upload pool: queue never closed, idle {IDLE_S:.0f}s; giving up",
+                    flush=True,
+                )
+                return 1
             time.sleep(POLL_S)
-    n = len(seen)
+    n = len(seen) - len(failed)
     print(f"[upload] pool: {n} dataset(s) published, {len(failed)} failed", flush=True)
     for name in failed:
         print(f"::error ::upload failed: {name}", flush=True)

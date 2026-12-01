@@ -220,3 +220,12 @@ def test_a_secondary_rate_limit_is_retried_after_a_pause(monkeypatch):
     monkeypatch.setattr(publish, "GH_RATE_LIMIT_WAIT_S", 60.0)
     publish.gh_retry(["release", "upload", "t", "f", "--clobber"])
     assert sleeps == [60.0]  # retried, after the rate-limit pause rather than the 5 s backoff
+
+
+def test_pool_gives_up_when_the_queue_is_never_closed(tmp_path, monkeypatch):
+    """A driver killed mid-season never writes CLOSED: the pool must not poll forever."""
+    monkeypatch.setattr(upload_pool, "POLL_S", 0.01)
+    monkeypatch.setattr(upload_pool, "IDLE_S", 0.2)
+    q = tmp_path / "q"
+    q.mkdir()
+    assert upload_pool.run_pool(q, jobs=2) == 1

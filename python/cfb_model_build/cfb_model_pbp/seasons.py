@@ -174,14 +174,16 @@ def run_season(
     for name, df in frames.items():
         spec = SPECS[name]
         if df.height and unchanged(df, spec, season, base):
-            rows[name] = 0
-            continue
-        paths = write_dataset(df, spec.dataset, season, spec.stem, base=base)
-        rows[name] = df.height
-        if paths is None:
-            continue
-        gzip_csv(paths)  # one csv artifact per season, like the existing model_pbp_{Y}.csv.gz
+            rows[name] = 0  # nothing rewritten, so no new git history
+        else:
+            paths = write_dataset(df, spec.dataset, season, spec.stem, base=base)
+            rows[name] = df.height
+            if paths is None:
+                continue
+            gzip_csv(paths)  # one csv artifact per season, like the existing model_pbp_{Y}.csv.gz
         if publish:
+            # also for an unchanged season: publish_dataset compares sha256s with the release and
+            # uploads nothing when they match, but repairs a release a failed upload left stale
             from cfb_data_build.publish import publish_dataset
 
             publish_dataset(spec, season, base=base)

@@ -116,8 +116,8 @@ def test_run_season_writes_all_three_formats_and_publishes_each_dataset(tmp_path
     assert {s.tag for s in S.SPECS.values()} == {"espn_cfb_model_pbp"}
 
 
-def test_an_unchanged_season_is_neither_rewritten_nor_republished(tmp_path, monkeypatch):
-    """A nightly run with no new final must add no git history and upload nothing."""
+def test_an_unchanged_season_is_not_rewritten_and_publish_only_reconciles(tmp_path, monkeypatch):
+    """A nightly run with no new final adds no git history; publish_dataset's sha check uploads nothing."""
     import cfb_data_build.publish as P
 
     published = []
@@ -132,13 +132,15 @@ def test_an_unchanged_season_is_neither_rewritten_nor_republished(tmp_path, monk
         "model_pbp": 0,
         "pbp_train": 0,
     }
-    assert pq.read_bytes() == before and published == ["model_pbp", "pbp_train"]
+    assert pq.read_bytes() == before
+    # still offered to publish_dataset (its own sha256 check uploads nothing when the release matches)
+    assert published == ["model_pbp", "pbp_train", "model_pbp", "pbp_train"]
 
     changed = _frames("2026-12-03")
     changed["model_pbp"] = changed["model_pbp"].with_columns(epa=pl.lit(0.7))  # a real change
     monkeypatch.setattr(S, "build_frames", lambda season, final_dir, **kw: changed)
     assert S.run_season(2025, "final", base=tmp_path / "cfb", cp_model="cp.ubj", publish=True)["model_pbp"] == 1
-    assert published[-1] == "model_pbp"
+    assert published[-2:] == ["model_pbp", "pbp_train"]
 
 
 def test_run_season_without_publish_never_uploads(tmp_path, monkeypatch):

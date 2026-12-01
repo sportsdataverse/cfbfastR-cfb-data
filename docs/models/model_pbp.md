@@ -4,18 +4,25 @@
 
 ## Overview
 
-`cfb_model_pbp_full.parquet` is the integration surface: the full 2004-present
-play-by-play scored with the shipped model suite — EP + class probabilities,
+`model_pbp_{season}.parquet` (one asset per season on `espn_cfb_model_pbp`, with
+`.rds` and `.csv.gz` beside it; `sportsdataverse.cfb.load_cfb_model_pbp`) is the integration
+surface: each season's play-by-play scored with the shipped model suite — EP + class probabilities,
 WP (spread + naive), CPOE inputs, and the decision surfaces — one row per
 play. Downstream consumers (ratings, higher models, external users) read this
 instead of re-scoring 2.2M plays themselves.
 
 ## Construction
 
-`python -m cfb_model_build.cfb_model_pbp` (stage 10) rebuilds the frame from
-the `cfbfastR-cfb-raw` finals and applies the bundled models; the weekly
-in-season cron republishes it so the scored frame always tracks both the
-current data AND the current promoted models. The CP model used for CPOE is
+`python -m cfb_model_build.cfb_model_pbp.seasons` builds one season from that season's
+`cfbfastR-cfb-raw` finals inside the per-season data build (`scripts/daily_cfb_processor.sh`),
+so the scored frame tracks the current data and, through the finals, the engine's models. A season
+whose frame did not change (apart from `scored_date`) is not rewritten or republished. The parquet
+is committed under `cfb/model_pbp/`; parquet, rds and csv.gz go to the release.
+
+The models' training frame is published the same way as `cfb_pbp_train_{season}`: the season's
+slice of the stage-10 corpus (`pbp_full.parquet`), cut by `cfb_model_pipeline.yml` right after
+`ingest`. It is never rebuilt per season, because `ingest.add_weights` scales the sample weights
+over the whole corpus. The CP model used for CPOE is
 promoted inside the CPOE stage (see [cpoe.md](cpoe.md)).
 
 **Athlete columns (additive, 2026-09-01).** Beside `passer_player_name` the frame now

@@ -3,17 +3,19 @@
 Two datasets per season on the ``espn_cfb_model_pbp`` tag:
 
 * ``model_pbp_{Y}`` -- the scored contract (``schema.MODEL_PBP_COLUMNS``) that
-  ``sportsdataverse.cfb.load_cfb_model_pbp`` reads;
+  ``sportsdataverse.cfb.load_cfb_model_pbp`` reads. Built per season by the data build
+  (``scripts/daily_cfb_processor.sh``), from that season's finals only.
 * ``cfb_pbp_train_{Y}`` -- the exact frame the stage-30 models are fit on: a season slice of the
   stage-10 corpus (``model_training ingest`` -> ``pbp_full.parquet``), so any fit can be reproduced
   or audited season by season. Never rebuilt per season: ``ingest.add_weights`` min-max scales the
-  sample weights over the WHOLE corpus, so a one-season build has different weights.
+  sample weights over the WHOLE corpus, so a one-season build has different weights. Sliced after
+  each corpus build (``--corpus``; ``cfb_model_pipeline.yml`` runs it right after ``ingest``).
 
-model_pbp is built per season by the data build (``daily_cfb_processor.sh``); the training frame
-after each corpus build (``--corpus``). Both go through :func:`cfb_data_build.io.write_dataset`: the parquet (and the
-manifest) under ``cfb/{dataset}/`` is committed with the season; parquet, rds and
-csv.gz ship to the release via :func:`cfb_data_build.publish.publish_dataset`.
-The pipeline used to publish one full-history file instead, which no loader read.
+Both go through :func:`cfb_data_build.io.write_dataset`: the parquet under ``cfb/{dataset}/`` is
+committed with the season; parquet, rds and csv.gz ship to the release via
+:func:`cfb_data_build.publish.publish_dataset`. A season whose frame is unchanged apart from the
+``scored_date`` stamp is neither rewritten nor republished, so a nightly run with no new final adds
+no git history and uploads nothing.
 
 Example::
 
@@ -26,21 +28,23 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import shutil
-import tempfile
 from importlib.resources import files
 from pathlib import Path
 
 import polars as pl
 
 from cfb_data_build.config import DatasetSpec
-from cfb_data_build.io import gzip_csv, write_dataset
+from cfb_data_build.io import dataset_stem, gzip_csv, write_dataset
 
 TAG = "espn_cfb_model_pbp"
 MODEL_PBP = DatasetSpec("model_pbp", "model_pbp", TAG)
 PBP_TRAIN = DatasetSpec("pbp_train", "cfb_pbp_train", TAG)
 SPECS = {s.dataset: s for s in (MODEL_PBP, PBP_TRAIN)}
+#: play keys ESPN serves as numeric strings; pinned Int64 like model_pbp / espn_cfb_pbp so the
+#: releases join on (game_id, id)
+PLAY_KEYS = ("id", "sequenceNumber")
+#: stamped per build, so it is not part of "did the season change"
+VOLATILE = ("scored_date",)
 
 
 def bundled_cp_model() -> str:
@@ -49,9 +53,11 @@ def bundled_cp_model() -> str:
 
 
 def json_cells(df: pl.DataFrame) -> pl.DataFrame:
-    """Nested cells (``teamParticipants``) to compact JSON strings, as ``cfb_data_build.reshape`` does.
+    """Nested cells (``teamParticipants``) to compact JSON strings.
 
     rds and csv cannot hold a list-of-struct column, so all three formats share this one schema.
+    Polars fills a struct field a play lacks with null, so the text carries e.g. ``"timeout":null``
+    where ``espn_cfb_pbp``'s copy omits the key; the values are the same.
     """
     nested = [c for c, t in df.schema.items() if t.base_type() in (pl.List, pl.Struct, pl.Array)]
     return df.with_columns(
@@ -64,14 +70,35 @@ def json_cells(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def season_finals(final_dir, season: int, into: Path, schedule=None) -> int:
-    """Link one season's finals into ``into``; returns how many.
+def pin_play_keys(df: pl.DataFrame) -> pl.DataFrame:
+    """``id`` / ``sequenceNumber`` to Int64 (strict: a non-numeric key is a parser regression)."""
+    return df.with_columns(pl.col(c).cast(pl.Int64) for c in PLAY_KEYS if c in df.columns)
 
-    ``model_training.ingest._read_final_plays`` parses EVERY final in a directory to read its
-    season, so pointing it at the whole cfb-raw store costs a full-corpus scan (~23k files) per
-    call. The season's files are the schedule master's games for ``season`` plus the finals the
-    master does not list (off-schedule FCS games) whose own ``season`` matches -- the same set the
-    full-store read selects, found without parsing the other seasons.
+
+def _offschedule_seasons(final_dir: Path, gids: list[int], cache: Path | None) -> dict[int, int]:
+    """``{game_id: season}`` for finals the schedule master does not list, parsing only new ones.
+
+    ``run_season`` keeps the cache beside the dataset (``cfb/model_pbp/``, git-ignored), so each
+    final is parsed once, not on every nightly run; ``None`` parses them all and keeps nothing.
+    """
+    known: dict[int, int] = {}
+    if cache is not None and cache.exists():
+        known = {int(k): v for k, v in json.loads(cache.read_text()).items()}
+    new = [g for g in gids if g not in known]
+    for g in new:
+        known[g] = json.loads((final_dir / f"{g}.json").read_text(encoding="utf-8")).get("season")
+    if new and cache is not None:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({str(k): v for k, v in sorted(known.items())}))
+    return known
+
+
+def season_finals(final_dir, season: int, *, schedule=None, cache: Path | None = None) -> list[Path]:
+    """The finals of one season: the schedule master's games for it plus off-schedule finals of it.
+
+    The same set a full-store ``ingest._read_final_plays(final_dir, [season])`` selects, without
+    parsing the other ~22k finals (that read parses every file to learn its season). Only numeric
+    file names are finals (``{game_id}.json``).
     """
     from cfb_data_ingest.schedule import season_game_ids
 
@@ -79,39 +106,46 @@ def season_finals(final_dir, season: int, into: Path, schedule=None) -> int:
     on_disk = {int(f.stem): f for f in final_dir.glob("*.json") if f.stem.isdigit()}
     master = set(season_game_ids(schedule, None))
     wanted = [on_disk[g] for g in season_game_ids(schedule, [season]) if g in on_disk]
-    for gid, f in on_disk.items():
-        if gid not in master and json.loads(f.read_text(encoding="utf-8")).get("season") == season:
-            wanted.append(f)
-    into.mkdir(parents=True, exist_ok=True)
-    for f in wanted:
-        try:
-            os.link(f, into / f.name)
-        except OSError:  # another volume, or no hardlinks: copy
-            shutil.copy2(f, into / f.name)
-    return len(wanted)
+    off = sorted(g for g in on_disk if g not in master)
+    if off:
+        seasons = _offschedule_seasons(final_dir, off, cache)
+        wanted += [on_disk[g] for g in off if seasons.get(g) == season]
+    return sorted(wanted)
 
 
 def build_frames(
-    season: int, final_dir, *, cp_model: str, datasets, corpus=None, schedule=None
+    season: int,
+    final_dir,
+    *,
+    cp_model: str,
+    datasets,
+    corpus=None,
+    schedule=None,
+    cache=None,
 ) -> dict[str, pl.DataFrame]:
-    """``{dataset: frame}`` for one season.
-
-    model_pbp reads a directory holding only the season's finals; the training frame is the
-    season's slice of ``corpus`` (required for it, see the module docstring).
-    """
+    """``{dataset: frame}`` for one season (model_pbp from its finals, pbp_train from ``corpus``)."""
     out: dict[str, pl.DataFrame] = {}
     if "model_pbp" in datasets:
         from .cli import score_frame
 
-        with tempfile.TemporaryDirectory(prefix=f"cfb_finals_{season}_") as tmp:
-            one = Path(tmp)
-            season_finals(final_dir, season, one, schedule)
-            out["model_pbp"], _ = score_frame(one, [season], cp_model)
+        paths = season_finals(final_dir, season, schedule=schedule, cache=cache)
+        out["model_pbp"], _ = score_frame(paths, [season], cp_model)
     if "pbp_train" in datasets:
         if corpus is None:
             raise ValueError("pbp_train needs --corpus (the stage-10 pbp_full.parquet): its weights are corpus-wide")
-        out["pbp_train"] = json_cells(pl.scan_parquet(corpus).filter(pl.col("season") == season).collect())
+        df = pl.scan_parquet(corpus).filter(pl.col("season") == season).collect()
+        out["pbp_train"] = pin_play_keys(json_cells(df))
     return out
+
+
+def unchanged(df: pl.DataFrame, spec: DatasetSpec, season: int, base) -> bool:
+    """True when the committed parquet equals ``df`` apart from the per-build stamp."""
+    old = Path(base) / spec.dataset / "parquet" / f"{dataset_stem(spec.stem, season)}.parquet"
+    if not old.exists():
+        return False
+    prev = pl.read_parquet(old)
+    keep = [c for c in df.columns if c not in VOLATILE]
+    return prev.columns == df.columns and prev.select(keep).equals(df.select(keep))
 
 
 def run_season(
@@ -124,17 +158,24 @@ def run_season(
     publish=False,
     datasets=("model_pbp",),
 ) -> dict[str, int]:
-    """Write (and optionally publish) one season; returns ``{dataset: rows}``. An empty frame writes nothing."""
+    """Write (and optionally publish) one season; returns ``{dataset: rows}`` for what was written.
+
+    An empty frame writes nothing; an unchanged one is skipped (reported as ``0``).
+    """
     frames = build_frames(
         season,
         final_dir,
         cp_model=cp_model or bundled_cp_model(),
         corpus=corpus,
         datasets=datasets,
+        cache=Path(base) / "model_pbp" / ".offschedule_seasons.json",
     )
     rows: dict[str, int] = {}
     for name, df in frames.items():
         spec = SPECS[name]
+        if df.height and unchanged(df, spec, season, base):
+            rows[name] = 0
+            continue
         paths = write_dataset(df, spec.dataset, season, spec.stem, base=base)
         rows[name] = df.height
         if paths is None:

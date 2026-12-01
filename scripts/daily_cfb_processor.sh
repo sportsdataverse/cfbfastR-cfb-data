@@ -442,7 +442,8 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
     fi
     echo "season $i: ${#_S_NAMES[@]} steps, ${CFB_DATA_JOBS} at a time; uploads $UPLOADS"
     sched_run "$CFB_DATA_JOBS" || SEASON_RC=1
-    rc=$(sched_last_failure)
+    sched_last_failure >/dev/null  # sets SCHED_LAST without a $(...) fork
+    rc=$SCHED_LAST
     [ "$rc" != 0 ] && SEASON_RC=$rc
     rm -rf "$SCHED_DIR"
     if [ "$UPLOAD_POOL" = 1 ]; then

@@ -249,6 +249,36 @@ sched_step d "" work d 0 0""",
     assert "===== step a: end rc=3" in out
 
 
+def test_step_timings_survive_a_date_that_prints_nothing(tmp_path):
+    # On a box out of processes, `$(date +%s)` came back empty and `now - start` raised an
+    # arithmetic error that ended the season block without a verdict (2026-12-01, season 2024).
+    _, out = _events(
+        tmp_path,
+        2,
+        """date() { :; }
+sched_step a "" work a 0 0
+sched_step b "a" work b 0 4""",
+    )
+    assert "===== step a: end rc=0" in out
+    assert "===== step b: end rc=4" in out
+    assert "LAST=4" in out
+
+
+@pytest.mark.parametrize("jobs", [1, 3])
+def test_a_failed_step_stays_failed_when_cat_prints_nothing(tmp_path, jobs):
+    # The verdict used to be read with `$(cat ...)`; an empty read skipped the failure and the
+    # season came out green. Reads are fork-free now and a missing verdict counts as failed.
+    _, out = _events(
+        tmp_path,
+        jobs,
+        """cat() { :; }
+sched_step a "" work a 0 3
+sched_step b "" work b 0 0""",
+    )
+    assert "LAST=3" in out
+    assert "===== step a: end rc=3" in out
+
+
 def test_a_step_reads_a_dependency_verdict(tmp_path):
     _, out = _events(
         tmp_path,

@@ -45,6 +45,7 @@ _NOT_METRICS = frozenset(
         # derived from game outcomes. A league mean of luck is ~0 by
         # construction and none of them is a play metric.
         "paper_index_games_n",
+        "paper_index_wins",
         "deserved_wins",
         "luck_wins",
         "luck_z",

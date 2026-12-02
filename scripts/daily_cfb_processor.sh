@@ -289,18 +289,25 @@ step_crosswalk() {
 # API's cfb.ratings), rebuilt from the pbp + schedule releases this run just published. They were
 # built only by cfb_ratings_cron.yml, which no pbp republish triggers, so a reprocessed season kept
 # ratings from its old pbp until someone dispatched the workflow. Same call as the workflow; the
-# upload goes through upload_artifacts, so the pin guard applies. A season whose pbp step failed
-# keeps its published ratings (nothing new to rate), and the season is already red.
+# upload goes through upload_artifacts, so the pin guard applies. The season's parquet is also kept
+# under the dataset root (cfb/cfb_ratings/parquet), committed with the season like every other
+# dataset. A season whose pbp step failed keeps its published ratings (nothing new to rate), and
+# the season is already red.
 step_cfb_ratings() {
   if ! sched_ok pbp; then
     echo "::warning ::skipped cfb_ratings for season $i: pbp failed"
     return 0
   fi
-  local build_only=
+  local build_only= out=out/cfb_ratings
   [ "$DRY_RUN" = 1 ] && build_only=--build-only
   # shellcheck disable=SC2086  # $build_only is empty or one flag
-  (cd python && "$PY" -m cfb_model_build.cfb_model_publish ratings --seasons "$i" --tag cfb_ratings $build_only) || {
+  (cd python && "$PY" -m cfb_model_build.cfb_model_publish ratings --seasons "$i" --tag cfb_ratings --out "$out" $build_only) || {
     rc=$?; echo "::warning ::cfb_ratings for season $i exited with code $rc"; SEASON_RC=$rc
+    return "$rc"
+  }
+  mkdir -p "$BASE_ROOT/cfb_ratings/parquet" &&
+    cp "python/$out/cfb_ratings_$i.parquet" "$BASE_ROOT/cfb_ratings/parquet/" || {
+    rc=$?; echo "::warning ::cfb_ratings for season $i: could not copy the parquet to $BASE_ROOT/cfb_ratings/parquet"; SEASON_RC=$rc
   }
 }
 

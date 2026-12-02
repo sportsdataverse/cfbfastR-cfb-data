@@ -335,6 +335,10 @@ def stub_driver(tmp_path):
         'if [ -n "${FAIL_DS:-}" ] && [[ " $* " == *" --dataset $FAIL_DS "* ]]; then exit 7; fi\n'
         # FAIL_DS=cfb_ratings fails the ratings publish the same way
         'if [ "${FAIL_DS:-}" = cfb_ratings ] && [[ " $* " == *" cfb_model_build.cfb_model_publish ratings "* ]]; then exit 7; fi\n'
+        # the ratings CLI writes cfb_ratings_<season>.parquet under --out (relative to python/)
+        'if [[ " $* " == *" cfb_model_build.cfb_model_publish ratings "* ]]; then\n'
+        '  a=("$@"); for k in "${!a[@]}"; do case "${a[$k]}" in --out) o=${a[$((k+1))]};; --seasons) s=${a[$((k+1))]};; esac; done\n'
+        '  mkdir -p "$o" && : >"$o/cfb_ratings_$s.parquet"; fi\n'
         # a queued publish leaves a job, as publish_dataset does in queue mode
         'if [ -n "${CFB_PUBLISH_QUEUE:-}" ] && [[ " $* " == *" --publish "* ]]; then\n'
         '  : >"$CFB_PUBLISH_QUEUE/$RANDOM$RANDOM-$$.json"; fi\n'
@@ -470,6 +474,15 @@ def test_driver_rebuilds_the_seasons_ratings_after_its_pbp(stub_driver):
     assert call[-1] == "Q="  # uploads in-process; the pool never sees it
 
 
+def test_driver_keeps_the_ratings_parquet_under_the_dataset_root(stub_driver, tmp_path):
+    """The season commit stages cfb/, so the ratings parquet sits there beside every other dataset."""
+    rc, _, _ = stub_driver(4)
+    assert rc == 0
+    assert (
+        tmp_path / "cfb" / "cfb_ratings" / "parquet" / "cfb_ratings_2026.parquet"
+    ).is_file()
+
+
 def test_driver_build_only_does_not_upload_the_ratings(stub_driver):
     rc, calls, _ = stub_driver(4)
     assert rc == 0
@@ -489,6 +502,7 @@ def test_driver_a_failed_ratings_build_turns_the_season_red(stub_driver):
     assert rc == 1
     assert len(_ratings_calls(calls)) == 1
     assert "::warning ::cfb_ratings for season 2026 exited with code 7" in out
+    assert "could not copy the parquet" not in out  # a failed build copies nothing
 
 
 # --- the upload pool -------------------------------------------------------------------------

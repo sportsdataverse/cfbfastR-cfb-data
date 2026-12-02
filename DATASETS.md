@@ -1662,7 +1662,7 @@ ridge model over team/opponent indicators (home-field-aware) then averaged per s
 
 **Deserved wins and luck (Paper Index)** — the season sum of each game's
 `paper_share` from [cfb_paper_index_games](#cfb_paper_index_games), rolled up by sdv-py
-`sportsdataverse.analytics.paper_index.deserved_wins`. Python-only; the last seven columns of the
+`sportsdataverse.analytics.paper_index.deserved_wins`. Python-only; the last eight columns of the
 table:
 
 | col_name | col_type | col_description |
@@ -1674,6 +1674,7 @@ table:
 | luck_z_rank | double | Rank of `luck_z`, 1 = the luckiest. |
 | paper_index_games_n | integer | Games that entered the sums; 0 when none did. |
 | paper_index_span | character | Where the season sits against the Paper Index fit: `train` = the season's shares were part of the fit (2016-2023, in-sample), `holdout` = scored out of sample at fit time (2024-2025), though not fully clean: the EP model behind the EPA, success and explosiveness inputs was trained on seasons that include them, `out_of_span` = never seen by the fit and never evaluated. From sdv-py `TRAIN_SEASONS` / `HOLDOUT_SEASONS`. |
+| paper_index_wins | integer | Games won among the `paper_index_games_n` games counted; 0 when none was. Equals `deserved_wins + luck_wins` (to float precision) on every row with a scored game. The schedule's record can differ: a game outside the count (a tie, a game under the snap floor, one the pbp lacks) is in neither. |
 
 - The games counted are the ones the Paper Index scores: completed, with a winner, both
   sides at 20 or more scrimmage snaps; regular season and postseason, FCS opponents
@@ -1686,11 +1687,11 @@ table:
   week 2 (1-3 games a team) it runs from -4.3 to +6.2, with 5 of 130 teams beyond 3: a few
   shares near 0 or 1 make the denominator tiny. Below about 8 games read `luck_wins`, and
   filter on `paper_index_games_n` before ranking.
-- On `cfb_team_summaries_weekly` the seven columns are as of each snapshot: regular-season
+- On `cfb_team_summaries_weekly` the eight columns are as of each snapshot: regular-season
   games with `week <= through_week` (inclusive), never the postseason, cut by the same
   game list as the snapshot's plays.
 - **Not model features.** They are built from game outcomes (the weights were fitted on
-  who won, and `luck_wins` subtracts from the win count). `cfb_higher_models`' feature
+  who won, and `luck_wins` subtracts from the win count; `paper_index_wins` is the win count). `cfb_higher_models`' feature
   list and `cfb_league_averages` exclude them by name.
 
 _Release tag: `espn_cfb_team_summaries`_

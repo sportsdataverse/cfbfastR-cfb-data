@@ -214,9 +214,9 @@ stage (`tests/test_model_manifest.py`). This model is applied by two dataset sta
 trained nowhere in this repo, so its record is this paragraph.
 
 - **Artifacts:** `cfb_paper_index_games_{season}.parquet` (one row per team per scored game),
-  and seven columns on `team_summaries` and `team_summaries_weekly`: `deserved_wins`,
+  and eight columns on `team_summaries` and `team_summaries_weekly`: `deserved_wins`,
   `luck_wins`, `luck_z`, `luck_wins_rank`, `luck_z_rank`, `paper_index_games_n`,
-  `paper_index_span`. No model file: the weights are `sportsdataverse.analytics.paper_index.WEIGHTS["cfb"]`
+  `paper_index_span`, `paper_index_wins` (the last added by #187). No model file: the weights are `sportsdataverse.analytics.paper_index.WEIGHTS["cfb"]`
   (eight non-negative weights, intercept-free logistic).
 - **Release tags:** `cfb_paper_index_games`, `espn_cfb_team_summaries`, `cfb_team_summaries_weekly`.
 - **Training data:** not trained here. The released `espn_cfb_pbp` as of 2026-09-07: train

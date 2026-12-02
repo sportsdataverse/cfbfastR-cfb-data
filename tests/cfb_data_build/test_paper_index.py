@@ -190,12 +190,15 @@ def test_luck_wins_is_wins_minus_deserved_on_a_three_game_team(games):
     assert out.columns == [*team.columns, *LUCK_COLUMNS]
     assert out.schema["team_id"] == pl.Utf8
     assert out.schema["paper_index_games_n"] == pl.Int64
+    assert out.schema["paper_index_wins"] == pl.Int64
     assert_frame_equal(out.select(team.columns), team)
 
     deserved = P_WK10 + P_WK11 + P_BOWL
     variance = sum(p * (1 - p) for p in (P_WK10, P_WK11, P_BOWL))
     asu = _row(out, ASU)
     assert asu["paper_index_games_n"] == 3
+    # the published win count is the schedule's record over those three games
+    assert asu["paper_index_wins"] == wins
     assert asu["deserved_wins"] == pytest.approx(deserved, abs=1e-12)
     assert asu["deserved_wins"] == pytest.approx(0.945429743779788, abs=1e-12)
     assert asu["luck_wins"] == pytest.approx(wins - deserved, abs=1e-12)
@@ -205,8 +208,19 @@ def test_luck_wins_is_wins_minus_deserved_on_a_three_game_team(games):
     # a team with no scored game: a zero count, null luck, no rank, the same label
     none = _row(out, 9999)
     assert none["paper_index_games_n"] == 0
+    assert none["paper_index_wins"] == 0
     assert [none[c] for c in LUCK_COLUMNS[:5]] == [None] * 5
     assert none["paper_index_span"] == "holdout"
+
+
+def test_published_wins_are_deserved_plus_luck_on_every_row(games):
+    """The invariant a consumer can rely on instead of adding two float columns."""
+    out = attach_luck(_teams(ASU, OKST, UCF, TEXAS, TTU, 9999), _g24(games), 2024)
+    scored = out.filter(pl.col("paper_index_games_n") > 0)
+    assert scored.height == 5  # not vacuous: every fixture team but 9999 scored a game
+    for r in scored.iter_rows(named=True):
+        assert r["paper_index_wins"] == pytest.approx(r["deserved_wins"] + r["luck_wins"], abs=1e-9), r["team_id"]
+        assert 0 <= r["paper_index_wins"] <= r["paper_index_games_n"], r["team_id"]
 
 
 def test_each_rank_follows_its_own_metric(games):
@@ -353,9 +367,11 @@ def test_weekly_snapshot_is_inclusive_and_never_holds_the_bowl(monkeypatch, tmp_
     assert w11["paper_index_games_n"] == 2
     assert w11["deserved_wins"] == pytest.approx(P_WK10 + P_WK11, abs=1e-12)
     assert w11["luck_wins"] == pytest.approx(2 - (P_WK10 + P_WK11), abs=1e-12)
+    assert w11["paper_index_wins"] == 2
     # ...and W - 1 does not
     w10 = snap(10)
     assert w10["paper_index_games_n"] == 1
+    assert w10["paper_index_wins"] == 1
     assert w10["deserved_wins"] == pytest.approx(P_WK10, abs=1e-12)
     assert snap(11, UCF)["paper_index_games_n"] == 1
     assert snap(10, UCF)["paper_index_games_n"] == 0
@@ -363,10 +379,12 @@ def test_weekly_snapshot_is_inclusive_and_never_holds_the_bowl(monkeypatch, tmp_
     assert snap(12, OKST)["paper_index_games_n"] == 1
     w9 = snap(9)
     assert w9["paper_index_games_n"] == 0 and w9["deserved_wins"] is None
+    assert w9["paper_index_wins"] == 0
 
     # the Peach Bowl is postseason week 1: in the season table, in no snapshot
     season = snap(None)
     assert season["paper_index_games_n"] == 3
+    assert season["paper_index_wins"] == 2  # W, W, then the bowl loss
     assert season["deserved_wins"] == pytest.approx(P_WK10 + P_WK11 + P_BOWL, abs=1e-12)
     assert snap(None, TEXAS)["paper_index_games_n"] == 1
     for week in range(1, 17):
@@ -408,7 +426,7 @@ def test_no_luck_column_can_be_a_model_feature(games, monkeypatch, keep_ranks):
     # the named exclusion is what keeps them out: without it they walk in
     monkeypatch.setattr(hm_data, "OUTCOME_FRAGMENTS", ())
     leaked = set(hm_data.feature_columns(weekly, keep_ranks=keep_ranks)) & set(LUCK_COLUMNS)
-    expected = {"deserved_wins", "luck_wins", "luck_z", "paper_index_games_n"}
+    expected = {"deserved_wins", "luck_wins", "luck_z", "paper_index_games_n", "paper_index_wins"}
     if keep_ranks:
         expected |= {"luck_wins_rank", "luck_z_rank"}
     assert leaked == expected
@@ -458,6 +476,7 @@ def test_league_averages_never_average_the_luck_columns(games):
     assert out["metric"].to_list() == ["EPAplay_off"]
     # the count sits with the counts, by name and not only by its _n suffix
     assert "paper_index_games_n" in league_averages._NOT_METRICS
+    assert "paper_index_wins" in league_averages._NOT_METRICS
 
 
 # --- stage 67 wiring ----------------------------------------------------------

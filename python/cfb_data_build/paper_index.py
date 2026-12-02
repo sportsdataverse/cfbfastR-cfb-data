@@ -9,7 +9,8 @@ It owns the producer parts only:
   pbp carries them (a float or string id raises).
 * :func:`attach_luck`: the sdv-py ``deserved_wins`` roll-up of those rows joined
   onto a ``team_summaries`` frame: ``deserved_wins``, ``luck_wins``, ``luck_z``,
-  their ranks, ``paper_index_games_n`` and ``paper_index_span``.
+  their ranks, ``paper_index_games_n``, ``paper_index_span`` and
+  ``paper_index_wins``.
 * :func:`build_paper_index_games`: the stage-67 builder, one season of the
   committed ``cfb/pbp`` under ``base``.
 
@@ -71,6 +72,8 @@ LUCK_COLUMNS: tuple[str, ...] = (
     "luck_z_rank",
     "paper_index_games_n",
     "paper_index_span",
+    # appended last (#187) so no column before it moves
+    "paper_index_wins",
 )
 
 
@@ -125,9 +128,10 @@ def attach_luck(
 
     ``games`` is :func:`paper_index_games_table` output for the games the frame
     covers (a ``through_week`` snapshot passes only that snapshot's games). The
-    sums are sdv-py ``deserved_wins``; ``luck_wins + deserved_wins`` is the
-    team's wins over the ``paper_index_games_n`` games counted. A team with no
-    scored game gets ``paper_index_games_n = 0`` and null luck. Ranks are over
+    sums are sdv-py ``deserved_wins``; ``paper_index_wins`` is sdv-py's ``wins``,
+    the team's wins over the ``paper_index_games_n`` games counted, so
+    ``paper_index_wins == luck_wins + deserved_wins``. A team with no scored game
+    gets ``paper_index_games_n = paper_index_wins = 0`` and null luck. Ranks are over
     the frame's teams that have a value, 1 = the luckiest.
 
     Raises:
@@ -157,6 +161,7 @@ def attach_luck(
         "luck_wins",
         "luck_z",
         paper_index_games_n=pl.col("games"),
+        paper_index_wins=pl.col("wins"),
     )
     assert team_data.schema["team_id"] == luck.schema["team_id"]
     joined = team_data.join(luck, on="team_id", how="left", validate="1:1")
@@ -170,6 +175,7 @@ def attach_luck(
         )
     return joined.with_columns(
         paper_index_games_n=pl.col("paper_index_games_n").fill_null(0),
+        paper_index_wins=pl.col("paper_index_wins").fill_null(0),
         luck_wins_rank=_rank("luck_wins", descending=True),
         luck_z_rank=_rank("luck_z", descending=True),
         paper_index_span=pl.lit(paper_index_span(season)),

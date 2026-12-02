@@ -102,6 +102,13 @@ def last_completeness() -> dict:
 def score_cpoe(carry_df: pl.DataFrame, plays_df: pl.DataFrame, cp_model_path, _predict=None) -> pl.DataFrame:
     """Append completion_prob + cpoe (pass plays only) to carry_df, joined on (game_id, id)."""
     from cfb_model_build.cpoe.features import extract_pass_features
+    # A final the engine left unprocessed carries raw ESPN keys only, so its plays have no game_id
+    # (2018's 401029912: 47 plays). They can't join back (build_carry_frame drops them too), and one
+    # null in a pandas int column turns the whole column float, so the join below failed on i64 vs
+    # f64. Drop them before the pandas round-trip so the keys keep their dtype.
+    keys = [k for k in ("game_id", "id") if k in plays_df.columns]
+    if keys:
+        plays_df = plays_df.drop_nulls(subset=keys)
     feats = extract_pass_features(plays_df)  # pass rows only, with id retained
     if feats.empty:
         return carry_df.with_columns(completion_prob=pl.lit(None, dtype=pl.Float64),
@@ -119,5 +126,9 @@ def score_cpoe(carry_df: pl.DataFrame, plays_df: pl.DataFrame, cp_model_path, _p
     scored = feats_pl.select("game_id", "id", "completion").with_columns(
         completion_prob=pl.Series("completion_prob", preds, dtype=pl.Float64),
     ).with_columns(cpoe=(pl.col("completion").cast(pl.Float64) - pl.col("completion_prob")))
+    for k in ("game_id", "id"):
+        if carry_df.schema[k] != scored.schema[k]:
+            raise TypeError(f"score_cpoe: join key {k} is {carry_df.schema[k]} in the carry frame "
+                            f"but {scored.schema[k]} in the scored pass plays")
     return carry_df.join(scored.select("game_id", "id", "completion_prob", "cpoe"),
                          on=["game_id", "id"], how="left")

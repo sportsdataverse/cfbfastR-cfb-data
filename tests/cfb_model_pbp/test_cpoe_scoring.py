@@ -22,6 +22,29 @@ def test_score_cpoe_appends_completion_prob_and_cpoe():
     assert out.filter(pl.col("id") == 101).row(0, named=True)["completion_prob"] is None
 
 
+def test_score_cpoe_skips_plays_without_a_game_id():
+    """An unprocessed final's plays carry no game_id (2018's 401029912). Through pandas that null
+    turned the scored game_id float, the join raised i64 vs f64, and the season's model_pbp failed."""
+    carry = pl.DataFrame({"game_id": [1], "id": ["100"], "completion": [True]})
+    plays = pl.DataFrame({"game_id": [1, None], "id": ["100", "200"], "completion": [True, True],
+                          "type.text": ["Pass Completion", "Pass Reception"], "start.down": [1, 1],
+                          "start.distance": [10, 10], "start.yardsToEndzone": [75, 70],
+                          "pos_score_diff_start": [0, 0], "start.TimeSecsRem": [1800, 1700],
+                          "start.is_home": [True, False], "period": [1, 1], "passing_down": [False, False]},
+                         infer_schema_length=None)
+    seen = []
+
+    def predict(feats):
+        seen.append(len(feats))
+        return [0.6] * len(feats)
+
+    out = score_cpoe(carry, plays, cp_model_path=None, _predict=predict)
+    assert seen == [1]  # the game_id-less pass play is not scored
+    assert out.schema["game_id"] == pl.Int64
+    assert out.height == 1
+    assert abs(out.row(0, named=True)["completion_prob"] - 0.6) < 1e-9
+
+
 def test_score_cpoe_real_model_path(tmp_path):
     """Real-model path: exercises feats[FEATURE_COLS] pandas indexing (regression for polars API misuse)."""
     import xgboost as xgb

@@ -285,6 +285,50 @@ step_crosswalk() {
   }
 }
 
+# Opponent-adjusted season ratings (cfb_ratings tag, read by sdv-py load_cfb_ratings and the Data
+# API's cfb.ratings), rebuilt from the pbp + schedule releases this run just published. They were
+# built only by cfb_ratings_cron.yml, which no pbp republish triggers, so a reprocessed season kept
+# ratings from its old pbp until someone dispatched the workflow. Same call as the workflow; the
+# upload goes through upload_artifacts, so the pin guard applies. The season's parquet is also kept
+# under the dataset root (cfb/cfb_ratings/parquet), committed with the season like every other
+# dataset. A season whose pbp or unified schedule failed keeps its published ratings (the ratings
+# join the plays to the schedule; a stale one drops games silently), and the season is already red.
+# Before kickoff the builder refuses a season with no rated games; that is nothing to publish yet,
+# not a failure. cfb_ratings_cron.yml still publishes the newest season on its schedule: it builds
+# from the same releases on the same locked sdv-py, so the two writers upload the same values.
+#
+# The CLI uploads EVERY cfb_ratings_*.* in its --out, so the folder holds this season only and is
+# emptied first: a kept python/out/cfb_ratings would re-publish every season ever built there.
+CFB_RATINGS_EMPTY="produced 0 rows -- refusing to publish an empty tag"
+step_cfb_ratings() {
+  if ! sched_ok pbp || ! sched_ok cfb_schedules; then
+    echo "::warning ::skipped cfb_ratings for season $i: pbp or $PY_UNIFIED_SCHEDULES failed"
+    return 0
+  fi
+  local build_only= out="out/cfb_ratings_step/$i" log rc
+  [ "$DRY_RUN" = 1 ] && build_only=--build-only
+  rm -rf "python/$out"
+  log=$(mktemp "${TMPDIR:-/tmp}/cfb_ratings_${i}.XXXXXX.log")
+  # shellcheck disable=SC2086  # $build_only is empty or one flag
+  (cd python && "$PY" -m cfb_model_build.cfb_model_publish ratings --seasons "$i" --tag cfb_ratings --out "$out" $build_only) >"$log" 2>&1
+  rc=$?
+  cat "$log"
+  if [ "$rc" != 0 ] && grep -qF -- "$CFB_RATINGS_EMPTY" "$log"; then
+    rm -f "$log"
+    echo "cfb_ratings for season $i: no rated games yet; nothing published"
+    return 0
+  fi
+  rm -f "$log"
+  if [ "$rc" != 0 ]; then
+    echo "::warning ::cfb_ratings for season $i exited with code $rc"; SEASON_RC=$rc
+    return "$rc"
+  fi
+  mkdir -p "$BASE_ROOT/cfb_ratings/parquet" &&
+    cp "python/$out/cfb_ratings_$i.parquet" "$BASE_ROOT/cfb_ratings/parquet/" || {
+    rc=$?; echo "::warning ::cfb_ratings for season $i: could not copy the parquet to $BASE_ROOT/cfb_ratings/parquet"; SEASON_RC=$rc
+  }
+}
+
 # What each step reads that another step of the same season writes (a local parquet under the
 # dataset root, a release tag it publishes, or data/cfb_coach_seasons.csv). Every step not named
 # here reads the season's finals, which pbp fetches into the cache, so it follows pbp.
@@ -296,7 +340,7 @@ after() {
     cfb_schedules) echo "schedules" ;;
     coach_tendencies) echo "pbp cfb_schedules coaches" ;;
     team_tendencies | adjustment_ledger | adjusted_breakdowns | special_teams_phase \
-      | rolling_windows | ratings_weekly) echo "pbp cfb_schedules" ;;
+      | rolling_windows | ratings_weekly | cfb_ratings) echo "pbp cfb_schedules" ;;
     summaries | team_summaries_weekly) echo "pbp cfb_schedules cfb_rosters player_box" ;;
     defense_vs_position) echo "pbp cfb_schedules cfb_rosters" ;;
     recruiting) echo "cfb_rosters player_box" ;;
@@ -330,6 +374,7 @@ declare_season_steps() {
   if [ "${CFB_MODEL_PBP:-1}" = 1 ]; then sched_step model_pbp "$(after model_pbp)" _step step_model_pbp; fi
   sched_step recruiting "$(after recruiting)" _step step_recruiting
   sched_step crosswalk "$(after crosswalk)" _step step_crosswalk
+  sched_step cfb_ratings "$(after cfb_ratings)" _step step_cfb_ratings
 }
 
 if [ "${CFB_SCHED_PLAN:-0}" = 1 ]; then

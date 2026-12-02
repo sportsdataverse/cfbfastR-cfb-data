@@ -34,8 +34,11 @@ alongside them.
 
 ## Reproducibility
 
-`scripts/cfb_models.sh 60` → `cfb_model_publish ratings`
-(`cfb_ratings_cron.yml`, in-season). Card sidecar published per run.
+`scripts/cfb_models.sh 60` → `cfb_model_publish ratings`. In season, the
+processor's `cfb_ratings` step (`scripts/daily_cfb_processor.sh`) rebuilds and
+publishes a season right after republishing its pbp and schedule, and keeps the
+parquet at `cfb/cfb_ratings/parquet/`. `cfb_ratings_cron.yml` is manual
+dispatch only, for backfills. Card sidecar published per run.
 
 ## Limitations
 

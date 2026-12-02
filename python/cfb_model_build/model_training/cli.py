@@ -1,4 +1,4 @@
-"""CLI: ingest | train-ep | train-wp | train-qbr | validate | figures | export-analysis."""
+"""CLI: ingest | train-ep | train-wp | train-qbr | regate-qbr | append-qbr-labels | validate | figures | export-analysis."""
 
 from __future__ import annotations
 
@@ -46,6 +46,23 @@ def build_parser() -> argparse.ArgumentParser:
     cq = sub.add_parser("capture-qbr-labels", help="re-capture ESPN game QBR for seasons into the committed labels file")
     cq.add_argument("--seasons", nargs="+", type=int, required=True)
     cq.add_argument("--out", default=None)
+    aq = sub.add_parser(
+        "append-qbr-labels",
+        help="capture only some weeks of one season and add them; existing label rows are never touched",
+    )
+    aq.add_argument("--season", type=int, required=True)
+    aq.add_argument("--weeks", nargs="+", type=int, required=True)
+    aq.add_argument("--season-type", type=int, default=2)
+    aq.add_argument("--out", default=None)
+    rq = sub.add_parser(
+        "regate-qbr",
+        help="R2: gate the registered xQBR candidate vs the registered incumbent on HOLDOUT_R2, no refit (exit 3 = fail)",
+    )
+    rq.add_argument("--data-dir", default="../cfb", help="dataset tree holding adv_passing/ and pbp/ parquet")
+    rq.add_argument("--labels", default=None, help="ESPN QBR labels (default: the committed models/qbr file)")
+    rq.add_argument("--candidate", required=True, help="the registered candidate .ubj")
+    rq.add_argument("--incumbent", required=True, help="the registered incumbent .ubj")
+    rq.add_argument("--record", required=True, help="where to write the R2 gate record (.gate.json)")
     v = sub.add_parser(
         "validate", help="prediction-parity of a retrained model vs a shipped reference"
     )
@@ -117,6 +134,16 @@ def main(argv=None) -> int:
 
         df = update_labels(args.seasons, out=args.out or LABELS_PATH)
         print(f"labels: {df.height} rows -> {args.out or LABELS_PATH}")
+    elif args.cmd == "append-qbr-labels":
+        from .qbr_labels import LABELS_PATH, append_weeks
+
+        new = append_weeks(args.season, args.weeks, out=args.out or LABELS_PATH, season_type=args.season_type)
+        print(f"labels: +{new.height} rows ({args.season} weeks {args.weeks}) -> {args.out or LABELS_PATH}")
+    elif args.cmd == "regate-qbr":
+        from .qbr_labels import LABELS_PATH
+        from .train_qbr import regate_qbr
+
+        return regate_qbr(args.data_dir, args.labels or LABELS_PATH, args.candidate, args.incumbent, args.record)
     elif args.cmd == "train-qbr":
         from .qbr_labels import LABELS_PATH
         from .train_qbr import bundled_qbr_model, train_qbr

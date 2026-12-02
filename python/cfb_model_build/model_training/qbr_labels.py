@@ -61,8 +61,11 @@ def parse_week(payload: dict, season: int, season_type: int, week: int) -> list[
     return rows
 
 
-def capture(seasons, *, fetch=None, pause: float = 0.5) -> pl.DataFrame:
-    """Scrape every regular- and postseason week of ``seasons``; sequential, paced."""
+def capture(seasons, *, fetch=None, pause: float = 0.5, weeks=None) -> pl.DataFrame:
+    """Scrape every regular- and postseason week of ``seasons``; sequential, paced.
+
+    ``weeks`` limits the scrape to those ``(season_type, week)`` pairs (default: ``WEEKS``).
+    """
     if fetch is None:
         from sportsdataverse.cfb.cfb_espn_ext import espn_cfb_season_qbr_week
 
@@ -78,7 +81,7 @@ def capture(seasons, *, fetch=None, pause: float = 0.5) -> pl.DataFrame:
 
     rows = []
     for season in seasons:
-        for season_type, week in WEEKS:
+        for season_type, week in weeks or WEEKS:
             rows += parse_week(
                 fetch(season, week, season_type), season, season_type, week
             )
@@ -109,6 +112,37 @@ def update_labels(seasons, out=LABELS_PATH, **kw) -> pl.DataFrame:
     new = new.sort("season", "season_type", "week", "game_id", "athlete_id")
     out.parent.mkdir(parents=True, exist_ok=True)
     new.write_parquet(out)
+    return new
+
+
+def append_weeks(season: int, weeks, out=LABELS_PATH, season_type: int = 2, **kw) -> pl.DataFrame:
+    """Capture only ``weeks`` of one season and add them; every existing row stays as it was.
+
+    This is for a new holdout's labels when an earlier holdout's rows in the same season are frozen
+    (``update_labels`` re-captures the whole season, so ESPN revisions would move the frozen
+    rows). Refuses when the file already holds any of those weeks, and checks that the existing
+    rows read back unchanged after the merge.
+    """
+    out = Path(out)
+    old = pl.read_parquet(out)
+    want = [(season_type, w) for w in weeks]
+    held = old.filter(
+        (pl.col("season") == season) & (pl.col("season_type") == season_type) & pl.col("week").is_in(list(weeks))
+    )
+    if held.height:
+        raise ValueError(f"{out.name} already holds {held.height} rows for {season} weeks {sorted(set(held['week']))}")
+    new = capture([season], weeks=want, **kw)
+    merged = pl.concat([old, new], how="diagonal_relaxed")
+    dup = merged.filter(pl.struct("game_id", "athlete_id").is_duplicated())
+    if dup.height:
+        raise ValueError(f"{dup.height} (game_id, athlete_id) rows the file already holds under another week")
+    keys = ["season", "season_type", "week", "game_id", "athlete_id"]
+    merged = merged.sort(keys)
+    added = (pl.col("season") == season) & (pl.col("season_type") == season_type) & pl.col("week").is_in(list(weeks))
+    kept = merged.filter(~added).select(old.columns)
+    if kept.schema != old.schema or not kept.equals(old.sort(keys)):
+        raise ValueError("appending changed existing label rows; refusing to write")
+    merged.write_parquet(out)
     return new
 
 

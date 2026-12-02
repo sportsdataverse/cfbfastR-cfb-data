@@ -7,7 +7,7 @@ from pathlib import Path
 import polars as pl
 
 from . import __version__
-from .build import build_carry_frame, check_athlete_ids, last_completeness, score_cpoe
+from .build import build_carry_frame, check_athlete_ids, last_completeness, pin_play_keys, score_cpoe
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,8 +23,8 @@ def score_frame(final_dir, seasons, cp_model) -> tuple[pl.DataFrame, dict]:
     """The model_pbp frame for ``seasons`` plus its athlete-id coverage (raises on a coverage miss)."""
     from cfb_model_build.model_training.ingest import _read_final_plays
 
-    plays = _read_final_plays(final_dir, seasons)
-    carry = build_carry_frame(final_dir, seasons)
+    plays = pin_play_keys(_read_final_plays(final_dir, seasons))
+    carry = pin_play_keys(build_carry_frame(final_dir, seasons))
     scored = score_cpoe(carry, plays, cp_model)
     cov = check_athlete_ids(scored)  # raises before anything is written
     scored = scored.with_columns(

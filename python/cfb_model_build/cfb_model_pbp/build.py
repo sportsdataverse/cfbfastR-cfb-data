@@ -80,6 +80,20 @@ def check_athlete_ids(df: pl.DataFrame) -> dict:
     return cov
 
 
+#: the play keys model_pbp publishes as Int64, like espn_cfb_pbp, so the two join on (game_id, id)
+PLAY_KEY_COLS = ("game_id", "id", "sequenceNumber")
+
+
+def pin_play_keys(df: pl.DataFrame) -> pl.DataFrame:
+    """``game_id`` / ``id`` / ``sequenceNumber`` to Int64 (strict: a non-numeric key raises).
+
+    A processed final stores ``id`` as an int, an unprocessed one (raw ESPN keys) as a numeric
+    string, and ``_read_final_plays``' ``diagonal_relaxed`` concat turns a season holding both into
+    String for every row; this pins them back.
+    """
+    return df.with_columns(pl.col(c).cast(pl.Int64) for c in PLAY_KEY_COLS if c in df.columns)
+
+
 def build_carry_frame(final_dir, seasons=None) -> pl.DataFrame:
     df = _read_final_plays(final_dir, seasons)
     if df.is_empty():
@@ -103,9 +117,10 @@ def score_cpoe(carry_df: pl.DataFrame, plays_df: pl.DataFrame, cp_model_path, _p
     """Append completion_prob + cpoe (pass plays only) to carry_df, joined on (game_id, id)."""
     from cfb_model_build.cpoe.features import extract_pass_features
     # A final the engine left unprocessed carries raw ESPN keys only, so its plays have no game_id
-    # (2018's 401029912: 47 plays). They can't join back (build_carry_frame drops them too), and one
-    # null in a pandas int column turns the whole column float, so the join below failed on i64 vs
-    # f64. Drop them before the pandas round-trip so the keys keep their dtype.
+    # (2018's 401029912: 47 plays). A null key never joins (and build_carry_frame already drops those
+    # rows, which lack the EP/WP columns), while one null in a pandas int column turns the whole
+    # column float, so the join below failed on i64 vs f64. Drop them before the pandas round-trip
+    # so the keys keep their dtype.
     keys = [k for k in ("game_id", "id") if k in plays_df.columns]
     if keys:
         plays_df = plays_df.drop_nulls(subset=keys)

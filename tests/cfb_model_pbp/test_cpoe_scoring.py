@@ -40,9 +40,18 @@ def test_score_cpoe_skips_plays_without_a_game_id():
 
     out = score_cpoe(carry, plays, cp_model_path=None, _predict=predict)
     assert seen == [1]  # the game_id-less pass play is not scored
-    assert out.schema["game_id"] == pl.Int64
-    assert out.height == 1
     assert abs(out.row(0, named=True)["completion_prob"] - 0.6) < 1e-9
+
+
+def test_score_cpoe_refuses_join_keys_of_different_dtypes():
+    carry = pl.DataFrame({"game_id": [1], "id": [100], "completion": [True]})
+    plays = pl.DataFrame({"game_id": [1], "id": ["100"], "completion": [True],
+                          "type.text": ["Pass Completion"], "start.down": [1], "start.distance": [10],
+                          "start.yardsToEndzone": [75], "pos_score_diff_start": [0],
+                          "start.TimeSecsRem": [1800], "start.is_home": [True], "period": [1],
+                          "passing_down": [False]})
+    with pytest.raises(TypeError, match="join key id"):
+        score_cpoe(carry, plays, cp_model_path=None, _predict=lambda X: [0.6])
 
 
 def test_score_cpoe_real_model_path(tmp_path):

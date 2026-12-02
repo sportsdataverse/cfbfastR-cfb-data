@@ -48,10 +48,11 @@ def test_reads_every_prior_season_of_the_built_tree(base):
     ).row(0, named=True)
     # cur/prev/season_start only need 2023-2024, so they match the sdv-py oracle exactly
     # (re-pin these three if the 2023-2024 espn_cfb_pbp release is ever republished;
-    # last re-pinned 2026-10-02 after the rev-13 reprocess rebuilt 2023 and 2024)
-    assert r["cur"] == pytest.approx(0.609368, abs=1e-6)
-    assert r["prev"] == pytest.approx(0.430229, abs=1e-6)
-    assert r["season_start"] == pytest.approx(0.447179, abs=1e-6)
+    # last re-pinned 2026-12-01 after the full rebuild republished 2024 (709bc2e32) and 2023 (f0d111f29);
+    # rows and games unchanged, EPA re-scored on ~93% of plays (mean |delta| ~0.04))
+    assert r["cur"] == pytest.approx(0.607605, abs=1e-6)
+    assert r["prev"] == pytest.approx(0.443778, abs=1e-6)
+    assert r["season_start"] == pytest.approx(0.447337, abs=1e-6)
     assert df["season"].unique().to_list() == [2024]
     # QB's last 2024 game (401729867, Syracuse @ Washington State) kicks off at
     # 2024-12-28T01:00:00Z -- 2024-12-27 8pm ET. A bare UTC date slice would

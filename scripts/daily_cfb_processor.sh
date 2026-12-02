@@ -291,20 +291,38 @@ step_crosswalk() {
 # ratings from its old pbp until someone dispatched the workflow. Same call as the workflow; the
 # upload goes through upload_artifacts, so the pin guard applies. The season's parquet is also kept
 # under the dataset root (cfb/cfb_ratings/parquet), committed with the season like every other
-# dataset. A season whose pbp step failed keeps its published ratings (nothing new to rate), and
-# the season is already red.
+# dataset. A season whose pbp or unified schedule failed keeps its published ratings (the ratings
+# join the plays to the schedule; a stale one drops games silently), and the season is already red.
+# Before kickoff the builder refuses a season with no rated games; that is nothing to publish yet,
+# not a failure. cfb_ratings_cron.yml still publishes the newest season on its schedule: it builds
+# from the same releases on the same locked sdv-py, so the two writers upload the same values.
+#
+# The CLI uploads EVERY cfb_ratings_*.* in its --out, so the folder holds this season only and is
+# emptied first: a kept python/out/cfb_ratings would re-publish every season ever built there.
+CFB_RATINGS_EMPTY="produced 0 rows -- refusing to publish an empty tag"
 step_cfb_ratings() {
-  if ! sched_ok pbp; then
-    echo "::warning ::skipped cfb_ratings for season $i: pbp failed"
+  if ! sched_ok pbp || ! sched_ok cfb_schedules; then
+    echo "::warning ::skipped cfb_ratings for season $i: pbp or $PY_UNIFIED_SCHEDULES failed"
     return 0
   fi
-  local build_only= out=out/cfb_ratings
+  local build_only= out="out/cfb_ratings_step/$i" log rc
   [ "$DRY_RUN" = 1 ] && build_only=--build-only
+  rm -rf "python/$out"
+  log=$(mktemp "${TMPDIR:-/tmp}/cfb_ratings_${i}.XXXXXX.log")
   # shellcheck disable=SC2086  # $build_only is empty or one flag
-  (cd python && "$PY" -m cfb_model_build.cfb_model_publish ratings --seasons "$i" --tag cfb_ratings --out "$out" $build_only) || {
-    rc=$?; echo "::warning ::cfb_ratings for season $i exited with code $rc"; SEASON_RC=$rc
+  (cd python && "$PY" -m cfb_model_build.cfb_model_publish ratings --seasons "$i" --tag cfb_ratings --out "$out" $build_only) >"$log" 2>&1
+  rc=$?
+  cat "$log"
+  if [ "$rc" != 0 ] && grep -qF -- "$CFB_RATINGS_EMPTY" "$log"; then
+    rm -f "$log"
+    echo "cfb_ratings for season $i: no rated games yet; nothing published"
+    return 0
+  fi
+  rm -f "$log"
+  if [ "$rc" != 0 ]; then
+    echo "::warning ::cfb_ratings for season $i exited with code $rc"; SEASON_RC=$rc
     return "$rc"
-  }
+  fi
   mkdir -p "$BASE_ROOT/cfb_ratings/parquet" &&
     cp "python/$out/cfb_ratings_$i.parquet" "$BASE_ROOT/cfb_ratings/parquet/" || {
     rc=$?; echo "::warning ::cfb_ratings for season $i: could not copy the parquet to $BASE_ROOT/cfb_ratings/parquet"; SEASON_RC=$rc

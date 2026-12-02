@@ -335,10 +335,15 @@ def stub_driver(tmp_path):
         'if [ -n "${FAIL_DS:-}" ] && [[ " $* " == *" --dataset $FAIL_DS "* ]]; then exit 7; fi\n'
         # FAIL_DS=cfb_ratings fails the ratings publish the same way
         'if [ "${FAIL_DS:-}" = cfb_ratings ] && [[ " $* " == *" cfb_model_build.cfb_model_publish ratings "* ]]; then exit 7; fi\n'
-        # the ratings CLI writes cfb_ratings_<season>.parquet under --out (relative to python/)
+        # FAIL_DS=cfb_ratings_empty: the builder's refusal of a season with no rated games
+        'if [ "${FAIL_DS:-}" = cfb_ratings_empty ] && [[ " $* " == *" cfb_model_build.cfb_model_publish ratings "* ]]; then\n'
+        '  echo "ValueError: cfb_ratings: season 2026 produced 0 rows -- refusing to publish an empty tag" >&2; exit 1; fi\n'
+        # the ratings CLI writes cfb_ratings_<season>.parquet under --out (relative to python/), then
+        # uploads every cfb_ratings_*.* there: say which files that would be
         'if [[ " $* " == *" cfb_model_build.cfb_model_publish ratings "* ]]; then\n'
         '  a=("$@"); for k in "${!a[@]}"; do case "${a[$k]}" in --out) o=${a[$((k+1))]};; --seasons) s=${a[$((k+1))]};; esac; done\n'
-        '  mkdir -p "$o" && : >"$o/cfb_ratings_$s.parquet"; fi\n'
+        '  mkdir -p "$o" && : >"$o/cfb_ratings_$s.parquet"\n'
+        '  echo "RATINGS_OUT [$(cd "$o" && ls cfb_ratings_*.* | tr "\\n" " ")]"; fi\n'
         # a queued publish leaves a job, as publish_dataset does in queue mode
         'if [ -n "${CFB_PUBLISH_QUEUE:-}" ] && [[ " $* " == *" --publish "* ]]; then\n'
         '  : >"$CFB_PUBLISH_QUEUE/$RANDOM$RANDOM-$$.json"; fi\n'
@@ -490,11 +495,34 @@ def test_driver_build_only_does_not_upload_the_ratings(stub_driver):
     assert "--build-only" in call
 
 
-def test_driver_skips_the_ratings_when_pbp_failed(stub_driver):
-    rc, calls, out = stub_driver(4, fail="pbp", publish=True)
+def test_driver_uploads_only_this_seasons_ratings(stub_driver):
+    """The CLI uploads every cfb_ratings_*.* in --out: a season built there before must not ride along."""
+    stale = REPO / "python" / "out" / "cfb_ratings_step" / "2026"
+    stale.mkdir(parents=True, exist_ok=True)
+    (stale / "cfb_ratings_2004.parquet").write_bytes(b"")
+    rc, _, out = stub_driver(4, publish=True)
+    assert rc == 0
+    assert "RATINGS_OUT [cfb_ratings_2026.parquet ]" in out
+
+
+@pytest.mark.parametrize("failed", ["pbp", "cfb_schedules"])
+def test_driver_skips_the_ratings_when_an_input_failed(stub_driver, failed):
+    rc, calls, out = stub_driver(4, fail=failed, publish=True)
     assert rc == 1
     assert not _ratings_calls(calls)
-    assert "::warning ::skipped cfb_ratings for season 2026: pbp failed" in out
+    assert (
+        "::warning ::skipped cfb_ratings for season 2026: pbp or cfb_schedules failed"
+        in out
+    )
+
+
+def test_driver_a_season_with_no_rated_games_is_not_a_failure(stub_driver, tmp_path):
+    """Before kickoff the builder refuses an empty season: nothing to publish yet, the season stays green."""
+    rc, calls, out = stub_driver(4, fail="cfb_ratings_empty", publish=True)
+    assert rc == 0
+    assert len(_ratings_calls(calls)) == 1
+    assert "cfb_ratings for season 2026: no rated games yet; nothing published" in out
+    assert not (tmp_path / "cfb" / "cfb_ratings").exists()
 
 
 def test_driver_a_failed_ratings_build_turns_the_season_red(stub_driver):

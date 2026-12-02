@@ -54,6 +54,23 @@ SPREAD_COST_TOLERANCE = (
 N_BOOT, SEED = 2000, 0
 GATE_EXIT = 3  # train-qbr's exit code when no arm passes: the incumbent stays
 
+# Registrations: each pre-registration freezes its own holdout, and a gate record is checked
+# against the holdout of the registration it names. R1 (HOLDOUT above) chose between arms, so it
+# is spent (R1 section 7). R2 re-gates one already-fit candidate on weeks that no one had
+# scored, without refitting it.
+PREREG_R1 = "models/qbr/PREREG_xqbr_retrain.md"
+PREREG_R2 = "models/qbr/PREREG_xqbr_regate_2026_r2.md"
+HOLDOUT_R2 = {"season": 2026, "season_type": 2, "weeks": tuple(range(5, 15))}
+# R2 gates exactly this candidate (the 2026-12-02 no_spread refit, sdv-py #1460) against exactly
+# this incumbent (the R1-gated model that refit replaced). Other bytes need a new registration.
+R2_CANDIDATE_SHA256 = "1b91924bb5457a0d49aaca1ca84c4085c8d078e2b6a44043e1d3cbfee0ae76ad"
+R2_INCUMBENT_SHA256 = "0e8726fe6addfb140d6e5e18d36d10d9ec1ffb52568c6f7042cb4943f399e96b"
+
+
+def registrations() -> dict:
+    """``{prereg path: its frozen holdout}``, read at call time so tests can patch ``HOLDOUT``."""
+    return {PREREG_R1: HOLDOUT, PREREG_R2: HOLDOUT_R2}
+
 
 def sha256(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -109,8 +126,14 @@ def served_features(data_dir, seasons) -> tuple[pl.DataFrame, dict]:
     return kept, stats
 
 
-def labelled(features: pl.DataFrame, labels: pl.DataFrame) -> tuple[pl.DataFrame, dict]:
-    """Inner-join served features to ESPN labels; tag each row train / holdout / unused."""
+def labelled(
+    features: pl.DataFrame, labels: pl.DataFrame, holdout: dict | None = None
+) -> tuple[pl.DataFrame, dict]:
+    """Inner-join served features to ESPN labels; tag each row train / holdout / unused.
+
+    ``holdout`` is a registration's frozen holdout (default: R1's ``HOLDOUT``).
+    """
+    holdout = HOLDOUT if holdout is None else holdout
     lab = labels.select(
         "game_id", "athlete_id", "season_type", "week", "QBR", "TQBR"
     ).drop_nulls("QBR")
@@ -122,9 +145,9 @@ def labelled(features: pl.DataFrame, labels: pl.DataFrame) -> tuple[pl.DataFrame
         )
     j = features.join(lab, on=["game_id", "athlete_id"], how="inner")
     in_h = (
-        (pl.col("season") == HOLDOUT["season"])
-        & (pl.col("season_type") == HOLDOUT["season_type"])
-        & pl.col("week").is_in(HOLDOUT["weeks"])
+        (pl.col("season") == holdout["season"])
+        & (pl.col("season_type") == holdout["season_type"])
+        & pl.col("week").is_in(list(holdout["weeks"]))
     )
     j = j.with_columns(
         split=pl.when(in_h)
@@ -136,9 +159,9 @@ def labelled(features: pl.DataFrame, labels: pl.DataFrame) -> tuple[pl.DataFrame
     # ESPN's holdout labels are counted from the label file, not the joined frame, so an id
     # that fails to join still counts against the match rate.
     n_h_labels = labels.filter(
-        (pl.col("season") == HOLDOUT["season"])
-        & (pl.col("season_type") == HOLDOUT["season_type"])
-        & pl.col("week").is_in(HOLDOUT["weeks"])
+        (pl.col("season") == holdout["season"])
+        & (pl.col("season_type") == holdout["season_type"])
+        & pl.col("week").is_in(list(holdout["weeks"]))
         & pl.col("QBR").is_not_null()
     ).height
     n_h = j.filter(pl.col("split") == "holdout").height
@@ -298,7 +321,16 @@ def check_gate(model_path, incumbent_path=None) -> dict:
             f"{model_path.name}: sha256 differs from the gated candidate; refusing"
         )
     h, arm = rec.get("holdout", {}), rec.get("arms", {}).get(rec.get("chosen"), {})
-    frozen = {**HOLDOUT, "weeks": list(HOLDOUT["weeks"])}
+    # a record without "prereg" predates R2 and was written under R1
+    reg = registrations().get(rec.get("prereg", PREREG_R1))
+    if reg is None:
+        raise RuntimeError(f"{model_path.name}: gated under an unregistered pre-registration {rec.get('prereg')!r}; refusing")
+    frozen = {**reg, "weeks": list(reg["weeks"])}
+    if rec.get("prereg") == PREREG_R2 and (
+        rec.get("candidate_sha256"), rec.get("incumbent_sha256")
+    ) != (R2_CANDIDATE_SHA256, R2_INCUMBENT_SHA256):
+        # R2 registered one candidate against one incumbent; any other pair needs a new registration
+        raise RuntimeError(f"{model_path.name}: an R2 record for a model pair R2 did not register; refusing")
     if {k: h.get(k) for k in frozen} != frozen:
         raise RuntimeError(f"{model_path.name}: gated on a holdout other than the frozen one; refusing")
     if not (
@@ -347,7 +379,7 @@ def train_qbr(data_dir, labels_path, incumbent_path, out) -> int:
     results, models = evaluate(frame, join_stats, incumbent)
     chosen = choose(results)
     record = {
-        "prereg": "models/qbr/PREREG_xqbr_retrain.md",
+        "prereg": PREREG_R1,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "holdout": {**HOLDOUT, "weeks": list(HOLDOUT["weeks"]), **join_stats},
         "train_seasons": [TRAIN_SEASONS[0], TRAIN_SEASONS[-1]],
@@ -400,3 +432,68 @@ def train_qbr(data_dir, labels_path, incumbent_path, out) -> int:
         print(f"[qbr] {arm:10s} " + " ".join(f"{k}={v:.3f}" if isinstance(v, float) else f"{k}={v}" for k, v in r.items()))
     print(f"[qbr] chosen: {chosen}")
     return 0 if chosen is not None else GATE_EXIT
+
+
+def regate_qbr(data_dir, labels_path, candidate_path, incumbent_path, record_path) -> int:
+    """R2: score the registered candidate against the registered incumbent on ``HOLDOUT_R2``.
+
+    Nothing is refit and there is one arm (``no_spread``), so there is no choice step. Always
+    writes the record to ``record_path``. Returns 0 when the candidate passes, else ``GATE_EXIT``.
+    """
+    from .qbr_labels import load_labels
+
+    cand_sha, inc_sha = sha256(candidate_path), sha256(incumbent_path)
+    if (cand_sha, inc_sha) != (R2_CANDIDATE_SHA256, R2_INCUMBENT_SHA256):
+        raise RuntimeError(
+            f"R2 gates candidate {R2_CANDIDATE_SHA256[:12]} against incumbent {R2_INCUMBENT_SHA256[:12]}; "
+            f"got {cand_sha[:12]} vs {inc_sha[:12]} (other models need a new pre-registration)"
+        )
+    season = HOLDOUT_R2["season"]
+    feats, feat_stats = served_features(data_dir, [season])
+    frame, join_stats = labelled(feats, load_labels(labels_path), HOLDOUT_R2)
+    # only the holdout season was read, so the per-training-season match rates are empty here
+    join_stats.pop("train_match_rate_by_season", None)
+    hold = frame.filter(pl.col("split") == "holdout")
+    cand, inc = xgb.Booster(), xgb.Booster()
+    cand.load_model(str(candidate_path))
+    inc.load_model(str(incumbent_path))
+    if hold.height < MIN_HOLDOUT or join_stats["match_rate"] < MIN_MATCH_RATE:
+        results = {
+            "incumbent": {"n": hold.height},
+            "no_spread": {"passed": False, "n": hold.height, "below_floor": True},
+        }
+    else:
+        y, tot, games = (hold["QBR"].to_numpy(), hold["TQBR"].to_numpy(), hold["game_id"].to_numpy())
+        p_inc, p = predict(inc, hold), predict(cand, hold)
+        g = paired_gate(y, p, p_inc, games)
+        results = {
+            "incumbent": _fit_stats(y, p_inc, tot),
+            "no_spread": {**_fit_stats(y, p, tot), **g, "passed": bool(g["ci_hi"] < 0)},
+        }
+    passed = results["no_spread"]["passed"]
+    record = {
+        "prereg": PREREG_R2,
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "holdout": {**HOLDOUT_R2, "weeks": list(HOLDOUT_R2["weeks"]), **join_stats},
+        "train_seasons": [TRAIN_SEASONS[0], TRAIN_SEASONS[-1]],
+        "refit": False,
+        "join": feat_stats,
+        "gate": f"95% game-clustered bootstrap upper bound of mean(SE_arm - SE_incumbent) < 0 (B={N_BOOT}, seed={SEED})",
+        "labels_sha256": sha256(labels_path),
+        "adv_passing_sha256": {
+            season: sha256(Path(data_dir) / "adv_passing" / "parquet" / f"adv_passing_{season}.parquet")
+        },
+        "incumbent_sha256": inc_sha,
+        "versions": _versions(),
+        "arms": results,
+        "chosen": "no_spread" if passed else None,
+        "passed": passed,
+        # the registered candidate's bytes, written pass or fail; check_gate refuses a failed record
+        "candidate_sha256": cand_sha,
+    }
+    Path(record_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(record_path).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+    for arm, r in results.items():
+        print(f"[qbr-r2] {arm:10s} " + " ".join(f"{k}={v:.3f}" if isinstance(v, float) else f"{k}={v}" for k, v in r.items()))
+    print(f"[qbr-r2] passed: {passed}")
+    return 0 if passed else GATE_EXIT

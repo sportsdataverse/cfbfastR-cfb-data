@@ -87,7 +87,7 @@ def _record(model: Path, incumbent: Path, **over) -> dict:
     for k, v in over.items():
         if k in arm:
             arm[k] = v
-        elif k in ("match_rate", "weeks"):
+        elif k in ("match_rate", "weeks", "season", "season_type"):
             rec["holdout"][k] = v
         else:
             rec[k] = v
@@ -327,3 +327,158 @@ def test_a_better_arm_still_fails_below_the_size_or_match_floor(tmp_path, monkey
         monkeypatch.setattr(T, "MIN_HOLDOUT", 1)
         monkeypatch.setattr(T, "MIN_MATCH_RATE", 0.0)
         assert T.train_qbr(tmp_path, lp, inc, out) == 0
+
+
+# --- R2: a fresh holdout for an already-fit candidate (PREREG_xqbr_regate_2026_r2.md) ---------
+
+
+def _qbr_payload(rows):
+    """A weekly ESPN QBR payload: ids only in the $ref links, as ESPN ships them."""
+    base = "http://sports.core.api.espn.com/v2/sports/football/leagues/college-football"
+    return {
+        "pageCount": 1,
+        "items": [
+            {
+                "event": {"$ref": f"{base}/events/{g}?lang=en"},
+                "athlete": {"$ref": f"{base}/seasons/2026/athletes/{a}?lang=en"},
+                "team": {"$ref": f"{base}/seasons/2026/teams/{t}?lang=en"},
+                "splits": {"categories": [{"stats": [{"abbreviation": "QBR", "value": q}, {"abbreviation": "TQBR", "value": q - 5}]}]},
+            }
+            for g, a, t, q in rows
+        ],
+    }
+
+
+def test_append_weeks_adds_new_weeks_and_never_touches_existing_rows(tmp_path):
+    """The R1 holdout rows (2026 weeks 1-4) are frozen; an ESPN revision must not move them."""
+    from cfb_model_build.model_training.qbr_labels import append_weeks
+
+    old = pl.DataFrame(
+        {
+            "season": [2025, 2026, 2026],
+            "season_type": [2, 2, 2],
+            "week": [3, 1, 4],
+            "game_id": [11, 21, 24],
+            "athlete_id": [1, 2, 3],
+            "team_id": [7, 7, 8],
+            "QBR": [55.5, 61.0, 40.25],
+            "TQBR": [50.0, 58.0, 39.0],
+            "captured_at": ["2026-09-30"] * 3,
+        }
+    )
+    lp = tmp_path / "labels.parquet"
+    old.write_parquet(lp)
+    calls = []
+
+    def fetch(season, week, season_type):
+        calls.append((season, season_type, week))
+        # ESPN would also re-serve week 1 with a revised value; only the asked-for weeks are read
+        return _qbr_payload([(30 + week, 40 + week, 9, 70.0 + week)])
+
+    new = append_weeks(2026, [5, 6], out=lp, fetch=fetch, pause=0)
+    assert calls == [(2026, 2, 5), (2026, 2, 6)]
+    assert new.height == 2 and new["week"].to_list() == [5, 6]
+    got = pl.read_parquet(lp)
+    assert got.height == 5
+    frozen = got.filter(~pl.col("week").is_in([5, 6])).select(old.columns)
+    assert frozen.equals(old.sort("season", "season_type", "week", "game_id", "athlete_id"))
+    with pytest.raises(ValueError, match="already holds"):
+        append_weeks(2026, [6, 7], out=lp, fetch=fetch, pause=0)
+    assert pl.read_parquet(lp).equals(got)  # the refused append wrote nothing
+
+
+def _r2_corpus(tmp_path, monkeypatch):
+    """The toy corpus with its 2026 labels moved to weeks 5-14 (the R2 holdout weeks)."""
+    lp = _toy_corpus(tmp_path, monkeypatch)
+    lab = pl.read_parquet(lp)
+    lab = lab.with_columns(
+        week=pl.when(pl.col("season") == 2026).then(5 + pl.col("game_id") % 10).otherwise(pl.col("week"))
+    )
+    lab.write_parquet(lp)
+    feats, _ = T.served_features(tmp_path, [2024, 2025, 2026])
+    frame, _ = T.labelled(feats, lab, T.HOLDOUT_R2)
+    good = tmp_path / "good.ubj"
+    T.fit(frame.filter(pl.col("split") == "train"), T.ARMS["no_spread"]).save_model(str(good))
+    return lp, good, _flat_incumbent(tmp_path)
+
+
+def _register(monkeypatch, cand, inc):
+    monkeypatch.setattr(T, "R2_CANDIDATE_SHA256", T.sha256(cand))
+    monkeypatch.setattr(T, "R2_INCUMBENT_SHA256", T.sha256(inc))
+
+
+def test_regate_passes_the_registered_candidate_on_the_r2_weeks(tmp_path, monkeypatch):
+    lp, good, flat = _r2_corpus(tmp_path, monkeypatch)
+    _register(monkeypatch, good, flat)
+    before = good.read_bytes()
+    rec_path = tmp_path / "art" / "qbr.gate.json"
+    assert T.regate_qbr(tmp_path, lp, good, flat, rec_path) == 0
+    assert good.read_bytes() == before  # nothing is refit
+    rec = json.loads(rec_path.read_text())
+    assert rec["prereg"] == T.PREREG_R2 and rec["refit"] is False
+    assert rec["holdout"]["weeks"] == list(range(5, 15)) and rec["holdout"]["holdout_matched"] == 600
+    assert "train_match_rate_by_season" not in rec["holdout"]
+    assert rec["chosen"] == "no_spread" and set(rec["arms"]) == {"incumbent", "no_spread"}
+    # the publisher's check reads the record beside the model
+    model = tmp_path / "art" / "qbr.ubj"
+    model.write_bytes(before)
+    assert T.check_gate(model, flat)["prereg"] == T.PREREG_R2
+
+
+def test_regate_fails_a_candidate_that_does_not_beat_the_incumbent(tmp_path, monkeypatch):
+    lp, good, flat = _r2_corpus(tmp_path, monkeypatch)
+    _register(monkeypatch, flat, good)  # the roles swapped: the flat model is the candidate
+    rec_path = tmp_path / "art" / "qbr.gate.json"
+    assert T.regate_qbr(tmp_path, lp, flat, good, rec_path) == T.GATE_EXIT
+    rec = json.loads(rec_path.read_text())
+    assert rec["passed"] is False and rec["chosen"] is None and rec["arms"]["no_spread"]["ci_hi"] > 0
+    model = tmp_path / "art" / "qbr.ubj"
+    model.write_bytes(flat.read_bytes())
+    with pytest.raises(RuntimeError, match="passed=False"):
+        T.check_gate(model, good)
+
+
+def test_regate_refuses_models_other_than_the_registered_pair(tmp_path, monkeypatch):
+    """R2 is about two fixed files; another candidate or incumbent needs a new registration."""
+    lp, good, flat = _r2_corpus(tmp_path, monkeypatch)
+    _register(monkeypatch, good, flat)
+    other = _booster(tmp_path / "other.ubj")
+    for cand, inc in ((other, flat), (good, other)):
+        with pytest.raises(RuntimeError, match="R2 gates"):
+            T.regate_qbr(tmp_path, lp, cand, inc, tmp_path / "r.gate.json")
+    assert not (tmp_path / "r.gate.json").exists()
+
+
+def test_check_gate_reads_the_holdout_of_the_registration_the_record_names(tmp_path, monkeypatch):
+    """An R2 record must carry R2's weeks, an R1 record R1's; an unknown registration is refused."""
+    m, inc = _booster(tmp_path / "qbr.ubj"), tmp_path / "inc.ubj"
+    inc.write_bytes(b"the incumbent")
+    rec = tmp_path / "qbr.gate.json"
+    _register(monkeypatch, m, inc)
+    r2 = {"prereg": T.PREREG_R2, "season": 2026, "season_type": 2}
+    rec.write_text(json.dumps(_record(m, inc, **r2, weeks=list(range(5, 15)))))
+    assert T.check_gate(m, inc)["passed"] is True
+    rec.write_text(json.dumps(_record(m, inc, **r2, weeks=[1, 2, 3, 4])))  # R1's spent weeks
+    with pytest.raises(RuntimeError, match="holdout other than"):
+        T.check_gate(m, inc)
+    rec.write_text(json.dumps(_record(m, inc, prereg="models/qbr/PREREG_made_up.md")))
+    with pytest.raises(RuntimeError, match="unregistered"):
+        T.check_gate(m, inc)
+    rec.write_text(json.dumps(_record(m, inc, prereg=T.PREREG_R1)))
+    assert T.check_gate(m, inc)["passed"] is True
+
+
+def test_check_gate_refuses_an_r2_record_for_a_pair_r2_did_not_register(tmp_path, monkeypatch):
+    """A record naming R2 must be for R2's candidate AND incumbent, not just R2's weeks."""
+    m, inc = _booster(tmp_path / "qbr.ubj"), tmp_path / "inc.ubj"
+    inc.write_bytes(b"the incumbent")
+    rec = tmp_path / "qbr.gate.json"
+    r2 = {"prereg": T.PREREG_R2, "season": 2026, "season_type": 2, "weeks": list(range(5, 15))}
+    rec.write_text(json.dumps(_record(m, inc, **r2)))
+    with pytest.raises(RuntimeError, match="did not register"):
+        T.check_gate(m, inc)  # the real R2 pins are other bytes
+    monkeypatch.setattr(T, "R2_CANDIDATE_SHA256", T.sha256(m))
+    with pytest.raises(RuntimeError, match="did not register"):
+        T.check_gate(m, inc)  # right candidate, wrong incumbent
+    monkeypatch.setattr(T, "R2_INCUMBENT_SHA256", T.sha256(inc))
+    assert T.check_gate(m, inc)["passed"] is True

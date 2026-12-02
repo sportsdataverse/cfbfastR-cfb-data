@@ -80,6 +80,20 @@ def check_athlete_ids(df: pl.DataFrame) -> dict:
     return cov
 
 
+#: the play keys model_pbp publishes as Int64, like espn_cfb_pbp, so the two join on (game_id, id)
+PLAY_KEY_COLS = ("game_id", "id", "sequenceNumber")
+
+
+def pin_play_keys(df: pl.DataFrame) -> pl.DataFrame:
+    """``game_id`` / ``id`` / ``sequenceNumber`` to Int64 (strict: a non-numeric key raises).
+
+    A processed final stores ``id`` as an int, an unprocessed one (raw ESPN keys) as a numeric
+    string, and ``_read_final_plays``' ``diagonal_relaxed`` concat turns a season holding both into
+    String for every row; this pins them back.
+    """
+    return df.with_columns(pl.col(c).cast(pl.Int64) for c in PLAY_KEY_COLS if c in df.columns)
+
+
 def build_carry_frame(final_dir, seasons=None) -> pl.DataFrame:
     df = _read_final_plays(final_dir, seasons)
     if df.is_empty():
@@ -102,6 +116,14 @@ def last_completeness() -> dict:
 def score_cpoe(carry_df: pl.DataFrame, plays_df: pl.DataFrame, cp_model_path, _predict=None) -> pl.DataFrame:
     """Append completion_prob + cpoe (pass plays only) to carry_df, joined on (game_id, id)."""
     from cfb_model_build.cpoe.features import extract_pass_features
+    # A final the engine left unprocessed carries raw ESPN keys only, so its plays have no game_id
+    # (2018's 401029912: 47 plays). A null key never joins (and build_carry_frame already drops those
+    # rows, which lack the EP/WP columns), while one null in a pandas int column turns the whole
+    # column float, so the join below failed on i64 vs f64. Drop them before the pandas round-trip
+    # so the keys keep their dtype.
+    keys = [k for k in ("game_id", "id") if k in plays_df.columns]
+    if keys:
+        plays_df = plays_df.drop_nulls(subset=keys)
     feats = extract_pass_features(plays_df)  # pass rows only, with id retained
     if feats.empty:
         return carry_df.with_columns(completion_prob=pl.lit(None, dtype=pl.Float64),
@@ -119,5 +141,9 @@ def score_cpoe(carry_df: pl.DataFrame, plays_df: pl.DataFrame, cp_model_path, _p
     scored = feats_pl.select("game_id", "id", "completion").with_columns(
         completion_prob=pl.Series("completion_prob", preds, dtype=pl.Float64),
     ).with_columns(cpoe=(pl.col("completion").cast(pl.Float64) - pl.col("completion_prob")))
+    for k in ("game_id", "id"):
+        if carry_df.schema[k] != scored.schema[k]:
+            raise TypeError(f"score_cpoe: join key {k} is {carry_df.schema[k]} in the carry frame "
+                            f"but {scored.schema[k]} in the scored pass plays")
     return carry_df.join(scored.select("game_id", "id", "completion_prob", "cpoe"),
                          on=["game_id", "id"], how="left")

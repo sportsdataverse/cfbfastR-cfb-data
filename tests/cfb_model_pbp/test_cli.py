@@ -8,31 +8,9 @@ from cfb_model_build.cfb_model_pbp.cli import build_parser, main
 from cfb_model_build.cfb_model_pbp.schema import MODEL_PBP_COLUMNS
 
 
-def test_parser_requires_out_and_cp_model():
-    ns = build_parser().parse_args(["--final-dir", ".cache/cfb_final", "--cp-model", "m.ubj", "--out", "o.parquet"])
-    assert ns.out == "o.parquet" and ns.cp_model == "m.ubj"
-
-
-def test_contract_columns(tmp_path):
-    """Offline contract test: main() produces a parquet whose columns satisfy the schema contract.
-
-    Verifies that scored_date and all four *_version provenance columns are
-    written, and that every output column is declared in MODEL_PBP_COLUMNS.
-    Uses a tiny synthetic cache + locally-trained CP booster; no network calls.
-    """
-    import pandas as pd
-    import xgboost as xgb
-    from cfb_model_build.cpoe.constants import FEATURE_COLS
-    from cfb_model_build.cpoe.train_cp import train_cp_model
-
-    # --- build tiny synthetic cache dir ---
-    cache_dir = tmp_path / "cache"
-    cache_dir.mkdir()
-    season = 2021
-    game_id = 401012345
-
-    # Two plays: one pass (completion=True), one non-pass.
-    plays = [
+def _processed_plays(game_id, season):
+    """A processed final's plays: one pass (completion=True), one rush."""
+    return [
         {
             "id": 1001,
             "game_id": game_id,
@@ -117,6 +95,33 @@ def test_contract_columns(tmp_path):
         },
     ]
 
+
+def test_parser_requires_out_and_cp_model():
+    ns = build_parser().parse_args(["--final-dir", ".cache/cfb_final", "--cp-model", "m.ubj", "--out", "o.parquet"])
+    assert ns.out == "o.parquet" and ns.cp_model == "m.ubj"
+
+
+def test_contract_columns(tmp_path):
+    """Offline contract test: main() produces a parquet whose columns satisfy the schema contract.
+
+    Verifies that scored_date and all four *_version provenance columns are
+    written, and that every output column is declared in MODEL_PBP_COLUMNS.
+    Uses a tiny synthetic cache + locally-trained CP booster; no network calls.
+    """
+    import pandas as pd
+    import xgboost as xgb
+    from cfb_model_build.cpoe.constants import FEATURE_COLS
+    from cfb_model_build.cpoe.train_cp import train_cp_model
+
+    # --- build tiny synthetic cache dir ---
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    season = 2021
+    game_id = 401012345
+
+    # Two plays: one pass (completion=True), one non-pass.
+    plays = _processed_plays(game_id, season)
+
     game_file = cache_dir / f"{game_id}.json"
     game_file.write_text(json.dumps({"season": season, "plays": plays}), encoding="utf-8")
 
@@ -199,3 +204,35 @@ def test_refuses_when_a_role_has_neither_ids_nor_names(tmp_path):
     with pytest.raises(ValueError, match="athlete id coverage"):
         main(["--final-dir", str(cache), "--cp-model", "unused.ubj", "--out", str(out), "--seasons", "2025"])
     assert not out.exists()
+
+
+def test_play_keys_stay_int64_when_a_season_holds_an_unprocessed_final(tmp_path):
+    """An unprocessed final (raw ESPN keys: id as a numeric string, no game_id) beside a processed one
+    made the concat String for every row's id / sequenceNumber (2012, 2018); model_pbp must stay Int64."""
+    import pandas as pd
+    from cfb_model_build.cpoe.constants import FEATURE_COLS
+    from cfb_model_build.cpoe.train_cp import train_cp_model
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    season = 2018
+    (cache / "401012345.json").write_text(
+        json.dumps({"season": season, "plays": _processed_plays(401012345, season)}), encoding="utf-8")
+    raw = [{"id": "401029912101849903", "sequenceNumber": "3", "type.text": "Pass Reception",
+            "text": "QB pass complete", "start.down": 1, "start.distance": 10, "start.yardsToEndzone": 70,
+            "period": 1}]
+    (cache / "401029912.json").write_text(json.dumps({"season": season, "plays": raw}), encoding="utf-8")
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame({col: rng.integers(0, 5, size=20).tolist() for col in FEATURE_COLS})
+    booster = train_cp_model(X, rng.integers(0, 2, size=20), nrounds=5, verbose_eval=False)
+    model = tmp_path / "cp.ubj"
+    booster.save_model(str(model))
+
+    out = tmp_path / "model_pbp.parquet"
+    assert main(["--final-dir", str(cache), "--cp-model", str(model), "--out", str(out),
+                 "--seasons", str(season)]) == 0
+    df = pl.read_parquet(out)
+    assert {k: df.schema[k] for k in ("game_id", "id", "sequenceNumber")} == {
+        "game_id": pl.Int64, "id": pl.Int64, "sequenceNumber": pl.Int64}
+    assert df["id"].sort().to_list() == [1001, 1002]  # the raw final's play has no EP/WP: not carried
+    assert df.filter(pl.col("id") == 1001)["completion_prob"].is_not_null().all()

@@ -1,0 +1,69 @@
+{
+  "prereg": "models/qbr/PREREG_xqbr_regate_2026_r2.md",
+  "created_at": "2026-12-02T23:17:58+00:00",
+  "holdout": {
+    "season": 2026,
+    "season_type": 2,
+    "weeks": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "holdout_labels": 1115,
+    "holdout_matched": 1110,
+    "match_rate": 0.9955156950672646
+  },
+  "train_seasons": [
+    2004,
+    2025
+  ],
+  "refit": false,
+  "join": {
+    "adv_rows": 2892,
+    "no_athlete_id": 12,
+    "ambiguous_dropped": 0
+  },
+  "gate": "95% game-clustered bootstrap upper bound of mean(SE_arm - SE_incumbent) < 0 (B=2000, seed=0)",
+  "labels_sha256": "8dfe6074ffe576cab04bd6f3c1bb6bc4ba89eab9f6a02f76ccd71c03e3694722",
+  "adv_passing_sha256": {
+    "2026": "c0b7c42c41c0e2fbbcaa3460a71458b438d8d1245bd30f907c989bcb665b4a6c"
+  },
+  "incumbent_sha256": "0e8726fe6addfb140d6e5e18d36d10d9ec1ffb52568c6f7042cb4943f399e96b",
+  "versions": {
+    "xgboost": "3.2.0",
+    "polars": "2.0.0",
+    "sportsdataverse": "0.2.0"
+  },
+  "arms": {
+    "incumbent": {
+      "rmse": 12.188216631850503,
+      "mae": 9.512334021442859,
+      "r": 0.9070910746098101,
+      "bias": -4.620712603780385,
+      "r_total_qbr": 0.8271984496934125
+    },
+    "no_spread": {
+      "rmse": 12.025650595534515,
+      "mae": 9.305413304227537,
+      "r": 0.9078055430886377,
+      "bias": -4.303884476615287,
+      "r_total_qbr": 0.8269590002364384,
+      "delta_mse": -3.9363524190375676,
+      "ci_lo": -6.1897410218207,
+      "ci_hi": -1.5801432393018098,
+      "n": 1110,
+      "n_games": 558,
+      "passed": true
+    }
+  },
+  "chosen": "no_spread",
+  "passed": true,
+  "candidate_sha256": "1b91924bb5457a0d49aaca1ca84c4085c8d078e2b6a44043e1d3cbfee0ae76ad"
+}

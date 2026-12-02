@@ -449,11 +449,12 @@ def test_regate_refuses_models_other_than_the_registered_pair(tmp_path, monkeypa
     assert not (tmp_path / "r.gate.json").exists()
 
 
-def test_check_gate_reads_the_holdout_of_the_registration_the_record_names(tmp_path):
+def test_check_gate_reads_the_holdout_of_the_registration_the_record_names(tmp_path, monkeypatch):
     """An R2 record must carry R2's weeks, an R1 record R1's; an unknown registration is refused."""
     m, inc = _booster(tmp_path / "qbr.ubj"), tmp_path / "inc.ubj"
     inc.write_bytes(b"the incumbent")
     rec = tmp_path / "qbr.gate.json"
+    _register(monkeypatch, m, inc)
     r2 = {"prereg": T.PREREG_R2, "season": 2026, "season_type": 2}
     rec.write_text(json.dumps(_record(m, inc, **r2, weeks=list(range(5, 15)))))
     assert T.check_gate(m, inc)["passed"] is True
@@ -464,4 +465,20 @@ def test_check_gate_reads_the_holdout_of_the_registration_the_record_names(tmp_p
     with pytest.raises(RuntimeError, match="unregistered"):
         T.check_gate(m, inc)
     rec.write_text(json.dumps(_record(m, inc, prereg=T.PREREG_R1)))
+    assert T.check_gate(m, inc)["passed"] is True
+
+
+def test_check_gate_refuses_an_r2_record_for_a_pair_r2_did_not_register(tmp_path, monkeypatch):
+    """A record naming R2 must be for R2's candidate AND incumbent, not just R2's weeks."""
+    m, inc = _booster(tmp_path / "qbr.ubj"), tmp_path / "inc.ubj"
+    inc.write_bytes(b"the incumbent")
+    rec = tmp_path / "qbr.gate.json"
+    r2 = {"prereg": T.PREREG_R2, "season": 2026, "season_type": 2, "weeks": list(range(5, 15))}
+    rec.write_text(json.dumps(_record(m, inc, **r2)))
+    with pytest.raises(RuntimeError, match="did not register"):
+        T.check_gate(m, inc)  # the real R2 pins are other bytes
+    monkeypatch.setattr(T, "R2_CANDIDATE_SHA256", T.sha256(m))
+    with pytest.raises(RuntimeError, match="did not register"):
+        T.check_gate(m, inc)  # right candidate, wrong incumbent
+    monkeypatch.setattr(T, "R2_INCUMBENT_SHA256", T.sha256(inc))
     assert T.check_gate(m, inc)["passed"] is True

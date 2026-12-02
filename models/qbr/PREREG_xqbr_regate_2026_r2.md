@@ -69,3 +69,12 @@ same candidate on games that no one has scored.
 
 H2 is used once, for this gate. The next xQBR retrain needs a new registration: train through
 2026 and hold out 2027 weeks 1–4, as R1 §7 proposes.
+
+## 6. Addendum, 2026-12-02, after the labels were captured; not part of the registration
+
+- **The capture command.** §1 says the H2 labels are captured by `capture-qbr-labels` and
+  appended. That command replaces whole seasons (`update_labels`), so running it would have
+  re-fetched the frozen R1 rows for 2026 weeks 1–4. The labels were captured with
+  `append-qbr-labels --season 2026 --weeks 5 … 14` instead. It fetches only those weeks,
+  refuses any week the file already holds, and checks that every existing row reads back
+  unchanged. Commit `ad2c295a6` shows R1's 550 rows unchanged.

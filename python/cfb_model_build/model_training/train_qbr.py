@@ -326,6 +326,11 @@ def check_gate(model_path, incumbent_path=None) -> dict:
     if reg is None:
         raise RuntimeError(f"{model_path.name}: gated under an unregistered pre-registration {rec.get('prereg')!r}; refusing")
     frozen = {**reg, "weeks": list(reg["weeks"])}
+    if rec.get("prereg") == PREREG_R2 and (
+        rec.get("candidate_sha256"), rec.get("incumbent_sha256")
+    ) != (R2_CANDIDATE_SHA256, R2_INCUMBENT_SHA256):
+        # R2 registered one candidate against one incumbent; any other pair needs a new registration
+        raise RuntimeError(f"{model_path.name}: an R2 record for a model pair R2 did not register; refusing")
     if {k: h.get(k) for k in frozen} != frozen:
         raise RuntimeError(f"{model_path.name}: gated on a holdout other than the frozen one; refusing")
     if not (

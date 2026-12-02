@@ -48,7 +48,8 @@ def test_reads_every_prior_season_of_the_built_tree(base):
     ).row(0, named=True)
     # cur/prev/season_start only need 2023-2024, so they match the sdv-py oracle exactly
     # (re-pin these three if the 2023-2024 espn_cfb_pbp release is ever republished;
-    # last re-pinned 2026-12-01 after the full rebuild republished 2024 (709bc2e32) and 2023 (f0d111f29))
+    # last re-pinned 2026-12-01 after the full rebuild republished 2024 (709bc2e32) and 2023 (f0d111f29);
+    # rows and games unchanged, EPA re-scored on ~93% of plays (mean |delta| ~0.04))
     assert r["cur"] == pytest.approx(0.607605, abs=1e-6)
     assert r["prev"] == pytest.approx(0.443778, abs=1e-6)
     assert r["season_start"] == pytest.approx(0.447337, abs=1e-6)

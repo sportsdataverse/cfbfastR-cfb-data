@@ -60,27 +60,19 @@ jobs:
       - name: Sync deps
         run: uv sync --frozen
 
-      # The pinned `sportsdataverse` release does NOT ship cfb/cfb_ratings.py at
-      # all — the module landed after 0.0.71, same as the nfl-data producer
-      # surface. Install from git until a release carries it.
-      # TODO: re-pin to a PyPI release once one ships `cfb_ratings`.
-      # tracks sdv-py main since 2026-11-12 (owner call), same as uv.lock
-      - name: Install sportsdataverse from git (main)
-        run: |
-          uv pip install \
-            "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py.git@main"
-
-      # Canary. Every `uv run` below MUST pass --no-sync: a bare `uv run`
-      # re-syncs the environment from uv.lock and silently REVERTS the git
-      # install above (measured: 47 cfb modules -> 18, sportsdataverse back to
-      # the pinned release). This step fails loudly and in seconds if that
-      # regresses, instead of the publish dying ~10 minutes in.
+      # uv.lock pins sportsdataverse to a commit of sdv-py main that ships
+      # cfb_ratings, so the frozen sync above is the build's sdv-py. Do NOT
+      # `uv pip install` main's tip on top: upload_artifacts' pin guard (#166)
+      # refuses to publish from an sdv-py the lock does not pin, so this
+      # workflow failed as soon as main moved past the locked commit (first on
+      # 2026-12-02: main ebb2538070, lock edd09187ad). To move sdv-py, re-lock.
+      # Canary: the ratings surface imports from the locked sdv-py.
       - name: Verify the ratings surface imports
         run: |
           uv run --no-sync python -c "
           from sportsdataverse.cfb import cfb_ratings
           import importlib.metadata as md
-          print('cfb_ratings OK (sportsdataverse', md.version('sportsdataverse'), 'from git@main)')
+          print('cfb_ratings OK (sportsdataverse', md.version('sportsdataverse'), 'as locked)')
           "
 
       # Ratings can only be built for a season that HAS published pbp, so derive

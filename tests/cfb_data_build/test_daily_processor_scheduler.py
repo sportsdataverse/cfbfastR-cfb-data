@@ -63,6 +63,7 @@ LEGACY_ORDER = [
     "cfb_rosters", "summaries", "adjustment_ledger", "adjusted_breakdowns", "special_teams_phase",
     "rolling_windows", "ratings_weekly", "team_summaries_weekly", "defense_vs_position",
     "matchup_features", "matchup_line", "model_pbp", "recruiting", "crosswalk",
+    "cfb_ratings",
 ]  # fmt: skip
 
 
@@ -147,6 +148,7 @@ def _tags(step: str, cmd: list[str]) -> set[str]:
         "step_model_pbp": {"espn_cfb_model_pbp"},
         "step_recruiting": set().union(*(of(ds) for ds in recruiting.RECRUITING_SPECS)),
         "step_crosswalk": {"cfb_crosswalk"},
+        "step_cfb_ratings": {"cfb_ratings"},
     }[body[0]]
 
 
@@ -331,6 +333,8 @@ def stub_driver(tmp_path):
         f'echo "$* Q=${{CFB_PUBLISH_QUEUE:+queued}}" >>"{calls.as_posix()}"\n'
         # a --dataset call for $FAIL_DS fails, like a builder that raised
         'if [ -n "${FAIL_DS:-}" ] && [[ " $* " == *" --dataset $FAIL_DS "* ]]; then exit 7; fi\n'
+        # FAIL_DS=cfb_ratings fails the ratings publish the same way
+        'if [ "${FAIL_DS:-}" = cfb_ratings ] && [[ " $* " == *" cfb_model_build.cfb_model_publish ratings "* ]]; then exit 7; fi\n'
         # a queued publish leaves a job, as publish_dataset does in queue mode
         'if [ -n "${CFB_PUBLISH_QUEUE:-}" ] && [[ " $* " == *" --publish "* ]]; then\n'
         '  : >"$CFB_PUBLISH_QUEUE/$RANDOM$RANDOM-$$.json"; fi\n'
@@ -396,6 +400,8 @@ def _step_of(call: str) -> str:
         return "crosswalk"
     if "cfb_data_build.upload_pool" in args:
         return "upload_pool"
+    if "cfb_model_build.cfb_model_publish" in args:
+        return "cfb_ratings"
     return "?"
 
 
@@ -419,7 +425,7 @@ def test_driver_runs_the_same_calls_in_parallel(stub_driver):
     rc, parallel, out = stub_driver(4)
     assert rc == 0
     assert sorted(parallel) == sorted(serial)
-    assert "45 steps, 4 at a time" in out
+    assert "46 steps, 4 at a time" in out
 
 
 @pytest.mark.parametrize("jobs", [1, 4])
@@ -444,6 +450,45 @@ def test_driver_skips_schedule_readers_when_the_schedule_failed(stub_driver):
         & ran
     )
     assert "::warning ::skipped team_tendencies for season 2026" in out
+
+
+def _ratings_calls(calls: list[str]) -> list[list[str]]:
+    return [c.split() for c in calls if _step_of(c) == "cfb_ratings"]
+
+
+def test_driver_rebuilds_the_seasons_ratings_after_its_pbp(stub_driver):
+    """A pbp republish rebuilds the season's cfb_ratings release (no workflow watches the pbp
+    publish): once per season, after pbp and the unified schedule, uploading itself."""
+    plan = {name: deps for name, deps, _ in _plan()}
+    assert set(plan["cfb_ratings"]) == {"pbp", "cfb_schedules"}
+    rc, calls, _ = stub_driver(4, publish=True)
+    assert rc == 0
+    (call,) = _ratings_calls(calls)
+    assert call[call.index("--seasons") + 1] == "2026"
+    assert call[call.index("--tag") + 1] == "cfb_ratings"
+    assert "--build-only" not in call
+    assert call[-1] == "Q="  # uploads in-process; the pool never sees it
+
+
+def test_driver_build_only_does_not_upload_the_ratings(stub_driver):
+    rc, calls, _ = stub_driver(4)
+    assert rc == 0
+    (call,) = _ratings_calls(calls)
+    assert "--build-only" in call
+
+
+def test_driver_skips_the_ratings_when_pbp_failed(stub_driver):
+    rc, calls, out = stub_driver(4, fail="pbp", publish=True)
+    assert rc == 1
+    assert not _ratings_calls(calls)
+    assert "::warning ::skipped cfb_ratings for season 2026: pbp failed" in out
+
+
+def test_driver_a_failed_ratings_build_turns_the_season_red(stub_driver):
+    rc, calls, out = stub_driver(4, fail="cfb_ratings", publish=True)
+    assert rc == 1
+    assert len(_ratings_calls(calls)) == 1
+    assert "::warning ::cfb_ratings for season 2026 exited with code 7" in out
 
 
 # --- the upload pool -------------------------------------------------------------------------

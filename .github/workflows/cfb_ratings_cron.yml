@@ -4,8 +4,12 @@ name: CFB Ratings
 # per team per season (opponent-adjusted off/def/ST EPA + FEI + tempo + ranks),
 # built by sdv-py's `cfb_ratings()` over the RELEASED `espn_cfb_pbp` asset.
 #
-# Runs after daily_cfb.yml (11:00 UTC) so the season's pbp is already published
-# — this reads that release, it does not scrape.
+# Manual dispatch only (backfills, a one-off refresh). The daily path is the
+# season processor (scripts/daily_cfb_processor.sh, step cfb_ratings), which
+# rebuilds a season's ratings right after it republishes that season's pbp and
+# schedule: those releases change nowhere else, so a schedule here added only a
+# second writer on the same tag, racing the processor's uploads. This reads the
+# released pbp; it does not scrape.
 #
 # Credential scoping: the cross-repo publish PAT (SDV_GH_TOKEN) is NOT exported
 # job-wide; it is set only on the build+publish step. That one step both builds
@@ -26,13 +30,6 @@ on:
         required: false
         type: boolean
         default: false
-  schedule:
-    # Mirrors daily_cfb.yml's season windows, offset +2h so the pbp it consumes
-    # is published first.
-    - cron: '0 13 * 8 *'      # August (preseason)
-    - cron: '0 13 * 9-11 *'   # September-November (regular season)
-    - cron: '0 13 * 12 *'     # all December -- most bowls fall Dec 21-31
-    - cron: '0 13 1-25 1 *'   # January bowls + CFP, past the ~Jan 19-20 final
 
 permissions:
   contents: read

@@ -72,7 +72,7 @@ LUCK_COLUMNS: tuple[str, ...] = (
     "luck_z_rank",
     "paper_index_games_n",
     "paper_index_span",
-    # appended last (#187) so no column before it moves
+    # appended last (issue #187) so no column before it moves; a test pins the order
     "paper_index_wins",
 )
 

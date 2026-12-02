@@ -167,6 +167,8 @@ def test_a_game_under_the_snap_floor_is_in_neither_table(games, monkeypatch):
     assert toledo["paper_index_games_n"] == 1
     assert toledo["deserved_wins"] == pytest.approx(P_AT_ND, abs=1e-12)
     assert toledo["luck_wins"] == pytest.approx(0 - P_AT_ND, abs=1e-12)
+    # the published wins follow the counted games, not the schedule: 0, though Toledo won 49-10
+    assert toledo["paper_index_wins"] == 0
 
     # the floor is what drops it: lower the floor and the same rows are scored
     monkeypatch.setattr(t1, "MIN_PLAYS_PER_TEAM", 11)
@@ -188,6 +190,11 @@ def test_luck_wins_is_wins_minus_deserved_on_a_three_game_team(games):
     team = _teams(ASU, OKST, UCF, TEXAS, TTU, 9999)
     out = attach_luck(team, _g24(games), 2024)
     assert out.columns == [*team.columns, *LUCK_COLUMNS]
+    # appended last: the seven columns #138 published keep their positions
+    assert LUCK_COLUMNS == (
+        "deserved_wins", "luck_wins", "luck_z", "luck_wins_rank", "luck_z_rank",
+        "paper_index_games_n", "paper_index_span", "paper_index_wins",
+    )
     assert out.schema["team_id"] == pl.Utf8
     assert out.schema["paper_index_games_n"] == pl.Int64
     assert out.schema["paper_index_wins"] == pl.Int64
@@ -214,7 +221,11 @@ def test_luck_wins_is_wins_minus_deserved_on_a_three_game_team(games):
 
 
 def test_published_wins_are_deserved_plus_luck_on_every_row(games):
-    """The invariant a consumer can rely on instead of adding two float columns."""
+    """The invariant a consumer can rely on instead of adding two float columns.
+
+    sdv-py defines ``luck_wins = wins - deserved_wins``, so the sum catches a wrong source
+    column or a misaligned join; the bound catches wins drawn from outside the counted games.
+    """
     out = attach_luck(_teams(ASU, OKST, UCF, TEXAS, TTU, 9999), _g24(games), 2024)
     scored = out.filter(pl.col("paper_index_games_n") > 0)
     assert scored.height == 5  # not vacuous: every fixture team but 9999 scored a game

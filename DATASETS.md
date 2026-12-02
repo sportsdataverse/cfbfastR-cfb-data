@@ -1674,7 +1674,7 @@ table:
 | luck_z_rank | double | Rank of `luck_z`, 1 = the luckiest. |
 | paper_index_games_n | integer | Games that entered the sums; 0 when none did. |
 | paper_index_span | character | Where the season sits against the Paper Index fit: `train` = the season's shares were part of the fit (2016-2023, in-sample), `holdout` = scored out of sample at fit time (2024-2025), though not fully clean: the EP model behind the EPA, success and explosiveness inputs was trained on seasons that include them, `out_of_span` = never seen by the fit and never evaluated. From sdv-py `TRAIN_SEASONS` / `HOLDOUT_SEASONS`. |
-| paper_index_wins | integer | Games won among the `paper_index_games_n` games counted; 0 when none was. Equals `deserved_wins + luck_wins` (to float precision) on every row with a scored game. The schedule's record can differ: a game outside the count (a tie, a game under the snap floor, one the pbp lacks) is in neither. |
+| paper_index_wins | integer | Games won among the `paper_index_games_n` games counted; 0 when no game was counted. Equals `deserved_wins + luck_wins` (to float precision) on every row with a scored game. The schedule's record can differ: a game outside the count (a tie, a game under the snap floor, one the pbp lacks) is in neither. Added after the other seven: a season published before it carries no such column, and a multi-season load that stacks seasons fills it with null for those seasons until they are republished. |
 
 - The games counted are the ones the Paper Index scores: completed, with a winner, both
   sides at 20 or more scrimmage snaps; regular season and postseason, FCS opponents
@@ -2140,7 +2140,7 @@ reads 50/50. The weights were fitted there and are not refitted here.
 
 A game is scored when it is completed, has a winner and both sides ran at least 20
 scrimmage snaps; regular season and postseason, FBS and FCS. In 2024 that is 945 of
-the 946 games in the pbp. The season sums are the `deserved_wins` / `luck_*` columns
+the 946 games in the pbp. The season sums are the `deserved_wins` / `luck_*` / `paper_index_wins` columns
 of [team_summaries](#team_summaries).
 
 | col_name | col_type | col_description |

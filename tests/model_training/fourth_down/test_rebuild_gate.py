@@ -94,3 +94,65 @@ def test_run_refuses_inputs_other_than_the_preregistered(tmp_path) -> None:
     for name in (g.MANIFEST, "pbp.parquet", "fd.ubj"):
         (tmp_path / name).write_text("not the registered file")
     assert g.run(tmp_path, tmp_path / "pbp.parquet", tmp_path / "fd.ubj", tmp_path) == 2
+
+
+def test_r3_rule_is_non_inferiority_on_both_metrics() -> None:
+    """R3 ships a refresh that is not worse: a tie passes, a worse Brier or calibration fails."""
+    ok = {"brier_diff_hi": 0.0, "cal_err_diff_hi": 0.001}
+    assert g.decide_r3(ok) is True  # a tie is non-inferior
+    assert g.decide_r3({**ok, "brier_diff_hi": g.R3_BRIER_MARGIN}) is False
+    assert g.decide_r3({**ok, "cal_err_diff_hi": g.CAL_MARGIN}) is False
+    assert g.R3_UPPER_PCT == 97.5 and g.R3_BRIER_MARGIN == 0.0005  # the registered numbers
+
+
+def test_paired_upper_pct_widens_with_the_percentile() -> None:
+    rng = np.random.default_rng(2)
+    y = rng.integers(0, 2, 600).astype(float)
+    games = np.repeat(np.arange(60), 10)
+    p, q = rng.random(600), rng.random(600)
+    lo = g.paired(y, p, q, games, n_boot=200, upper_pct=97.5)
+    hi = g.paired(y, p, q, games, n_boot=200, upper_pct=98.75)
+    assert hi["brier_diff_hi"] >= lo["brier_diff_hi"] and hi["brier_diff"] == lo["brier_diff"]
+
+
+def test_refit_r3_refuses_a_second_look_and_unregistered_inputs(tmp_path) -> None:
+    (tmp_path / g.R3_GATE).write_text("{}")
+    assert g.refit_r3(tmp_path, tmp_path / "x", tmp_path / "y", tmp_path) == 2
+    (tmp_path / g.R3_GATE).unlink()
+    for name in (g.MANIFEST, "pbp.parquet", "fd.ubj"):
+        (tmp_path / name).write_text("not the registered file")
+    assert g.refit_r3(tmp_path, tmp_path / "pbp.parquet", tmp_path / "fd.ubj", tmp_path) == 2
+    assert not (tmp_path / g.R3_GATE).exists()
+
+
+def test_r3_pins_the_first_look_holdout_and_shipped_booster() -> None:
+    """R3 re-uses the frozen holdout and baseline by sha; only the training corpus is new."""
+    assert g.R3_SHA256["holdout_manifest"] == g.PREREG_SHA256["holdout_manifest"]
+    assert g.R3_SHA256["shipped"] == g.PREREG_SHA256["shipped"]
+    assert g.R3_SHA256["pbp"] != g.PREREG_SHA256["pbp"]
+
+
+def test_refit_r3_claims_the_look_before_reading_the_holdout(tmp_path, monkeypatch) -> None:
+    """A run that dies after the input check still leaves a record, so it cannot be re-run for a second look."""
+    for name in (g.MANIFEST, "pbp.parquet", "fd.ubj"):
+        (tmp_path / name).write_text(name)
+    monkeypatch.setattr(
+        g,
+        "R3_SHA256",
+        {"holdout_manifest": g.sha256(tmp_path / g.MANIFEST), "pbp": g.sha256(tmp_path / "pbp.parquet"),
+         "shipped": g.sha256(tmp_path / "fd.ubj")},
+    )
+
+    def boom(*a, **k):
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(g, "holdout_plays", boom)
+    (tmp_path / g.MANIFEST).write_text(json.dumps({"game_ids": [1]}))
+    g.R3_SHA256["holdout_manifest"] = g.sha256(tmp_path / g.MANIFEST)
+    try:
+        g.refit_r3(tmp_path, tmp_path / "pbp.parquet", tmp_path / "fd.ubj", tmp_path)
+    except RuntimeError:
+        pass
+    rec = json.loads((tmp_path / g.R3_GATE).read_text())
+    assert rec["status"] == "started" and "passed" not in rec
+    assert g.refit_r3(tmp_path, tmp_path / "pbp.parquet", tmp_path / "fd.ubj", tmp_path) == 2

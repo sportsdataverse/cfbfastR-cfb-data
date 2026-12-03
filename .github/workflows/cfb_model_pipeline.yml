@@ -36,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       stages:
-        description: 'Model families to run (space-separated: core fd cpoe loso); empty = all. extras/t4 keep their own toggles.'
+        description: 'Model families to run (space-separated: core fd cpoe loso); empty = all but fd, which runs only when named. extras/t4 keep their own toggles.'
         required: false
         type: string
         default: ''
@@ -157,8 +157,11 @@ jobs:
             exit "$rc"
           fi
 
+      # fd ships only through a registered gate (fourth_down/rebuild_gate.py: R1 kept the shipped model,
+      # R3 refit it). train-fd --validate is a structural check, not a gate, so the annual cron and a
+      # blanket dispatch must not refit and publish it: train it only when a dispatch names `fd`.
       - name: Train fourth-down
-        if: ${{ github.event_name == 'schedule' || !inputs.stages || contains(inputs.stages, 'fd') }}
+        if: ${{ github.event_name == 'workflow_dispatch' && contains(inputs.stages, 'fd') }}
         run: uv run python -m cfb_model_build.model_training.fourth_down.cli train-fd --final-dir "$FINAL_DIR" --out artifacts/fd_model.ubj --validate
 
       # The extras trainers are committed but had NO trigger of any kind, so their

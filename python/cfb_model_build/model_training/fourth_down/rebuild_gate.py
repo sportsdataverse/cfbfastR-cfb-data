@@ -20,6 +20,9 @@ clustered by game.
   (2,000 draws, seed 0). 98.75 = one-sided 2.5% over the two candidates (Bonferroni). Among
   passing candidates the lower holdout Brier ships; none passing keeps A.
 
+R3 (``models/fourth_down/PREREG_fd_refit_r3.md``, owner-approved second look at H): the R1 recipe
+refit on the rebuilt corpus, gated once on non-inferiority to A (``refit-r3``).
+
 Usage (from ``python/``)::
 
     python -m cfb_model_build.model_training.fourth_down.rebuild_gate freeze --final-dir <cfb-raw>/cfb/json/final
@@ -74,6 +77,22 @@ PREREG_SHA256 = {
     "holdout_manifest": "0f406c3a1797dff9d70ae5ca80b24987019dd76550480fc7cfdfcda4c5aa91fc",
     "pbp": "48d7e7c8561b33a8fdbdd4f1f53938b92b265e2d066ab52c2283f425e89bb9f9",
     "shipped": "31db81a09e6b03e4986df9cd5a401efee8fbc963588d1bf205ef1dc31b936504",
+}
+
+
+# --- R3: the owner-approved refit (models/fourth_down/PREREG_fd_refit_r3.md) ---------------------
+# One candidate (the R1 recipe, refit on the rebuilt corpus) against the shipped booster on the same
+# frozen holdout, gated on NON-INFERIORITY: the refit is a refresh with logged provenance, not an
+# improvement claim. One candidate vs one baseline, so the one-sided limit is the 97.5th percentile.
+R3_GATE = "fd_refit_r3.gate.json"
+R3_MODEL = "fd_refit_r3.ubj"
+R3_PREREG = "models/fourth_down/PREREG_fd_refit_r3.md"
+R3_UPPER_PCT = 97.5
+R3_BRIER_MARGIN = 0.0005
+R3_SHA256 = {
+    "holdout_manifest": PREREG_SHA256["holdout_manifest"],
+    "pbp": "2792b17e8a15c1d7d5dd02721e66a1a9bad2c7e19bcca0e0c9f436bcb6de2410",
+    "shipped": PREREG_SHA256["shipped"],
 }
 
 
@@ -147,7 +166,7 @@ def cal_err(p: np.ndarray, y: np.ndarray) -> float:
     return float((n[ok] * np.abs(np.nonzero(ok)[0] * CAL_BIN - rate)).sum() / n.sum())
 
 
-def paired(y, p, q, games, *, n_boot: int = N_BOOT, seed: int = SEED) -> dict:
+def paired(y, p, q, games, *, n_boot: int = N_BOOT, seed: int = SEED, upper_pct: float = UPPER_PCT) -> dict:
     """Game-clustered percentile bootstrap of Brier(p) - Brier(q) and cal_err(p) - cal_err(q)."""
     y, p, q = (np.asarray(a, dtype=float) for a in (y, p, q))
     _, g = np.unique(np.asarray(games), return_inverse=True)
@@ -165,11 +184,11 @@ def paired(y, p, q, games, *, n_boot: int = N_BOOT, seed: int = SEED) -> dict:
         bc[i] = cal_err(p[rows], y[rows]) - cal_err(q[rows], y[rows])
     return {
         "brier_diff": float(d.mean()),
-        "brier_diff_lo": float(np.percentile(bd, 100 - UPPER_PCT)),
-        "brier_diff_hi": float(np.percentile(bd, UPPER_PCT)),
+        "brier_diff_lo": float(np.percentile(bd, 100 - upper_pct)),
+        "brier_diff_hi": float(np.percentile(bd, upper_pct)),
         "cal_err_diff": cal_err(p, y) - cal_err(q, y),
-        "cal_err_diff_lo": float(np.percentile(bc, 100 - UPPER_PCT)),
-        "cal_err_diff_hi": float(np.percentile(bc, UPPER_PCT)),
+        "cal_err_diff_lo": float(np.percentile(bc, 100 - upper_pct)),
+        "cal_err_diff_hi": float(np.percentile(bc, upper_pct)),
     }
 
 
@@ -312,6 +331,76 @@ def run(final_dir: Path, pbp: Path, shipped: Path, out_dir: Path) -> int:
     return 0 if chosen else 3
 
 
+def decide_r3(pair: dict) -> bool:
+    """R3's rule: non-inferior to the shipped booster on Brier (margin 0.0005) and on calibration (0.005)."""
+    return pair["brier_diff_hi"] < R3_BRIER_MARGIN and pair["cal_err_diff_hi"] < CAL_MARGIN
+
+
+def refit_r3(final_dir: Path, pbp: Path, shipped: Path, out_dir: Path) -> int:
+    """R3: refit the R1 recipe on the rebuilt corpus and gate it once against the shipped booster."""
+    if (out_dir / R3_GATE).exists():
+        print(f"{out_dir / R3_GATE} exists: R3 has run; another refit needs a new pre-registration")
+        return 2
+    got = {"holdout_manifest": sha256(out_dir / MANIFEST), "pbp": sha256(pbp), "shipped": sha256(shipped)}
+    if got != R3_SHA256:
+        print("inputs differ from the R3 pre-registration:", {k: v for k, v in got.items() if v != R3_SHA256[k]})
+        return 2
+    manifest = json.loads((out_dir / MANIFEST).read_text(encoding="utf-8"))
+    plays = holdout_plays(final_dir, manifest["game_ids"])
+    Xh, yh, gh = holdout_frame(plays, one_hot=True)
+    n_games = len(np.unique(gh))
+    one_hot, seasons = ARMS["R1"]
+    record: dict = {
+        "prereg": R3_PREREG,
+        "rule": f"non-inferiority vs A: upper {R3_UPPER_PCT} pct of mean(Brier_R3 - Brier_A) < {R3_BRIER_MARGIN} "
+        f"and of (cal_err_R3 - cal_err_A) < {CAL_MARGIN}; game-clustered bootstrap B={N_BOOT}, seed {SEED}",
+        "holdout_manifest_sha256": got["holdout_manifest"],
+        "pbp_sha256": got["pbp"],
+        "shipped_sha256": got["shipped"],
+        "train_seasons": [seasons[0], seasons[-1]],
+        "n_plays": len(yh),
+        "n_games": n_games,
+        "first_look_n_plays": 25326,
+        "arms": {},
+        "run_utc": datetime.now(UTC).isoformat(),
+    }
+    if len(yh) < MIN_PLAYS or n_games < MIN_GAMES:
+        record.update(chosen=None, passed=False, below_floor=True)
+        (out_dir / R3_GATE).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+        print("below the pre-registered floor: nothing scored", len(yh), n_games)
+        return 3
+    # the corpus runs through 2026: keep the training seasons BEFORE the leak check and the fit
+    train = pl.read_parquet(pbp).filter(pl.col("season").is_in(list(seasons)))
+    leaked = train.filter(pl.col("game_id").cast(pl.Int64).is_in(manifest["game_ids"])).height
+    assert leaked == 0, f"{leaked} training rows are holdout games"
+    _, y_train = fd_features(train, era_onehot=one_hot)
+    record["n_training_rows"] = int(len(y_train))
+    models = {"A": xgb.Booster(model_file=str(shipped)), "R3": fit(train, one_hot, seasons)}
+    dist = Xh["distance"].to_numpy()
+    event = first_down_event(yh, dist)
+    preds = {}
+    for name, m in models.items():
+        probs = m.predict(xgb.DMatrix(Xh[FD_FEATURES_ERA_ONEHOT])).reshape(-1, FD_NUM_CLASS)
+        preds[name] = p_first_down(probs, dist)
+        record["arms"][name] = {
+            "brier": float(np.mean((preds[name] - event) ** 2)),
+            "cal_err": cal_err(preds[name], event),
+            "mlogloss": float(-np.mean(np.log(np.clip(probs[np.arange(len(yh)), yh], 1e-15, 1)))),
+            "mean_p": float(preds[name].mean()),
+        }
+    record["event_rate"] = float(event.mean())
+    record["paired"] = {"R3-A": paired(event, preds["R3"], preds["A"], gh, upper_pct=R3_UPPER_PCT)}
+    passed = decide_r3(record["paired"]["R3-A"])
+    record.update(passed=passed, chosen="R3" if passed else None)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if passed:
+        models["R3"].save_model(str(out_dir / R3_MODEL))
+        record["candidate_sha256"] = sha256(out_dir / R3_MODEL)
+    (out_dir / R3_GATE).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(json.dumps({k: record[k] for k in ("n_plays", "n_games", "n_training_rows", "arms", "paired", "passed")}, indent=2))
+    return 0 if passed else 3
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="fd_rebuild_gate")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -323,9 +412,16 @@ def main(argv=None) -> int:
     r.add_argument("--pbp", type=Path, required=True)
     r.add_argument("--shipped", type=Path, required=True)
     r.add_argument("--out-dir", type=Path, default=Path("../models/fourth_down"))
+    r3 = sub.add_parser("refit-r3", help="R3: refit the R1 recipe on the rebuilt corpus, gate once on non-inferiority")
+    r3.add_argument("--final-dir", type=Path, required=True)
+    r3.add_argument("--pbp", type=Path, required=True)
+    r3.add_argument("--shipped", type=Path, required=True)
+    r3.add_argument("--out-dir", type=Path, default=Path("../models/fourth_down"))
     a = ap.parse_args(argv)
     if a.cmd == "freeze":
         return freeze(a.final_dir, a.out_dir)
+    if a.cmd == "refit-r3":
+        return refit_r3(a.final_dir, a.pbp, a.shipped, a.out_dir)
     return run(a.final_dir, a.pbp, a.shipped, a.out_dir)
 
 

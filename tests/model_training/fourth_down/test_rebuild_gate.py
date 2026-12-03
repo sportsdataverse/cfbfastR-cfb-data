@@ -130,3 +130,29 @@ def test_r3_pins_the_first_look_holdout_and_shipped_booster() -> None:
     assert g.R3_SHA256["holdout_manifest"] == g.PREREG_SHA256["holdout_manifest"]
     assert g.R3_SHA256["shipped"] == g.PREREG_SHA256["shipped"]
     assert g.R3_SHA256["pbp"] != g.PREREG_SHA256["pbp"]
+
+
+def test_refit_r3_claims_the_look_before_reading_the_holdout(tmp_path, monkeypatch) -> None:
+    """A run that dies after the input check still leaves a record, so it cannot be re-run for a second look."""
+    for name in (g.MANIFEST, "pbp.parquet", "fd.ubj"):
+        (tmp_path / name).write_text(name)
+    monkeypatch.setattr(
+        g,
+        "R3_SHA256",
+        {"holdout_manifest": g.sha256(tmp_path / g.MANIFEST), "pbp": g.sha256(tmp_path / "pbp.parquet"),
+         "shipped": g.sha256(tmp_path / "fd.ubj")},
+    )
+
+    def boom(*a, **k):
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(g, "holdout_plays", boom)
+    (tmp_path / g.MANIFEST).write_text(json.dumps({"game_ids": [1]}))
+    g.R3_SHA256["holdout_manifest"] = g.sha256(tmp_path / g.MANIFEST)
+    try:
+        g.refit_r3(tmp_path, tmp_path / "pbp.parquet", tmp_path / "fd.ubj", tmp_path)
+    except RuntimeError:
+        pass
+    rec = json.loads((tmp_path / g.R3_GATE).read_text())
+    assert rec["status"] == "started" and "passed" not in rec
+    assert g.refit_r3(tmp_path, tmp_path / "pbp.parquet", tmp_path / "fd.ubj", tmp_path) == 2

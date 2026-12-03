@@ -345,6 +345,11 @@ def refit_r3(final_dir: Path, pbp: Path, shipped: Path, out_dir: Path) -> int:
     if got != R3_SHA256:
         print("inputs differ from the R3 pre-registration:", {k: v for k, v in got.items() if v != R3_SHA256[k]})
         return 2
+    # claim the one look before reading the holdout: a run that dies part-way leaves this record, and
+    # the guard above then refuses a second attempt (an interrupted look is still a look)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    started = {"prereg": R3_PREREG, "status": "started", "started_utc": datetime.now(UTC).isoformat(), **{f"{k}_sha256": v for k, v in got.items()}}
+    (out_dir / R3_GATE).write_text(json.dumps(started, indent=2) + "\n", encoding="utf-8", newline="\n")
     manifest = json.loads((out_dir / MANIFEST).read_text(encoding="utf-8"))
     plays = holdout_plays(final_dir, manifest["game_ids"])
     Xh, yh, gh = holdout_frame(plays, one_hot=True)

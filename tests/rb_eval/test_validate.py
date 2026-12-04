@@ -114,3 +114,29 @@ def test_aggregate_cli_refuses_a_shifted_season(tmp_path):
     with pytest.raises(ValueError, match="2016"):
         main(["aggregate", "--plays", str(plays), "--out", str(out)])
     assert not out.exists()
+
+
+def test_level_gate_fails_on_nan_correlation():
+    # polars sorts NaN above every number; one NaN yard must not pass the corr floor.
+    df = _rush_plays().with_columns(
+        yds_rushed=pl.when(pl.int_range(pl.len()) == 0).then(float("nan")).otherwise(pl.col("yds_rushed"))
+    )
+    with pytest.raises(ValueError, match=r"\[2015\]"):
+        assert_rush_play_levels(df)
+
+
+def test_level_gate_fails_a_season_with_too_few_plays():
+    df = pl.concat([_rush_plays(), _rush_plays().filter(pl.col("season") == 2016).head(50).with_columns(season=pl.lit(2017, pl.Int64))])
+    with pytest.raises(ValueError, match=r"\[2017\]"):
+        assert_rush_play_levels(df)
+
+
+def test_features_cli_refuses_a_shifted_season(tmp_path, monkeypatch):
+    import cfb_model_build.rb_eval.features as features
+    from cfb_model_build.rb_eval.cli import main
+
+    monkeypatch.setattr(features, "load_rush_plays", lambda *_a, **_k: _rush_plays(shift={2016: -0.22}))
+    out = tmp_path / "rush_plays.parquet"
+    with pytest.raises(ValueError, match="2016"):
+        main(["features", "--final-dir", str(tmp_path), "--out", str(out)])
+    assert not out.exists()

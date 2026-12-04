@@ -28,3 +28,5 @@ RB_EVAL_PRED_COL: str = "exp_rb_epa"
 # gate exists for had -0.192 and 0.575, and shipped because nothing checked the level.
 RB_EVAL_EPA_MEAN_BAND: tuple[float, float] = (-0.05, 0.12)
 RB_EVAL_EPA_YDS_CORR_MIN: float = 0.65
+# A season needs this many rush plays for its level to be judged (observed minimum 58,775).
+RB_EVAL_LEVEL_MIN_PLAYS: int = 1000

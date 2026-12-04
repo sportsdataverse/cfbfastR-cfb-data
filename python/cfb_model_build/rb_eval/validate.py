@@ -16,11 +16,21 @@ import polars as pl
 from cfb_model_build.rb_eval.constants import (
     RB_EVAL_EPA_MEAN_BAND,
     RB_EVAL_EPA_YDS_CORR_MIN,
+    RB_EVAL_LEVEL_MIN_PLAYS,
 )
 
 
 def rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
-    """Per-season mean play EPA and corr(epa, yds_rushed), with ``ok`` against the level gate."""
+    """Per-season rush-play level table for the gate.
+
+    Args:
+        rush_df: Rush plays with ``season``, ``epa`` and ``yds_rushed``.
+
+    Returns:
+        One row per season: ``n``, ``mean_epa``, ``epa_yds_corr`` and ``ok``. ``ok`` is
+        False when the season has too few plays, its mean play EPA is outside
+        ``RB_EVAL_EPA_MEAN_BAND``, or its correlation is below the floor or NaN.
+    """
     lo, hi = RB_EVAL_EPA_MEAN_BAND
     return (
         rush_df.group_by("season")
@@ -30,26 +40,41 @@ def rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
             epa_yds_corr=pl.corr("epa", "yds_rushed"),
         )
         .with_columns(
-            ok=pl.col("mean_epa").is_between(lo, hi).fill_null(False)
-            & (pl.col("epa_yds_corr") >= RB_EVAL_EPA_YDS_CORR_MIN).fill_null(False)
+            ok=(pl.col("n") >= RB_EVAL_LEVEL_MIN_PLAYS)
+            & pl.col("mean_epa").is_between(lo, hi).fill_null(False)
+            # polars orders NaN above every number, so a NaN corr must become null to fail
+            & (
+                pl.col("epa_yds_corr").fill_nan(None) >= RB_EVAL_EPA_YDS_CORR_MIN
+            ).fill_null(False)
         )
         .sort("season")
     )
 
 
 def assert_rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
-    """Raise ValueError naming every season whose EPA level is off; return the level table.
+    """Fail loudly when any season's rush-play EPA level is off.
 
     A correlation-only check cannot see a season whose EPA is shifted: the corrupted
-    2016 shards (mean play EPA -0.192) shipped that way. An empty frame fails too.
+    2016 shards (mean play EPA -0.192) shipped that way.
+
+    Args:
+        rush_df: Rush plays with ``season``, ``epa`` and ``yds_rushed``.
+
+    Returns:
+        The level table from ``rush_play_levels`` when every season passes.
+
+    Raises:
+        ValueError: If the frame is empty or any season fails; the message lists every
+            failing season.
     """
     levels = rush_play_levels(rush_df)
-    bad = levels.filter(~pl.col("ok"))
+    bad = levels.filter(pl.col("ok") == False)  # noqa: E712
     if levels.is_empty() or not bad.is_empty():
-        detail = bad if not bad.is_empty() else "no rush plays"
+        seasons = bad["season"].to_list() if not bad.is_empty() else "no rush plays"
         raise ValueError(
-            f"rb_eval rush-play level gate failed (mean epa in {RB_EVAL_EPA_MEAN_BAND}, "
-            f"corr(epa, yds_rushed) >= {RB_EVAL_EPA_YDS_CORR_MIN}):\n{detail}"
+            f"rb_eval rush-play level gate failed for seasons {seasons} (n >= "
+            f"{RB_EVAL_LEVEL_MIN_PLAYS}, mean epa in {RB_EVAL_EPA_MEAN_BAND}, "
+            f"corr(epa, yds_rushed) >= {RB_EVAL_EPA_YDS_CORR_MIN}):\n{bad}"
         )
     return levels
 

@@ -7,17 +7,57 @@ R calibration:
   weighted cal error = weighted.mean(|bin_pred - bin_actual|, total_instances)
   weighted R²    = cor(bin_actual, bin_pred, w=total_instances)^2  (boot::corr method)
 """
+
 from __future__ import annotations
 
 import numpy as np
 import polars as pl
 
+from cfb_model_build.rb_eval.constants import (
+    RB_EVAL_EPA_MEAN_BAND,
+    RB_EVAL_EPA_YDS_CORR_MIN,
+)
+
+
+def rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
+    """Per-season mean play EPA and corr(epa, yds_rushed), with ``ok`` against the level gate."""
+    lo, hi = RB_EVAL_EPA_MEAN_BAND
+    return (
+        rush_df.group_by("season")
+        .agg(
+            n=pl.len(),
+            mean_epa=pl.col("epa").mean(),
+            epa_yds_corr=pl.corr("epa", "yds_rushed"),
+        )
+        .with_columns(
+            ok=pl.col("mean_epa").is_between(lo, hi).fill_null(False)
+            & (pl.col("epa_yds_corr") >= RB_EVAL_EPA_YDS_CORR_MIN).fill_null(False)
+        )
+        .sort("season")
+    )
+
+
+def assert_rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
+    """Raise ValueError naming every season whose EPA level is off; return the level table.
+
+    A correlation-only check cannot see a season whose EPA is shifted: the corrupted
+    2016 shards (mean play EPA -0.192) shipped that way. An empty frame fails too.
+    """
+    levels = rush_play_levels(rush_df)
+    bad = levels.filter(~pl.col("ok"))
+    if levels.is_empty() or not bad.is_empty():
+        detail = bad if not bad.is_empty() else "no rush plays"
+        raise ValueError(
+            f"rb_eval rush-play level gate failed (mean epa in {RB_EVAL_EPA_MEAN_BAND}, "
+            f"corr(epa, yds_rushed) >= {RB_EVAL_EPA_YDS_CORR_MIN}):\n{detail}"
+        )
+    return levels
+
 
 def calibration_table(cv_results: pl.DataFrame, bin_size: float = 0.05) -> pl.DataFrame:
     """Bin LOSO predictions and compute mean actual EPA per bin."""
     return (
-        cv_results
-        .drop_nulls(["exp_rb_epa", "target"])
+        cv_results.drop_nulls(["exp_rb_epa", "target"])
         .with_columns(
             bin_pred_epa=(pl.col("exp_rb_epa") / bin_size).round(0) * bin_size,
         )

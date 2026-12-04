@@ -24,7 +24,7 @@ def test_lineage_facts_present():
     assert "45 trees" in NARRATIVES["qbr"].recipe
     assert "76 classes" in NARRATIVES["fourth_down"].recipe
     assert "4th-most-important" in NARRATIVES["fourth_down"].recipe
-    assert "897 rushers" in NARRATIVES["rb_eval"].recipe
+    assert "920 rushers" in NARRATIVES["rb_eval"].recipe
     # New heads: fg / xpass / two_pt load-bearing facts.
     assert "42,589" in NARRATIVES["fg"].recipe
     assert "0.0085" in NARRATIVES["fg"].recipe

@@ -4,7 +4,12 @@ import numpy as np
 import polars as pl
 import pytest
 
-from cfb_model_build.rb_eval.validate import calibration_table, weighted_cal_error, weighted_r2
+from cfb_model_build.rb_eval.validate import (
+    assert_rush_play_levels,
+    calibration_table,
+    weighted_cal_error,
+    weighted_r2,
+)
 
 
 def _cv_frame(n: int = 40) -> pl.DataFrame:
@@ -60,3 +65,52 @@ def test_xrepa_calibration_figure_emits_png_and_csv(tmp_path):
     png, csv = write_xrepa_calibration(table, tmp_path / "xrepa", cal_error=0.01, r2=0.82)
     assert png.exists()
     assert csv.exists()
+
+
+# ---- rush-play level gate -------------------------------------------------------------
+
+def _rush_plays(shift: dict[int, float] | None = None, noise: float = 0.5) -> pl.DataFrame:
+    """Two seasons of plays where epa tracks yards (corr ~0.9), centred near +0.03."""
+    rng = np.random.default_rng(11)
+    frames = []
+    for season in (2015, 2016):
+        yds = rng.normal(4.5, 6.0, 2000)
+        epa = 0.15 * (yds - 4.5) + 0.03 + rng.normal(0.0, noise, 2000)
+        epa = epa + (shift or {}).get(season, 0.0)
+        frames.append(pl.DataFrame({"season": [season] * 2000, "yds_rushed": yds, "epa": epa}))
+    return pl.concat(frames)
+
+
+def test_level_gate_passes_healthy_seasons():
+    levels = assert_rush_play_levels(_rush_plays())
+    assert levels["season"].to_list() == [2015, 2016]
+    assert levels["ok"].all()
+
+
+def test_level_gate_names_a_shifted_season():
+    # 2016 shifted like the corrupted shards: correlation unchanged, level off.
+    with pytest.raises(ValueError, match="2016") as exc:
+        assert_rush_play_levels(_rush_plays(shift={2016: -0.22}))
+    assert "2015" not in str(exc.value)
+
+
+def test_level_gate_fails_when_epa_stops_tracking_yards():
+    with pytest.raises(ValueError, match="level gate failed"):
+        assert_rush_play_levels(_rush_plays(noise=3.0))
+
+
+def test_level_gate_fails_on_empty_frame():
+    empty = pl.DataFrame(schema={"season": pl.Int64, "yds_rushed": pl.Float64, "epa": pl.Float64})
+    with pytest.raises(ValueError, match="no rush plays"):
+        assert_rush_play_levels(empty)
+
+
+def test_aggregate_cli_refuses_a_shifted_season(tmp_path):
+    from cfb_model_build.rb_eval.cli import main
+
+    plays = tmp_path / "rush_plays.parquet"
+    _rush_plays(shift={2016: -0.22}).write_parquet(plays)
+    out = tmp_path / "rusher_seasons.parquet"
+    with pytest.raises(ValueError, match="2016"):
+        main(["aggregate", "--plays", str(plays), "--out", str(out)])
+    assert not out.exists()

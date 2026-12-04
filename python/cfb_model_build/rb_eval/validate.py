@@ -28,7 +28,7 @@ def rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
 
     Returns:
         One row per season: ``n``, ``mean_epa``, ``epa_yds_corr`` and ``ok``. ``ok`` is
-        False when the season has too few plays, its mean play EPA is outside
+        False when the season is null or has too few plays, its mean play EPA is outside
         ``RB_EVAL_EPA_MEAN_BAND``, or its correlation is below the floor or NaN.
     """
     lo, hi = RB_EVAL_EPA_MEAN_BAND
@@ -40,8 +40,9 @@ def rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
             epa_yds_corr=pl.corr("epa", "yds_rushed"),
         )
         .with_columns(
-            ok=(pl.col("n") >= RB_EVAL_LEVEL_MIN_PLAYS)
-            & pl.col("mean_epa").is_between(lo, hi).fill_null(False)
+            ok=pl.col("season").is_not_null()
+            & (pl.col("n") >= RB_EVAL_LEVEL_MIN_PLAYS)
+            & pl.col("mean_epa").is_between(lo, hi, closed="none").fill_null(False)
             # polars orders NaN above every number, so a NaN corr must become null to fail
             & (
                 pl.col("epa_yds_corr").fill_nan(None) >= RB_EVAL_EPA_YDS_CORR_MIN

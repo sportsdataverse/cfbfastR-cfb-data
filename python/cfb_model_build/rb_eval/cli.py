@@ -81,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
         from cfb_model_build.rb_eval.validate import assert_rush_play_levels
         rush_df = pl.read_parquet(args.plays)
+        Path(args.out).unlink(missing_ok=True)  # a failed gate must not leave a stale aggregate for train
         assert_rush_play_levels(rush_df)  # also covers a rush_plays file built before the gate
         seasons_df = build_rusher_seasons(rush_df)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)

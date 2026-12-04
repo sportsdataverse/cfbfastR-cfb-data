@@ -140,3 +140,31 @@ def test_features_cli_refuses_a_shifted_season(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="2016"):
         main(["features", "--final-dir", str(tmp_path), "--out", str(out)])
     assert not out.exists()
+
+
+def test_level_gate_fails_null_season_rows():
+    df = pl.concat([_rush_plays(), _rush_plays().filter(pl.col("season") == 2016).with_columns(season=pl.lit(None, pl.Int64))])
+    with pytest.raises(ValueError, match=r"\[None\]"):
+        assert_rush_play_levels(df)
+
+
+def test_level_gate_band_is_open(monkeypatch):
+    import cfb_model_build.rb_eval.validate as validate
+
+    df = _rush_plays()
+    top = validate.rush_play_levels(df)["mean_epa"].max()
+    # put the upper edge exactly on the highest season mean: an open band must fail it
+    monkeypatch.setattr(validate, "RB_EVAL_EPA_MEAN_BAND", (-1.0, top))
+    with pytest.raises(ValueError, match="level gate failed"):
+        validate.assert_rush_play_levels(df)
+
+
+def test_aggregate_cli_removes_a_stale_output_on_failure(tmp_path):
+    from cfb_model_build.rb_eval.cli import main
+
+    plays, out = tmp_path / "rush_plays.parquet", tmp_path / "rusher_seasons.parquet"
+    _rush_plays(shift={2016: -0.22}).write_parquet(plays)
+    out.write_bytes(b"stale")
+    with pytest.raises(ValueError):
+        main(["aggregate", "--plays", str(plays), "--out", str(out)])
+    assert not out.exists()

@@ -168,3 +168,8 @@ def test_aggregate_cli_removes_a_stale_output_on_failure(tmp_path):
     with pytest.raises(ValueError):
         main(["aggregate", "--plays", str(plays), "--out", str(out)])
     assert not out.exists()
+
+
+def test_level_gate_names_missing_columns():
+    with pytest.raises(ValueError, match=r"missing columns \['epa'\]"):
+        assert_rush_play_levels(_rush_plays().drop("epa"))

@@ -531,10 +531,10 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "`unadjusted_epa`.\n\n"
             "| Feature | Type | What it encodes |\n"
             "|---|---|---|\n"
-            "| `epa_per_play` | smooth `s(0)` | The rusher's mean EPA per rush — the primary "
+            "| `epa_per_play` | smooth `s(0)` | The rusher's prior-season mean EPA per rush — the primary "
             "efficiency signal. |\n"
-            "| `success` | smooth `s(1)` | The rusher's success rate (share of positive-EPA "
-            "rushes) — the consistency signal. |\n"
+            "| `success` | smooth `s(1)` | The rusher's prior-season success rate (a rush gains 50% / 70% / 100% of "
+            "the distance on 1st / 2nd / later downs) — the consistency signal. |\n"
         ),
         model=(
             "**Algorithm.** A `pygam` **`LinearGAM(s(0) + s(1))`** — two penalized smoothing "

@@ -71,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         from cfb_model_build.rb_eval.features import load_rush_plays
         from cfb_model_build.rb_eval.validate import assert_rush_play_levels
         df = load_rush_plays(args.final_dir, seasons=seasons)
+        Path(args.out).unlink(missing_ok=True)  # a failed gate must not leave stale plays behind
         assert_rush_play_levels(df)  # gate before anything is written
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         df.write_parquet(args.out)

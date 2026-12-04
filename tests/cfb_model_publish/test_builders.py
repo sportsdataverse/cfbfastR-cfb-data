@@ -262,3 +262,17 @@ def test_cli_rb_eval_passes_healthy_shards(tmp_path):
     src.mkdir()
     pl.concat([_rush(2015), _rush(2016)]).write_parquet(src / "rush_plays.parquet")
     assert main(["rb-eval", "--src", str(src), "--out", str(out), "--build-only"]) == 0
+
+
+def test_cli_rb_eval_gates_the_blob_before_overwriting_shards(tmp_path):
+    """A bad fresh blob must fail before shard_rb_eval rewrites the committed shards."""
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir(), out.mkdir()
+    good = out / "rb_eval_rush_plays_2016.parquet"
+    _rush(2016).write_parquet(good)
+    before = good.read_bytes()
+    pl.concat([_rush(2015), _rush(2016, shift=-0.22)]).write_parquet(src / "rush_plays.parquet")
+    with pytest.raises(ValueError, match=r"\[2016\]"):
+        main(["rb-eval", "--src", str(src), "--out", str(out), "--build-only"])
+    assert good.read_bytes() == before
+    assert not (out / "rb_eval_rush_plays_2015.parquet").exists()

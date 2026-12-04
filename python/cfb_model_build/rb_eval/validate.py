@@ -67,6 +67,8 @@ def assert_rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
         ValueError: If the frame is empty or any season fails; the message lists every
             failing season.
     """
+    if rush_df.is_empty() or "season" not in rush_df.columns:
+        raise ValueError("rb_eval rush-play level gate failed: no rush plays")
     levels = rush_play_levels(rush_df)
     bad = levels.filter(pl.col("ok") == False)  # noqa: E712
     if levels.is_empty() or not bad.is_empty():
@@ -74,7 +76,8 @@ def assert_rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
         raise ValueError(
             f"rb_eval rush-play level gate failed for seasons {seasons} (n >= "
             f"{RB_EVAL_LEVEL_MIN_PLAYS}, mean epa in {RB_EVAL_EPA_MEAN_BAND}, "
-            f"corr(epa, yds_rushed) >= {RB_EVAL_EPA_YDS_CORR_MIN}):\n{bad}"
+            f"corr(epa, yds_rushed) >= {RB_EVAL_EPA_YDS_CORR_MIN}; bounds measured on "
+            f"2014-2025, limit the range with --seasons):\n{bad}"
         )
     return levels
 

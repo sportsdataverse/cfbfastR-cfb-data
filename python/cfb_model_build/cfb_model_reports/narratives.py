@@ -507,7 +507,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
         ),
         recipe=(
             "A `pygam` **LinearGAM(s(0) + s(1))** — two smooth splines — mapping "
-            "`epa_per_play` and `success` (rate) to `unadjusted_epa`. Fit on **920 rushers "
+            "`epa_per_play` and `success` (rate) to `unadjusted_epa`. Fit on **920 rusher-seasons "
             "across 2015-2025**. The smooth, monotone-ish response surface is deliberately "
             "simple and interpretable rather than a high-variance tree ensemble."
         ),
@@ -520,7 +520,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "`python -m cfb_model_build.rb_eval train`)."
         ),
         limitations=(
-            "With only 920 rushers the sample is small, so season-to-season bins can be thin at "
+            "With only 920 rusher-seasons the sample is small, so season-to-season bins can be thin at "
             "the EPA extremes. The two-feature GAM intentionally ignores offensive-line, "
             "scheme, and opponent adjustments — it estimates the *unadjusted* expected EPA, "
             "leaving those adjustments to downstream layers. Because it is an analytic artifact "
@@ -539,7 +539,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
         model=(
             "**Algorithm.** A `pygam` **`LinearGAM(s(0) + s(1))`** — two penalized smoothing "
             "splines — deliberately simple and interpretable rather than a high-variance tree "
-            "ensemble. Fit on **920 rushers across 2015-2025**.\n\n"
+            "ensemble. Fit on **920 rusher-seasons across 2015-2025**.\n\n"
             "**Evaluation.** Leave-one-season-out: bin the predicted EPA, compare to mean realized "
             "unadjusted EPA per bin, and report a weighted R² and weighted calibration error (the "
             "`rb_eval.validate` recipe, a port of the R `show_calibration_chart`). Metrics + the "

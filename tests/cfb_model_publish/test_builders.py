@@ -236,3 +236,29 @@ def test_rb_eval_refuses_a_null_season(tmp_path):
     pl.DataFrame({"season": [2025, None]}).write_parquet(tmp_path / "rusher_seasons.parquet")
     with pytest.raises(ValueError, match="null season"):
         shard_rb_eval(tmp_path, tmp_path / "out")
+
+
+def _rush(season: int, shift: float = 0.0) -> pl.DataFrame:
+    import numpy as np
+
+    rng = np.random.default_rng(season)
+    yds = rng.normal(4.5, 6.0, 2000)
+    epa = 0.15 * (yds - 4.5) + 0.03 + shift + rng.normal(0.0, 0.5, 2000)
+    return pl.DataFrame({"season": [season] * 2000, "yds_rushed": yds, "epa": epa})
+
+
+def test_cli_rb_eval_refuses_a_bad_leftover_shard(tmp_path):
+    """No fresh blob re-ships the shards already in --out; the level gate must see them."""
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir(), out.mkdir()
+    _rush(2015).write_parquet(out / "rb_eval_rush_plays_2015.parquet")
+    _rush(2016, shift=-0.22).write_parquet(out / "rb_eval_rush_plays_2016.parquet")
+    with pytest.raises(ValueError, match=r"\[2016\]"):
+        main(["rb-eval", "--src", str(src), "--out", str(out), "--build-only"])
+
+
+def test_cli_rb_eval_passes_healthy_shards(tmp_path):
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    pl.concat([_rush(2015), _rush(2016)]).write_parquet(src / "rush_plays.parquet")
+    assert main(["rb-eval", "--src", str(src), "--out", str(out), "--build-only"]) == 0

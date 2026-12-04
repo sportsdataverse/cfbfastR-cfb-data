@@ -26,6 +26,9 @@ RB_EVAL_PRED_COL: str = "exp_rb_epa"
 # anything is written or aggregated. Observed on the rev-21 pbp, 2014-2025: mean play EPA
 # +0.012..+0.049 and corr(epa, yds_rushed) 0.700..0.736. The corrupted 2016 shards this
 # gate exists for had -0.192 and 0.575, and shipped because nothing checked the level.
+# Limits: the check pools a whole season, so corruption of under ~37% of a season's plays
+# can still pass; bounds were measured on 2014-2025 only. Never loosen these to make a
+# build pass: re-measure on the seasons in question and record the observed values here.
 RB_EVAL_EPA_MEAN_BAND: tuple[float, float] = (-0.05, 0.12)
 RB_EVAL_EPA_YDS_CORR_MIN: float = 0.65
 # A season needs this many rush plays for its level to be judged (observed minimum 58,775).

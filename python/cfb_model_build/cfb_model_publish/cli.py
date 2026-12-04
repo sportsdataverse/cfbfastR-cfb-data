@@ -155,6 +155,17 @@ def main(argv=None) -> int:
     elif args.cmd == "rb-eval":
         shards = shard_rb_eval(args.src, args.out)
         print(f"rb-eval: wrote {len(shards)} shards -> {args.out}")
+        # Gate what will actually ship: a family with no fresh blob re-uploads the old
+        # shards already in --out, which is how the corrupted 2016 rush plays went out.
+        from pathlib import Path
+
+        import polars as pl
+
+        from cfb_model_build.rb_eval.validate import assert_rush_play_levels
+
+        rush = sorted(Path(args.out).glob("rb_eval_rush_plays_*.parquet"))
+        cols = ["season", "epa", "yds_rushed"]
+        assert_rush_play_levels(pl.read_parquet(rush, columns=cols) if rush else pl.DataFrame())
         if args.build_only:
             return 0
         # stamp=False: the tag's timestamp.txt dates model_pbp, not these assets

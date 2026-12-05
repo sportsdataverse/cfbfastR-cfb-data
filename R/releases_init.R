@@ -32,7 +32,7 @@ TAGS <- list(
   espn_cfb_receiving         = "College Football season receiving leaders (per-team, opponent-adjusted).",
   espn_cfb_percentiles       = "College Football season per-metric percentiles (team offense).",
   espn_cfb_model_pbp         = "College Football model play-by-play (EP/WP/QBR enriched; Python-built).",
-  espn_cfb_model_artifacts   = "All CFB model artifacts (EP/WP/QBR/CPOE/fourth-down .ubj + RB-eval .pkl) + model cards."
+  espn_cfb_model_artifacts   = "Retired: only fd_model.ubj, for the sportsdataverse-py <= 0.2.0b1 fallback. All CFB models live on cfb_model_artifacts."
 )
 
 token <- Sys.getenv("GITHUB_PAT")

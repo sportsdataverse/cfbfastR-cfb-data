@@ -38,7 +38,8 @@ _RELEASE_BODY = {
         "CFB model bundle read by cfbfastR and sportsdataverse-py: boosters, cards, MANIFEST.json."
     ),
     "espn_cfb_model_artifacts": (
-        "All CFB model artifacts (EP/WP/QBR/CPOE/fourth-down .ubj + RB-eval .pkl) + model cards."
+        "Retired: only fd_model.ubj, for the sportsdataverse-py <= 0.2.0b1 fallback. "
+        "All CFB models live on cfb_model_artifacts."
     ),
     "espn_cfb_model_pbp": (
         "College Football model play-by-play (EP/WP/QBR enriched; Python-built)."

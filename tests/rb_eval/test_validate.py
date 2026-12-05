@@ -4,7 +4,12 @@ import numpy as np
 import polars as pl
 import pytest
 
-from cfb_model_build.rb_eval.validate import calibration_table, weighted_cal_error, weighted_r2
+from cfb_model_build.rb_eval.validate import (
+    assert_rush_play_levels,
+    calibration_table,
+    weighted_cal_error,
+    weighted_r2,
+)
 
 
 def _cv_frame(n: int = 40) -> pl.DataFrame:
@@ -60,3 +65,111 @@ def test_xrepa_calibration_figure_emits_png_and_csv(tmp_path):
     png, csv = write_xrepa_calibration(table, tmp_path / "xrepa", cal_error=0.01, r2=0.82)
     assert png.exists()
     assert csv.exists()
+
+
+# ---- rush-play level gate -------------------------------------------------------------
+
+def _rush_plays(shift: dict[int, float] | None = None, noise: float = 0.5) -> pl.DataFrame:
+    """Two seasons of plays where epa tracks yards (corr ~0.9), centred near +0.03."""
+    rng = np.random.default_rng(11)
+    frames = []
+    for season in (2015, 2016):
+        yds = rng.normal(4.5, 6.0, 2000)
+        epa = 0.15 * (yds - 4.5) + 0.03 + rng.normal(0.0, noise, 2000)
+        epa = epa + (shift or {}).get(season, 0.0)
+        frames.append(pl.DataFrame({"season": [season] * 2000, "yds_rushed": yds, "epa": epa}))
+    return pl.concat(frames)
+
+
+def test_level_gate_passes_healthy_seasons():
+    levels = assert_rush_play_levels(_rush_plays())
+    assert levels["season"].to_list() == [2015, 2016]
+    assert levels["ok"].all()
+
+
+def test_level_gate_names_a_shifted_season():
+    # 2016 shifted like the corrupted shards: correlation unchanged, level off.
+    with pytest.raises(ValueError, match="2016") as exc:
+        assert_rush_play_levels(_rush_plays(shift={2016: -0.22}))
+    assert "2015" not in str(exc.value)
+
+
+def test_level_gate_fails_when_epa_stops_tracking_yards():
+    with pytest.raises(ValueError, match="level gate failed"):
+        assert_rush_play_levels(_rush_plays(noise=3.0))
+
+
+def test_level_gate_fails_on_empty_frame():
+    empty = pl.DataFrame(schema={"season": pl.Int64, "yds_rushed": pl.Float64, "epa": pl.Float64})
+    with pytest.raises(ValueError, match="no rush plays"):
+        assert_rush_play_levels(empty)
+
+
+def test_aggregate_cli_refuses_a_shifted_season(tmp_path):
+    from cfb_model_build.rb_eval.cli import main
+
+    plays = tmp_path / "rush_plays.parquet"
+    _rush_plays(shift={2016: -0.22}).write_parquet(plays)
+    out = tmp_path / "rusher_seasons.parquet"
+    with pytest.raises(ValueError, match="2016"):
+        main(["aggregate", "--plays", str(plays), "--out", str(out)])
+    assert not out.exists()
+
+
+def test_level_gate_fails_on_nan_correlation():
+    # polars sorts NaN above every number; one NaN yard must not pass the corr floor.
+    df = _rush_plays().with_columns(
+        yds_rushed=pl.when(pl.int_range(pl.len()) == 0).then(float("nan")).otherwise(pl.col("yds_rushed"))
+    )
+    with pytest.raises(ValueError, match=r"\[2015\]"):
+        assert_rush_play_levels(df)
+
+
+def test_level_gate_fails_a_season_with_too_few_plays():
+    df = pl.concat([_rush_plays(), _rush_plays().filter(pl.col("season") == 2016).head(50).with_columns(season=pl.lit(2017, pl.Int64))])
+    with pytest.raises(ValueError, match=r"\[2017\]"):
+        assert_rush_play_levels(df)
+
+
+def test_features_cli_refuses_a_shifted_season(tmp_path, monkeypatch):
+    import cfb_model_build.rb_eval.features as features
+    from cfb_model_build.rb_eval.cli import main
+
+    monkeypatch.setattr(features, "load_rush_plays", lambda *_a, **_k: _rush_plays(shift={2016: -0.22}))
+    out = tmp_path / "rush_plays.parquet"
+    with pytest.raises(ValueError, match="2016"):
+        main(["features", "--final-dir", str(tmp_path), "--out", str(out)])
+    assert not out.exists()
+
+
+def test_level_gate_fails_null_season_rows():
+    df = pl.concat([_rush_plays(), _rush_plays().filter(pl.col("season") == 2016).with_columns(season=pl.lit(None, pl.Int64))])
+    with pytest.raises(ValueError, match=r"\[None\]"):
+        assert_rush_play_levels(df)
+
+
+def test_level_gate_band_is_open(monkeypatch):
+    import cfb_model_build.rb_eval.validate as validate
+
+    df = _rush_plays()
+    top = validate.rush_play_levels(df)["mean_epa"].max()
+    # put the upper edge exactly on the highest season mean: an open band must fail it
+    monkeypatch.setattr(validate, "RB_EVAL_EPA_MEAN_BAND", (-1.0, top))
+    with pytest.raises(ValueError, match="level gate failed"):
+        validate.assert_rush_play_levels(df)
+
+
+def test_aggregate_cli_removes_a_stale_output_on_failure(tmp_path):
+    from cfb_model_build.rb_eval.cli import main
+
+    plays, out = tmp_path / "rush_plays.parquet", tmp_path / "rusher_seasons.parquet"
+    _rush_plays(shift={2016: -0.22}).write_parquet(plays)
+    out.write_bytes(b"stale")
+    with pytest.raises(ValueError):
+        main(["aggregate", "--plays", str(plays), "--out", str(out)])
+    assert not out.exists()
+
+
+def test_level_gate_names_missing_columns():
+    with pytest.raises(ValueError, match=r"missing columns \['epa'\]"):
+        assert_rush_play_levels(_rush_plays().drop("epa"))

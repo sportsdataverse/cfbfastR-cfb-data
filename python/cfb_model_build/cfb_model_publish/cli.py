@@ -153,8 +153,23 @@ def main(argv=None) -> int:
             + (" (dry-run)" if args.dry_run else "")
         )
     elif args.cmd == "rb-eval":
+        from pathlib import Path
+
+        import polars as pl
+
+        from cfb_model_build.rb_eval.validate import assert_rush_play_levels
+
+        cols = ["season", "epa", "yds_rushed"]
+        blob = Path(args.src) / "rush_plays.parquet"
+        if blob.exists():  # before sharding overwrites the committed shards in --out
+            assert_rush_play_levels(pl.read_parquet(blob, columns=cols))
         shards = shard_rb_eval(args.src, args.out)
         print(f"rb-eval: wrote {len(shards)} shards -> {args.out}")
+        # A family with no fresh blob re-uploads the shards already in --out (how the
+        # corrupted 2016 rush plays went out), so check the rush_plays shards about to ship.
+        # Only rush_plays carries play-level EPA: rusher_seasons/xrepa_loso are not checked.
+        rush = sorted(Path(args.out).glob("rb_eval_rush_plays_*.parquet"))
+        assert_rush_play_levels(pl.read_parquet(rush, columns=cols) if rush else pl.DataFrame())
         if args.build_only:
             return 0
         # stamp=False: the tag's timestamp.txt dates model_pbp, not these assets

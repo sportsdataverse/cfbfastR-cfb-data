@@ -69,7 +69,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "features":
         import polars as pl
         from cfb_model_build.rb_eval.features import load_rush_plays
+        from cfb_model_build.rb_eval.validate import assert_rush_play_levels
         df = load_rush_plays(args.final_dir, seasons=seasons)
+        Path(args.out).unlink(missing_ok=True)  # a failed gate must not leave stale plays behind
+        assert_rush_play_levels(df)  # gate before anything is written
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         df.write_parquet(args.out)
         print(f"features: wrote {df.height} rush plays -> {args.out}")
@@ -77,7 +80,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "aggregate":
         import polars as pl
         from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
+        from cfb_model_build.rb_eval.validate import assert_rush_play_levels
         rush_df = pl.read_parquet(args.plays)
+        Path(args.out).unlink(missing_ok=True)  # a failed gate must not leave a stale aggregate for train
+        assert_rush_play_levels(rush_df)  # also covers a rush_plays file built before the gate
         seasons_df = build_rusher_seasons(rush_df)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         seasons_df.write_parquet(args.out)

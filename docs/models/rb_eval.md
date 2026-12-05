@@ -11,19 +11,19 @@ The RB-evaluation (xREPA) model maps a running back's per-play efficiency to an 
 
 | Feature | Type | What it encodes |
 |---|---|---|
-| `epa_per_play` | smooth `s(0)` | The rusher's mean EPA per rush — the primary efficiency signal. |
-| `success` | smooth `s(1)` | The rusher's success rate (share of positive-EPA rushes) — the consistency signal. |
+| `epa_per_play` | smooth `s(0)` | The rusher's prior-season mean EPA per rush — the primary efficiency signal. |
+| `success` | smooth `s(1)` | The rusher's prior-season success rate (a rush gains 50% / 70% / 100% of the distance on 1st / 2nd / later downs) — the consistency signal. |
 
 
 
 ## Recipe & lineage
 
-A `pygam` **LinearGAM(s(0) + s(1))** — two smooth splines — mapping `epa_per_play` and `success` (rate) to `unadjusted_epa`. Fit on **897 rushers across 2015-2025**. The smooth, monotone-ish response surface is deliberately simple and interpretable rather than a high-variance tree ensemble.
+A `pygam` **LinearGAM(s(0) + s(1))** — two smooth splines — mapping `epa_per_play` and `success` (rate) to `unadjusted_epa`. Fit on **920 rusher-seasons across 2015-2025**. The smooth, monotone-ish response surface is deliberately simple and interpretable rather than a high-variance tree ensemble.
 
 
 ## The model
 
-**Algorithm.** A `pygam` **`LinearGAM(s(0) + s(1))`** — two penalized smoothing splines — deliberately simple and interpretable rather than a high-variance tree ensemble. Fit on **897 rushers across 2015-2025**.
+**Algorithm.** A `pygam` **`LinearGAM(s(0) + s(1))`** — two penalized smoothing splines — deliberately simple and interpretable rather than a high-variance tree ensemble. Fit on **920 rusher-seasons across 2015-2025**.
 
 **Evaluation.** Leave-one-season-out: bin the predicted EPA, compare to mean realized unadjusted EPA per bin, and report a weighted R² and weighted calibration error (the `rb_eval.validate` recipe, a port of the R `show_calibration_chart`). Metrics + the calibration figure are emitted only when `xrepa_loso.parquet` is present (regenerate with `python -m cfb_model_build.rb_eval train`).
 
@@ -32,9 +32,9 @@ A `pygam` **LinearGAM(s(0) + s(1))** — two smooth splines — mapping `epa_per
 
 | metric | value |
 |---|---|
-| `weighted_r2` | 1.0 |
-| `weighted_cal_error` | 0.0 |
-| `n` | 4 |
+| `weighted_r2` | 0.9339 |
+| `weighted_cal_error` | 0.013 |
+| `n` | 920 |
 
 
 ## Calibration Results
@@ -54,7 +54,7 @@ Both splines contribute monotone-increasing surfaces: higher `epa_per_play` and 
 
 ## Limitations
 
-With only 897 rushers the sample is small, so season-to-season bins can be thin at the EPA extremes. The two-feature GAM intentionally ignores offensive-line, scheme, and opponent adjustments — it estimates the *unadjusted* expected EPA, leaving those adjustments to downstream layers. Because it is an analytic artifact (pickled GAM, not an XGBoost booster), it is excluded from the sdv-py model bundle.
+With only 920 rusher-seasons the sample is small, so season-to-season bins can be thin at the EPA extremes. The two-feature GAM intentionally ignores offensive-line, scheme, and opponent adjustments — it estimates the *unadjusted* expected EPA, leaving those adjustments to downstream layers. Because it is an analytic artifact (pickled GAM, not an XGBoost booster), it is excluded from the sdv-py model bundle.
 
 
 ## Provenance
@@ -64,5 +64,5 @@ With only 897 rushers the sample is small, so season-to-season bins can be thin 
 | `features` | epa_per_play, success |
 | `hyperparameters` | {} |
 | `training_seasons` | n/a |
-| `trained_date` | 2026-06-18 |
+| `trained_date` | 2026-12-04 |
 | `xgboost_version` | n/a |

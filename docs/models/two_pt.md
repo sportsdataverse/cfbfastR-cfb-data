@@ -69,6 +69,6 @@ The sample is **tiny** (1,622 attempts), so the model is **near-constant** and c
 |---|---|
 | `features` | posteam_spread, posteam_total, pos_score_diff, era |
 | `hyperparameters` | {"objective":"binary:logistic","eval_metric":"logloss","max_depth":2,"eta":0.05,"subsample":0.9,"min_child_weight":40} |
-| `training_seasons` | n/a |
-| `trained_date` | 2026-06-22 |
+| `training_seasons` | 2004, 2026 |
+| `trained_date` | 2026-12-01 |
 | `xgboost_version` | 3.2.0 |

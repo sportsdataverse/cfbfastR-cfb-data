@@ -26,10 +26,10 @@ A 12-feature XGBoost **binary:logistic** model, **65 trees**. The feature set is
 
 | metric | value |
 |---|---|
-| `n` | 2219607 |
-| `logloss` | 0.4015 |
-| `brier` | 0.1332 |
-| `auc` | 0.8934 |
+| `n` | 2336419 |
+| `logloss` | 0.3993 |
+| `brier` | 0.1325 |
+| `auc` | 0.8947 |
 
 
 ## Calibration Results
@@ -57,7 +57,7 @@ Because it ignores the market, the naive model is *less sharp* early in games: i
 | metric | value |
 |---|---|
 | `features` | pos_team_receives_2H_kickoff, TimeSecsRem, adj_TimeSecsRem, ExpScoreDiff_Time_Ratio, pos_score_diff_start, down, distance, yards_to_goal, is_home, pos_team_timeouts_rem_before, def_pos_team_timeouts_rem_before, period |
-| `hyperparameters` | {} |
-| `training_seasons` | n/a |
-| `trained_date` | 2026-06-22 |
+| `hyperparameters` | {"booster":"gbtree","objective":"binary:logistic","eval_metric":"logloss","eta":0.2,"gamma":0,"subsample":0.8,"colsample_bytree":0.8,"max_depth":4,"min_child_weight":1} |
+| `training_seasons` | 2004, 2026 |
+| `trained_date` | 2026-12-01 |
 | `xgboost_version` | 3.2.0 |

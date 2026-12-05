@@ -44,7 +44,7 @@ A **7-feature** XGBoost **binary:logistic** dropback-probability model over **1.
 | `base_rate` | 0.4828 |
 | `weighted_cal_err` | 0.0073 |
 | `weighted_cal_err_loso` | 0.0073 |
-| `importance_top` | down:829.6981, distance:592.324, period:380.6753, pos_score_diff:239.6695, TimeSecsRem:213.5616, yards_to_goal:174.2714, era:25.4909 |
+| `importance_top` | distance:882.0418, down:651.101, period:387.6201, pos_score_diff:276.5465, TimeSecsRem:213.9198, yards_to_goal:173.3701, era:26.5276 |
 
 
 ## Calibration Results
@@ -73,6 +73,6 @@ xPass is a **pre-snap** quantity: it sees down/distance/score/clock/era but **no
 |---|---|
 | `features` | down, distance, yards_to_goal, pos_score_diff, TimeSecsRem, era, period |
 | `hyperparameters` | {"objective":"binary:logistic","eval_metric":"logloss","max_depth":5,"eta":0.1,"subsample":0.8,"colsample_bytree":0.8,"min_child_weight":20} |
-| `training_seasons` | n/a |
-| `trained_date` | 2026-06-22 |
+| `training_seasons` | 2004, 2026 |
+| `trained_date` | 2026-12-01 |
 | `xgboost_version` | 3.2.0 |

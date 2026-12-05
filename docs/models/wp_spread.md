@@ -75,7 +75,7 @@ WPA — the first difference of WP — is intrinsically noisy: small per-play WP
 | metric | value |
 |---|---|
 | `features` | pos_team_receives_2H_kickoff, spread_time, TimeSecsRem, adj_TimeSecsRem, ExpScoreDiff_Time_Ratio, pos_score_diff_start, down, distance, yards_to_goal, is_home, pos_team_timeouts_rem_before, def_pos_team_timeouts_rem_before, period |
-| `hyperparameters` | {} |
-| `training_seasons` | n/a |
-| `trained_date` | 2026-06-17 |
+| `hyperparameters` | {"booster":"gbtree","objective":"binary:logistic","eval_metric":"logloss","eta":0.02,"gamma":0.3445502,"subsample":0.7204741,"colsample_bytree":0.5714286,"max_depth":5,"min_child_weight":14} |
+| `training_seasons` | 2004, 2026 |
+| `trained_date` | 2026-12-01 |
 | `xgboost_version` | 3.2.0 |

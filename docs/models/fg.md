@@ -66,8 +66,8 @@ The model is blind to everything except distance — no kicker identity, no weat
 
 | metric | value |
 |---|---|
-| `features` | yards_to_goal |
+| `features` | yards_to_goal, era0, era1, era2, era3 |
 | `hyperparameters` | {"objective":"binary:logistic","eval_metric":"logloss","max_depth":3,"eta":0.1,"subsample":0.8,"min_child_weight":30} |
-| `training_seasons` | n/a |
-| `trained_date` | 2026-06-22 |
+| `training_seasons` | 2004, 2026 |
+| `trained_date` | 2026-12-01 |
 | `xgboost_version` | 3.2.0 |

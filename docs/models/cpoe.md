@@ -38,7 +38,7 @@ An 8-feature XGBoost **binary:logistic** completion model. Lineage is the nflfas
 
 | metric | value |
 |---|---|
-| `importance_top` | score_diff:10.5265, is_home:10.0154, passing_down:7.8418, down:7.3835, distance:7.0049, yards_to_goal:6.9462, seconds_remaining:6.8857, period:6.6005 |
+| `importance_top` | down:218.7163, passing_down:205.7232, score_diff:110.3581, is_home:69.6287, yards_to_goal:68.7419, period:55.8391, distance:51.4615, seconds_remaining:47.7535 |
 
 
 ## Calibration Results
@@ -56,7 +56,9 @@ Completion probability is driven primarily by `distance` / `yards_to_goal` (thro
 
 ## Limitations
 
-CPOE is blind to receiver separation, pressure, and air-yards charting we do not have, so it captures the *game-state-explainable* part of completion probability only. Without a shipped OOF parquet, the calibration claim here is deferred to the model card rather than shown out-of-sample.
+This model is blind to throw depth, and that turns out to be most of the signal. Measured on the plays where air yards are available it beats an intercept-only baseline by **0.0064 of log-loss** (AUC 0.567 against 0.500), and its predictions barely move: sd(`cp`) 0.065 around a base rate near 0.58. Treat its CPOE as a weak game-state residual, not as a measure of passer skill.
+
+Where ESPN supplies a catch/target spot (2025 onward) the **`cpoe_air_yards`** model supersedes it and reaches AUC 0.764. This one remains the only model that can score 2004-2024, which is why both ship. It is still blind to receiver separation and coverage. Without a shipped OOF parquet, the calibration claim here is deferred to the model card rather than shown out-of-sample.
 
 
 ## Provenance
@@ -66,7 +68,7 @@ CPOE is blind to receiver separation, pressure, and air-yards charting we do not
 | `features` | down, distance, yards_to_goal, score_diff, seconds_remaining, is_home, period, passing_down |
 | `hyperparameters` | {"objective":"binary:logistic","eta":0.025,"gamma":5,"subsample":0.8,"colsample_bytree":0.8,"max_depth":4,"min_child_weight":6,"eval_metric":"logloss"} |
 | `training_seasons` | n/a |
-| `trained_date` | 2026-06-17 |
+| `trained_date` | 2026-12-01 |
 | `xgboost_version` | 3.2.0 |
 
 

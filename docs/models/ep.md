@@ -70,7 +70,7 @@ EP is a *start-of-play* quantity; it does not know the result of the current pla
 | metric | value |
 |---|---|
 | `features` | TimeSecsRem, yards_to_goal, distance, down_1, down_2, down_3, down_4, pos_score_diff_start |
-| `hyperparameters` | {} |
-| `training_seasons` | n/a |
-| `trained_date` | 2026-06-17 |
+| `hyperparameters` | {"booster":"gbtree","objective":"multi:softprob","eval_metric":"mlogloss","num_class":7,"eta":0.025,"gamma":1,"subsample":0.8,"colsample_bytree":0.8,"max_depth":5,"min_child_weight":1} |
+| `training_seasons` | 2004, 2026 |
+| `trained_date` | 2026-12-01 |
 | `xgboost_version` | 3.2.0 |

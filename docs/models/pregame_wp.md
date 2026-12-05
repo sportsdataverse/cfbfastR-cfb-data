@@ -1,5 +1,7 @@
 # Pregame WP (Five Factors)
 
+_Live model run: `pregame_wp_20260622`._
+
 ## Overview
 
 The pregame Win Probability model (Track 4, the **Five Factors** surface) forecasts a matchup's outcome from a single composite team-quality signal. It regresses the **Five-Factors rating differential** (`5FRDiff` — the gap between the two teams' composite of efficiency, explosiveness, field position, finishing drives, and turnovers) onto the realized game point margin (`PtsDiff`), then converts the predicted margin to a win probability via a Gaussian transform. It is the pregame analogue of the in-game WP heads: no game state, just team strength.
@@ -29,6 +31,8 @@ An XGBoost **regression** (`5FRDiff` → `PtsDiff`), **10 trees**, fit on **37,7
 
 ## Metrics
 
+Scores for run `pregame_wp_20260622`.
+
 | metric | value |
 |---|---|
 | `n` | 37774 |
@@ -37,8 +41,7 @@ An XGBoost **regression** (`5FRDiff` → `PtsDiff`), **10 trees**, fit on **37,7
 | `auc` | 0.8261 |
 | `base_rate` | 0.5 |
 | `weighted_cal_err` | 0.0115 |
-| `weighted_cal_err_loso` | 0.0115 |
-| `pts_diff_r2_loso` | 0.535 |
+| `pts_diff_r2_loso` | 0.5345 |
 
 
 ## Calibration Results
@@ -65,6 +68,7 @@ The model rests on a **single composite feature**, so it cannot resolve matchup 
 
 | metric | value |
 |---|---|
+| `run_id` | pregame_wp_20260622 |
 | `features` | 5FRDiff |
 | `hyperparameters` | {} |
 | `training_seasons` | n/a |

@@ -1,5 +1,7 @@
 # cpoe_air_yards
 
+_Live model run: `retrain_20261201_v3/cpoe`._
+
 ## Overview
 
 The air-yards completion-probability model: the same CPOE surface as `cpoe`, but with **how far the ball actually travelled** among its inputs. It scores only the pass plays where ESPN's play text gave up a catch or target spot, and on those plays it supersedes the game-state model.
@@ -40,6 +42,8 @@ An 11-feature XGBoost **binary:logistic** completion model -- the 8 game-state f
 
 ## Metrics
 
+Scores for run `retrain_20261201_v3/cpoe`.
+
 | metric | value |
 |---|---|
 | `importance_top` | qb_hurry:831.0536, air_yards:173.4855, yards_to_goal:36.0898, pass_is_middle:21.389, down:18.7302, distance:14.2942, score_diff:12.6967, seconds_remaining:12.6353 |
@@ -73,6 +77,7 @@ Still blind to receiver separation and coverage.
 
 | metric | value |
 |---|---|
+| `run_id` | retrain_20261201_v3/cpoe |
 | `features` | down, distance, yards_to_goal, score_diff, seconds_remaining, is_home, period, passing_down, air_yards, pass_is_middle, qb_hurry |
 | `hyperparameters` | {"objective":"binary:logistic","eta":0.025,"gamma":5,"subsample":0.8,"colsample_bytree":0.8,"max_depth":4,"min_child_weight":6,"eval_metric":"logloss"} |
 | `training_seasons` | n/a |

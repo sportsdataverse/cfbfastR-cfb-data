@@ -1,5 +1,7 @@
 # Win Probability (spread)
 
+_Live model run: `retrain_20261201_v3`._
+
 ## Overview
 
 The spread-aware Win Probability model estimates the probability that the team in possession wins the game, given game state **and the pregame point spread**. It produces the `vegas_wp`-style surface; consecutive-play differences define **Win Probability Added (WPA)**.
@@ -36,18 +38,20 @@ A 13-feature XGBoost **binary:logistic** model, **760 trees**, a faithful port o
 
 **Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, **760 boosting rounds**, `eta=0.02`, `max_depth=5`, `min_child_weight=14`, `subsample=0.72`, `colsample_bytree=0.57`, `gamma=0.34` — the exact `cfbscrapR-wpa.ipynb` recipe, unchanged. No sample weights (per the cfbscrapR WPA recipe).
 
-**Evaluation.** Leave-one-season-out over 2004-2025: train on 21 seasons, predict the held-out one, pool the out-of-fold win probabilities. The calibration figure **facets by quarter** (the cfbscrapR `03-WPA-Model.R` recipe) so you can confirm calibration holds late in games, where WP is most actionable.
+**Evaluation.** Leave-one-season-out over 2004-2026: train on 22 seasons, predict the held-out one, pool the out-of-fold win probabilities. The calibration figure **facets by quarter** (the cfbscrapR `03-WPA-Model.R` recipe) so you can confirm calibration holds late in games, where WP is most actionable.
 
 
 ## Metrics
 
+Scores for run `retrain_20261201_v3`.
+
 | metric | value |
 |---|---|
-| `n` | 2219660 |
-| `logloss` | 0.3486 |
-| `brier` | 0.1135 |
-| `auc` | 0.9223 |
-| `weighted_cal_err_pooled` | 0.0147 |
+| `n` | 2336419 |
+| `logloss` | 0.3463 |
+| `brier` | 0.1127 |
+| `auc` | 0.9233 |
+| `weighted_cal_err` | 0.0036 |
 
 
 ## Calibration Results
@@ -57,7 +61,7 @@ A 13-feature XGBoost **binary:logistic** model, **760 trees**, a faithful port o
 
 ## Discussion
 
-LOSO pooled: `logloss` 0.3616, Brier 0.1182, AUC 0.9159, weighted calibration error 0.0147. The AUC near 0.92 and the sub-0.015 weighted calibration error mean the predicted win probabilities are both discriminating and well-calibrated across the whole probability range. The calibration figure facets by quarter so you can confirm calibration holds late in games (where WP is most actionable).
+LOSO pooled: `logloss` 0.3463, Brier 0.1127, AUC 0.9233, pooled weighted calibration error 0.0036. The AUC near 0.92 and the sub-0.005 weighted calibration error mean the predicted win probabilities are both discriminating and well-calibrated across the whole probability range. The calibration figure facets by quarter so you can confirm calibration holds late in games (where WP is most actionable).
 
 
 ## Feature importance
@@ -74,6 +78,7 @@ WPA — the first difference of WP — is intrinsically noisy: small per-play WP
 
 | metric | value |
 |---|---|
+| `run_id` | retrain_20261201_v3 |
 | `features` | pos_team_receives_2H_kickoff, spread_time, TimeSecsRem, adj_TimeSecsRem, ExpScoreDiff_Time_Ratio, pos_score_diff_start, down, distance, yards_to_goal, is_home, pos_team_timeouts_rem_before, def_pos_team_timeouts_rem_before, period |
 | `hyperparameters` | {"booster":"gbtree","objective":"binary:logistic","eval_metric":"logloss","eta":0.02,"gamma":0.3445502,"subsample":0.7204741,"colsample_bytree":0.5714286,"max_depth":5,"min_child_weight":14} |
 | `training_seasons` | 2004, 2026 |

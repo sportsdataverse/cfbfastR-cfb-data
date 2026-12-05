@@ -1,5 +1,7 @@
 # CPOE
 
+_Live model run: `retrain_20261201_v3/cpoe`._
+
 ## Overview
 
 The Completion Percentage Over Expected (CPOE) model estimates the probability a given pass attempt is completed (`cp`) from pre-throw game state. CPOE is the **percentage-point residual** `100 * (complete_pass - cp)`: positive when a passer completes throws a league-average passer would not. It is the CFB analogue of the nflfastR CP/CPOE surface.
@@ -36,6 +38,8 @@ An 8-feature XGBoost **binary:logistic** completion model. Lineage is the nflfas
 
 ## Metrics
 
+Scores for run `retrain_20261201_v3/cpoe`.
+
 | metric | value |
 |---|---|
 | `importance_top` | down:218.7163, passing_down:205.7232, score_diff:110.3581, is_home:69.6287, yards_to_goal:68.7419, period:55.8391, distance:51.4615, seconds_remaining:47.7535 |
@@ -65,6 +69,7 @@ Where ESPN supplies a catch/target spot (2025 onward) the **`cpoe_air_yards`** m
 
 | metric | value |
 |---|---|
+| `run_id` | retrain_20261201_v3/cpoe |
 | `features` | down, distance, yards_to_goal, score_diff, seconds_remaining, is_home, period, passing_down |
 | `hyperparameters` | {"objective":"binary:logistic","eta":0.025,"gamma":5,"subsample":0.8,"colsample_bytree":0.8,"max_depth":4,"min_child_weight":6,"eval_metric":"logloss"} |
 | `training_seasons` | n/a |

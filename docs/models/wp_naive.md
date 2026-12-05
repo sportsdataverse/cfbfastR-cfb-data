@@ -1,5 +1,7 @@
 # Win Probability (naive)
 
+_Live model run: `retrain_20261201_v3`._
+
 ## Overview
 
 The naive Win Probability model answers *given only the game state, with no betting-market information, how likely is the possession team to win?* It is the spread model's sibling — identical except it drops the spread signal — and is the right surface when a pregame spread is unavailable or when you explicitly want a market-free WP.
@@ -19,10 +21,12 @@ A 12-feature XGBoost **binary:logistic** model, **65 trees**. The feature set is
 
 **Algorithm.** XGBoost, `objective=binary:logistic`, **65 boosting rounds**, `eta=0.2`, `max_depth=4`, `subsample=0.8`, `colsample_bytree=0.8` — far fewer trees than the spread model (65 vs 760) because, without the spread, there is less structured signal to fit and the model saturates earlier.
 
-**Evaluation.** Leave-one-season-out over 2004-2025, pooled out-of-fold, faceted by quarter — the same protocol as the spread model, so the two are directly comparable.
+**Evaluation.** Leave-one-season-out over 2004-2026, pooled out-of-fold, faceted by quarter — the same protocol as the spread model, so the two are directly comparable.
 
 
 ## Metrics
+
+Scores for run `retrain_20261201_v3`.
 
 | metric | value |
 |---|---|
@@ -30,6 +34,7 @@ A 12-feature XGBoost **binary:logistic** model, **65 trees**. The feature set is
 | `logloss` | 0.3993 |
 | `brier` | 0.1325 |
 | `auc` | 0.8947 |
+| `weighted_cal_err` | 0.0038 |
 
 
 ## Calibration Results
@@ -39,7 +44,7 @@ A 12-feature XGBoost **binary:logistic** model, **65 trees**. The feature set is
 
 ## Discussion
 
-Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions (the naive variant now gets its own LOSO pass, identical in protocol to the spread model). The naive WP **correlates ~0.94 with the spread WP** and, as expected, the two **diverge most in the first quarter** — when the pregame spread carries the most information and the game state carries the least. By the fourth quarter the mean absolute gap between naive and spread WP collapses (Q1 ~0.13 vs Q4 ~0.02), because `spread_time` has decayed away and both models are reading the same near-final game state. The calibration figure facets by quarter, the same cfbscrapR recipe as the spread model.
+Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions (the naive variant now gets its own LOSO pass, identical in protocol to the spread model). The naive WP **correlates ~0.93 with the spread WP** and, as expected, the two **diverge most in the first quarter** — when the pregame spread carries the most information and the game state carries the least. By the fourth quarter the mean absolute gap between naive and spread WP collapses (Q1 ~0.16 vs Q4 ~0.02), because `spread_time` has decayed away and both models are reading the same near-final game state. The calibration figure facets by quarter, the same cfbscrapR recipe as the spread model.
 
 
 ## Feature importance
@@ -56,6 +61,7 @@ Because it ignores the market, the naive model is *less sharp* early in games: i
 
 | metric | value |
 |---|---|
+| `run_id` | retrain_20261201_v3 |
 | `features` | pos_team_receives_2H_kickoff, TimeSecsRem, adj_TimeSecsRem, ExpScoreDiff_Time_Ratio, pos_score_diff_start, down, distance, yards_to_goal, is_home, pos_team_timeouts_rem_before, def_pos_team_timeouts_rem_before, period |
 | `hyperparameters` | {"booster":"gbtree","objective":"binary:logistic","eval_metric":"logloss","eta":0.2,"gamma":0,"subsample":0.8,"colsample_bytree":0.8,"max_depth":4,"min_child_weight":1} |
 | `training_seasons` | 2004, 2026 |

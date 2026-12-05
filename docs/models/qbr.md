@@ -1,5 +1,7 @@
 # QBR
 
+_Live model run: `retrain_20261202_qbr`._
+
 ## Overview
 
 The QBR model (xQBR) estimates ESPN's raw QBR, a 0-100 quarterback rating, from the EPA components of a quarterback's game, so every quarterback-game gets a value with or without an ESPN feed. It is a per-(quarterback, game) regression onto ESPN's published raw QBR. Since the 2026-09-30 retrain it reads exactly the rows the box score serves, QB runs included, and it has no betting-line input.
@@ -34,6 +36,8 @@ A 9-feature XGBoost regression, **45 trees**, squared error. Training rows are t
 
 ## Metrics
 
+Scores for run `retrain_20261202_qbr`.
+
 | metric | value |
 |---|---|
 | `n` | 32352 |
@@ -67,6 +71,7 @@ QBR is a **bounded 0-100** target and ESPN's formula uses charting inputs we do 
 
 | metric | value |
 |---|---|
+| `run_id` | retrain_20261202_qbr |
 | `features` | qbr_epa, sack_epa, pass_epa, rush_epa, pen_epa, era0, era1, era2, era3 |
 | `hyperparameters` | {"booster":"gbtree","objective":"reg:squarederror","eta":0.1,"subsample":0.8,"colsample_bytree":0.8,"max_depth":4,"min_child_weight":1} |
 | `training_seasons` | 2004, 2025 |

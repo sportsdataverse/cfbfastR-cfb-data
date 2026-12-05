@@ -1,5 +1,7 @@
 # RB Evaluation (xREPA)
 
+_Live model run: `rb_eval_xrepa_refit_20261204`._
+
 ## Overview
 
 The RB-evaluation (xREPA) model maps a running back's per-play efficiency to an **expected** rushing EPA, isolating the back's contribution from team/context. It is an **analytic artifact** used for player evaluation and is **not bundled into sdv-py** (it ships only here, with the model program).
@@ -29,6 +31,8 @@ A `pygam` **LinearGAM(s(0) + s(1))** — two smooth splines — mapping `epa_per
 
 
 ## Metrics
+
+Scores for run `rb_eval_xrepa_refit_20261204`.
 
 | metric | value |
 |---|---|
@@ -61,6 +65,7 @@ With only 920 rusher-seasons the sample is small, so season-to-season bins can b
 
 | metric | value |
 |---|---|
+| `run_id` | rb_eval_xrepa_refit_20261204 |
 | `features` | epa_per_play, success |
 | `hyperparameters` | {} |
 | `training_seasons` | n/a |

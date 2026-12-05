@@ -75,7 +75,7 @@ def test_dry_run_uploads_nothing(tmp_path):
     # dry-run must be network-free: it must NOT probe for release existence.
     res = upload_artifacts(
         _seed(tmp_path),
-        "espn_cfb_model_artifacts",
+        "test_model_artifacts",
         "owner/repo",
         dry_run=True,
         runner=lambda args: calls.append(args),
@@ -89,7 +89,7 @@ def test_upload_invokes_runner_per_file(tmp_path):
     calls = []
     res = upload_artifacts(
         _seed(tmp_path),
-        "espn_cfb_model_artifacts",
+        "test_model_artifacts",
         "owner/repo",
         dry_run=False,
         runner=lambda args: calls.append(args),
@@ -104,14 +104,14 @@ def test_creates_release_when_missing(tmp_path):
     calls = []
     res = upload_artifacts(
         _seed(tmp_path),
-        "espn_cfb_model_artifacts",
+        "test_model_artifacts",
         "owner/repo",
         dry_run=False,
         runner=lambda args: calls.append(args),
         exists_check=lambda tag, repo: False,
     )
     # first call creates the release, then one upload per file
-    assert calls[0][:4] == ["release", "create", "espn_cfb_model_artifacts", "--repo"]
+    assert calls[0][:4] == ["release", "create", "test_model_artifacts", "--repo"]
     assert res["created_release"] is True
     assert res["uploaded"] == 4 and len(_data_calls(calls)) == 5
 
@@ -120,7 +120,7 @@ def test_skips_create_when_present(tmp_path):
     calls = []
     res = upload_artifacts(
         _seed(tmp_path),
-        "espn_cfb_model_artifacts",
+        "test_model_artifacts",
         "owner/repo",
         dry_run=False,
         runner=lambda args: calls.append(args),
@@ -192,7 +192,7 @@ def test_losing_the_create_race_is_a_success(tmp_path):
 
     res = upload_artifacts(
         _seed(tmp_path),
-        "espn_cfb_model_artifacts",
+        "test_model_artifacts",
         "owner/repo",
         dry_run=False,
         runner=runner,
@@ -212,7 +212,7 @@ def test_a_failed_create_of_a_still_missing_release_propagates(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         upload_artifacts(
             _seed(tmp_path),
-            "espn_cfb_model_artifacts",
+            "test_model_artifacts",
             "owner/repo",
             dry_run=False,
             runner=runner,
@@ -249,3 +249,41 @@ def test_stage_bundle_renames_and_rebuilds_the_manifest(tmp_path):
     assert m["assets"]["wp_ot_reach.ubj"] == {"sha256": "keep", "bytes": 2}
     assert bundle_name("qbr.gate.json") == "qbr_model.gate.json"
     assert bundle_name("wp_spread.json") == "wp_spread.card.json"
+
+
+def test_artifacts_cli_defaults_to_the_bundle_tag():
+    """`artifacts` without --tag targets cfb_model_artifacts, the one tag cfbfastR and sdv-py read."""
+    from cfb_model_build.cfb_model_publish.cli import build_parser
+
+    args = build_parser().parse_args(["artifacts", "--artifacts", "artifacts"])
+    assert args.tag == "cfb_model_artifacts"
+
+
+def test_artifacts_cli_refuses_the_bundle_tag_without_a_manifest(tmp_path):
+    """A raw run (trainer names, no MANIFEST rebuild) must never reach the bundle tag."""
+    from cfb_model_build.cfb_model_publish.cli import main
+
+    (tmp_path / "wp_spread.ubj").write_bytes(b"x")
+    with pytest.raises(ValueError, match="--bundle-manifest"):
+        main(["artifacts", "--artifacts", str(tmp_path), "--dry-run"])
+
+
+def test_upload_refuses_the_retired_tag(tmp_path):
+    with pytest.raises(ValueError, match="retired"):
+        upload_artifacts(tmp_path, "espn_cfb_model_artifacts", "o/r", dry_run=True)
+
+
+@pytest.mark.parametrize("bad,rc", [([], 0), (["ep_model.ubj"], 1)])
+def test_bundle_publish_verifies_and_fails_on_a_stale_manifest(monkeypatch, tmp_path, bad, rc):
+    """A real bundle publish re-checks every asset against MANIFEST.json and exits 1 on a mismatch."""
+    from cfb_model_build.cfb_model_publish import cli
+
+    staged = [tmp_path / "ep_model.ubj", tmp_path / "MANIFEST.json"]
+    monkeypatch.setattr(cli, "stage_bundle", lambda *a: staged)
+    monkeypatch.setattr(cli, "upload_artifacts", lambda *a, **k: {"uploaded": 2, "files": staged, "tag": a[1]})
+    calls = []
+    monkeypatch.setattr(cli, "verify_bundle", lambda tag, repo: calls.append(tag) or bad)
+    m = tmp_path / "prev.json"
+    m.write_text("{}")
+    assert cli.main(["artifacts", "--artifacts", str(tmp_path), "--bundle-manifest", str(m)]) == rc
+    assert calls == ["cfb_model_artifacts"]

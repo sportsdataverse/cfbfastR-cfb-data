@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     a = sub.add_parser("artifacts")
     a.add_argument("--artifacts", required=True)
-    a.add_argument("--tag", default="espn_cfb_model_artifacts")
+    a.add_argument("--tag", default=BUNDLE_TAG)
     a.add_argument("--repo", default="sportsdataverse/sportsdataverse-data")
     a.add_argument("--dry-run", action="store_true")
     a.add_argument(
@@ -106,6 +106,12 @@ def main(argv=None) -> int:
             + created
             + (" (dry-run)" if args.dry_run else "")
         )
+        if files is not None and not args.dry_run:
+            # a run that died before MANIFEST.json, or kept a stale entry, fails here
+            bad = verify_bundle(args.tag, args.repo)
+            print(f"verify {args.repo}:{args.tag}: " + (f"MISMATCH {bad}" if bad else "every asset matches MANIFEST.json"))
+            if bad:
+                return 1
     elif args.cmd == "ratings":
         results = build_ratings(_seasons(args.seasons), args.out)
         write_ratings_card(results, args.out)

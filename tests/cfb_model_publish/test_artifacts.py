@@ -249,3 +249,11 @@ def test_stage_bundle_renames_and_rebuilds_the_manifest(tmp_path):
     assert m["assets"]["wp_ot_reach.ubj"] == {"sha256": "keep", "bytes": 2}
     assert bundle_name("qbr.gate.json") == "qbr_model.gate.json"
     assert bundle_name("wp_spread.json") == "wp_spread.card.json"
+
+
+def test_artifacts_cli_defaults_to_the_bundle_tag():
+    """`artifacts` without --tag targets cfb_model_artifacts, the one tag cfbfastR and sdv-py read."""
+    from cfb_model_build.cfb_model_publish.cli import build_parser
+
+    args = build_parser().parse_args(["artifacts", "--artifacts", "artifacts"])
+    assert args.tag == "cfb_model_artifacts"

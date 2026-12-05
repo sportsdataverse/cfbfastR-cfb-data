@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     a = sub.add_parser("artifacts")
     a.add_argument("--artifacts", required=True)
-    a.add_argument("--tag", default="espn_cfb_model_artifacts")
+    a.add_argument("--tag", default=BUNDLE_TAG)
     a.add_argument("--repo", default="sportsdataverse/sportsdataverse-data")
     a.add_argument("--dry-run", action="store_true")
     a.add_argument(

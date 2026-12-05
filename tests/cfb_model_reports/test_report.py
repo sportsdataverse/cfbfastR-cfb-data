@@ -98,3 +98,22 @@ def test_fmt_cell_none():
 
 def test_fmt_cell_pipe_escaped():
     assert _fmt_cell("has|pipe") == "has\\|pipe"
+
+
+def test_render_names_the_run_id_under_title_and_in_metrics():
+    """A report with a run_id names it under the title and at the head of Metrics; none without."""
+    r = ModelReport(
+        model_type="ep",
+        title="Expected Points (EP)",
+        metrics={"n": 3},
+        figures=[],
+        provenance={"run_id": "retrain_20261201_v3"},
+        run_id="retrain_20261201_v3",
+    )
+    md = render_model_report(r)
+    assert "_Live model run: `retrain_20261201_v3`._" in md.split("## ", 1)[0]
+    metrics = md.split("## Metrics", 1)[1].split("## ", 1)[0]
+    assert "Scores for run `retrain_20261201_v3`." in metrics
+    assert "| `run_id` | retrain_20261201_v3 |" in md.split("## Provenance", 1)[1]
+    r.run_id = ""
+    assert "run `" not in render_model_report(r)

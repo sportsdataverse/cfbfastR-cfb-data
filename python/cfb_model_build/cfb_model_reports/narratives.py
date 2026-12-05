@@ -181,17 +181,17 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "`{0:+7, 1:-7, 2:+3, 3:-3, 4:+2, 5:-2, 6:0}`. The recipe is a faithful port of the "
             "cfbscrapR / `keepers` EP model. Features: `TimeSecsRem`, `yards_to_goal`, "
             "`distance`, one-hot `down_1..down_4`, and `pos_score_diff_start`. Retrained on the "
-            "**full 2004-2025 history (2,219,607 plays)** with the shipped hyperparameters "
+            "**full 2004-2026 history (2,336,419 plays)** with the shipped hyperparameters "
             "unchanged."
         ),
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions — for "
             "each season we train on every *other* season and predict the held-out one, so the "
-            "numbers are honest out-of-sample. Pooled `mlogloss` 1.2333 and top-1 accuracy "
-            "0.4997 are strong for a 7-way score-outcome problem where the modal outcome (no "
+            "numbers are honest out-of-sample. Pooled `mlogloss` and top-1 accuracy (Metrics "
+            "table) are strong for a 7-way score-outcome problem where the modal outcome (no "
             "score / TD-for) is inherently noisy. The headline calibration number is the "
             "**EP calibration MAE of 0.014 points**: binned predicted EP tracks realized "
-            "next-score value almost exactly (`mean_pred_EP == mean_realized == 1.689`). The "
+            "next-score value almost exactly (`mean_pred_EP == mean_realized == 1.693`). The "
             "calibration figure plots binned predicted EP against realized next-score value "
             "against the y=x line."
         ),
@@ -228,7 +228,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "7 class probabilities are dotted with the point map `{0:+7, 1:-7, 2:+3, 3:-3, 4:+2, "
             "5:-2, 6:0}` to produce a scalar EP.\n\n"
             "**Evaluation.** Honest **leave-one-season-out (LOSO)** cross-validation: for each of "
-            "the 22 seasons (2004-2025) we retrain on the *other* 21 seasons and predict the "
+            "the 23 seasons (2004-2026) we retrain on the *other* 22 seasons and predict the "
             "held-out one, then pool the out-of-fold predictions. No play is ever scored by a "
             "model that saw its season in training."
         ),
@@ -257,8 +257,8 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "`pos_team_receives_2H_kickoff`."
         ),
         discussion=(
-            "LOSO pooled: `logloss` 0.3616, Brier 0.1182, AUC 0.9159, weighted calibration "
-            "error 0.0147. The AUC near 0.92 and the sub-0.015 weighted calibration error mean "
+            "LOSO pooled: `logloss` 0.3463, Brier 0.1127, AUC 0.9233, pooled weighted calibration "
+            "error 0.0036. The AUC near 0.92 and the sub-0.005 weighted calibration error mean "
             "the predicted win probabilities are both discriminating and well-calibrated across "
             "the whole probability range. The calibration figure facets by quarter so you can "
             "confirm calibration holds late in games (where WP is most actionable)."
@@ -299,7 +299,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "`subsample=0.72`, `colsample_bytree=0.57`, `gamma=0.34` — the exact "
             "`cfbscrapR-wpa.ipynb` recipe, unchanged. No sample weights (per the cfbscrapR WPA "
             "recipe).\n\n"
-            "**Evaluation.** Leave-one-season-out over 2004-2025: train on 21 seasons, predict "
+            "**Evaluation.** Leave-one-season-out over 2004-2026: train on 22 seasons, predict "
             "the held-out one, pool the out-of-fold win probabilities. The calibration figure "
             "**facets by quarter** (the cfbscrapR `03-WPA-Model.R` recipe) so you can confirm "
             "calibration holds late in games, where WP is most actionable."
@@ -329,10 +329,10 @@ NARRATIVES: dict[str, ModelNarrative] = {
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions (the "
             "naive variant now gets its own LOSO pass, identical in protocol to the spread "
-            "model). The naive WP **correlates ~0.94 with the spread WP** and, as expected, the "
+            "model). The naive WP **correlates ~0.93 with the spread WP** and, as expected, the "
             "two **diverge most in the first quarter** — when the pregame spread carries the most "
             "information and the game state carries the least. By the fourth quarter the mean "
-            "absolute gap between naive and spread WP collapses (Q1 ~0.13 vs Q4 ~0.02), because "
+            "absolute gap between naive and spread WP collapses (Q1 ~0.16 vs Q4 ~0.02), because "
             "`spread_time` has decayed away and both models are reading the same near-final game "
             "state. The calibration figure facets by quarter, the same cfbscrapR recipe as the "
             "spread model."
@@ -358,7 +358,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "`eta=0.2`, `max_depth=4`, `subsample=0.8`, `colsample_bytree=0.8` — far fewer trees "
             "than the spread model (65 vs 760) because, without the spread, there is less "
             "structured signal to fit and the model saturates earlier.\n\n"
-            "**Evaluation.** Leave-one-season-out over 2004-2025, pooled out-of-fold, faceted by "
+            "**Evaluation.** Leave-one-season-out over 2004-2026, pooled out-of-fold, faceted by "
             "quarter — the same protocol as the spread model, so the two are directly comparable."
         ),
         importance=(
@@ -563,14 +563,14 @@ NARRATIVES: dict[str, ModelNarrative] = {
         ),
         recipe=(
             "A **1-feature** XGBoost **binary:logistic** make-probability model over "
-            "**42,589 attempts** (~73% make rate), **60 trees**. Distance is everything — with one "
+            "**44,835 attempts** (~73% make rate), **60 trees**. Distance is everything — with one "
             "feature the model *is* the empirical make-rate-by-distance curve, smoothed by the "
-            "boosting. LOSO weighted calibration error is **0.0085**: binned predicted make "
-            "probability equals the empirical make rate to three decimals at every distance."
+            "boosting. LOSO weighted calibration error is **0.0063**: binned predicted make "
+            "probability is within about 0.006 of the empirical make rate on average."
         ),
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over "
-            "2004-2025. The headline number is the **weighted calibration error of 0.0085** — the "
+            "2004-2026. The headline number is the **weighted calibration error of 0.0063** — the "
             "predicted make probabilities are essentially exact across the whole distance range. "
             "The calibration figure bins the predicted make probability into 0.05 buckets and "
             "plots it against the empirical make rate (point size = n, y=x reference); because the "
@@ -595,13 +595,14 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "**60 boosting rounds**, `max_depth=3`, `eta=0.1`, `subsample=0.8`, "
             "`min_child_weight=30`. The predicted probability is the make probability; the "
             "fourth-down FG expected value is `3 * P(make)`.\n\n"
-            "**Evaluation.** Leave-one-season-out over 2004-2025 (42,589 attempts): train on the "
+            "**Evaluation.** Leave-one-season-out over 2004-2026 (44,835 attempts): train on the "
             "other seasons, predict the held-out one, pool the out-of-fold make probabilities. The "
-            "pooled weighted calibration error is **0.0085** — predicted equals actual to three "
-            "decimals at every distance.\n\n"
-            "**Rule-era variant (adopted, modest).** Adding the one-hot era dummies "
-            "(`era0..era3`) gives a small but consistent out-of-fold gain — pooled LOSO logloss "
-            "**0.5258 → 0.5240**. Shipped side-by-side as `fg_era.ubj` (yards_to_goal + era0..era3)."
+            "pooled weighted calibration error is **0.0063** — predicted tracks actual to within "
+            "about 0.006 on average across distances.\n\n"
+            "**Rule-era variant (June 2026 study).** Adding the one-hot era dummies "
+            "(`era0..era3`) gave a small but consistent out-of-fold gain — pooled LOSO logloss "
+            "**0.5258 → 0.5240**. `fg_era.ubj` (yards_to_goal + era0..era3) was not retrained in "
+            "this run; the numbers above are for the distance-only model."
         ),
         importance=(
             "There is only one feature, so importance is trivial: `yards_to_goal` carries 100% of "
@@ -619,14 +620,14 @@ NARRATIVES: dict[str, ModelNarrative] = {
         ),
         recipe=(
             "A **7-feature** XGBoost **binary:logistic** dropback-probability model over "
-            "**1.9M scrimmage plays** (1,902,317 rows), **150 trees**. Features are the pre-snap "
+            "**2.0M scrimmage plays** (2,012,943 rows), **150 trees**. Features are the pre-snap "
             "situation: `down`, `distance`, `yards_to_goal`, `pos_score_diff`, `TimeSecsRem`, "
-            "`era`, `period`. **Down dominates** by gain (830) — down/distance is the backbone of "
-            "play-calling tendency. LOSO weighted calibration error is **0.0073**."
+            "`era`, `period`. **Distance leads** by gain (882), then down (651) — down/distance is the backbone of "
+            "play-calling tendency. LOSO weighted calibration error is **0.0072**."
         ),
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over "
-            "2004-2025. The pooled **weighted calibration error is 0.0073** — predicted P(pass) "
+            "2004-2026. The pooled **weighted calibration error is 0.0072** — predicted P(pass) "
             "tracks the empirical pass rate tightly across the probability range. The calibration "
             "figure **facets by down** (the xPass analogue of the WP quarter facets), so you can "
             "confirm calibration holds on each down — including the obvious-passing-down tails "
@@ -638,7 +639,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "personnel, formation, motion, or no-huddle signal**, so it captures the "
             "situation-explainable part of tendency only. Two offenses in identical game state get "
             "the same xpass; the *team* tendency lives in `pass_oe`, not in xpass itself. `era` "
-            "contributes the least (gain 26) — it is a coarse rule-era level shift, not a strong "
+            "contributes the least (gain 27) — it is a coarse rule-era level shift, not a strong "
             "driver."
         ),
         features=(
@@ -646,15 +647,15 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "`is_pass` (dropback).\n\n"
             "| Feature | Type | What it encodes |\n"
             "|---|---|---|\n"
-            "| `down` | numeric | Current down — **the dominant tendency driver** (gain 830). |\n"
-            "| `distance` | numeric | Yards to go — second by gain (592); long-distance ⇒ pass. |\n"
-            "| `period` | numeric | Quarter (gain 381); late-game script shifts tendency. |\n"
-            "| `pos_score_diff` | numeric | Possession-team score differential (gain 240); trailing "
+            "| `down` | numeric | Current down — second by gain (651). |\n"
+            "| `distance` | numeric | Yards to go — **the top tendency driver** by gain (882); long-distance ⇒ pass. |\n"
+            "| `period` | numeric | Quarter (gain 388); late-game script shifts tendency. |\n"
+            "| `pos_score_diff` | numeric | Possession-team score differential (gain 277); trailing "
             "teams pass. |\n"
             "| `TimeSecsRem` | numeric | Seconds remaining in the half (gain 214). |\n"
-            "| `yards_to_goal` | numeric | Field position (gain 174); red-zone/own-territory "
+            "| `yards_to_goal` | numeric | Field position (gain 173); red-zone/own-territory "
             "tendency. |\n"
-            "| `era` | ordinal | CFB rule era (gain 26); a coarse level shift in pass rate. |\n"
+            "| `era` | ordinal | CFB rule era (gain 27); a coarse level shift in pass rate. |\n"
         ),
         model=(
             "**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, "
@@ -662,13 +663,13 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "`colsample_bytree=0.8`, `min_child_weight=20`. The predicted probability is "
             "`xpass`; **`pass_oe = 100 * (pass - xpass)`** is the pass-rate-over-expected "
             "residual.\n\n"
-            "**Evaluation.** Leave-one-season-out over 2004-2025 (1.9M plays): train on the other "
+            "**Evaluation.** Leave-one-season-out over 2004-2026 (2.0M plays): train on the other "
             "seasons, predict the held-out one, pool the out-of-fold probabilities. Pooled "
-            "weighted calibration error **0.0073**; the calibration figure facets by down."
+            "weighted calibration error **0.0072**; the calibration figure facets by down."
         ),
         importance=(
-            "By XGBoost gain: **`down` (830) ≫ `distance` (592) > `period` (381) > "
-            "`pos_score_diff` (240) > `TimeSecsRem` (214) > `yards_to_goal` (174) > `era` (26)**. "
+            "By XGBoost gain: **`distance` (882) > `down` (651) > `period` (388) > "
+            "`pos_score_diff` (277) > `TimeSecsRem` (214) > `yards_to_goal` (173) > `era` (27)**. "
             "Down/distance carries the model — exactly the situational backbone of play-calling "
             "tendency — with score/clock/field-position refining it and the rule-era contributing "
             "a small level shift."
@@ -679,32 +680,32 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "The two-point-conversion model estimates the probability a two-point attempt "
             "**succeeds**, given game context. It powers the **go-for-2 vs. extra-point** decision "
             "(`add_2pt_probs`): the model's success probability times two points is compared "
-            "against the extra-point expected value, where the XP make rate is the empirical CFB "
-            "rate **0.9851**."
+            "against the extra-point expected value, using sdv-py's fixed XP make rate **0.9851** "
+            "(`_XP_MAKE_PROB`; the 2025 empirical CFB rate is 0.985)."
         ),
         recipe=(
             "A **4-feature** XGBoost **binary:logistic** success-probability model over "
-            "**1,622 attempts**, **40 trees**, ~**48.2% base rate**. Features are game-context "
+            "**1,960 attempts**, **40 trees**, ~**48.9% base rate**. Features are game-context "
             "only: `posteam_spread`, `posteam_total`, `pos_score_diff`, `era`. The model is "
-            "**near-constant** — its predictions range just **0.39-0.60**, capturing slight "
+            "**near-constant** — its predictions range just **0.38-0.60**, capturing slight "
             "game-context variation around the base rate rather than the flat 0.45 cfb4th uses. "
-            "LOSO weighted calibration error is **0.028**."
+            "LOSO weighted calibration error is **0.025**."
         ),
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions. With only "
-            "1,622 attempts the surface is deliberately shallow (depth-2 trees), and the "
-            "predictions hug the **~48% base rate** (range 0.39-0.60). The pooled weighted "
-            "calibration error is **0.028** — looser than the high-volume heads, as expected from "
+            "1,960 attempts the surface is deliberately shallow (depth-2 trees), and the "
+            "predictions hug the **~49% base rate** (range 0.38-0.60). The pooled weighted "
+            "calibration error is **0.025** — looser than the high-volume heads, as expected from "
             "the tiny, noisy sample. The single-panel calibration figure bins predicted vs. actual "
             "success; it is **sparse** because the predictions are near-constant, which is the "
-            "honest picture for a 1.6K-attempt target."
+            "honest picture for a 2.0K-attempt target."
         ),
         limitations=(
-            "The sample is **tiny** (1,622 attempts), so the model is **near-constant** and cannot "
+            "The sample is **tiny** (1,960 attempts), so the model is **near-constant** and cannot "
             "resolve fine context — treat it as a slightly-context-adjusted base rate, not a sharp "
             "per-play estimate. It has **no air-yards, play-call, or personnel** inputs and no "
             "defensive context. The calibration bins are sparse by construction; the decision it "
-            "feeds (go-for-2 vs. XP) is therefore driven mostly by the ~48% level against the "
+            "feeds (go-for-2 vs. XP) is therefore driven mostly by the ~49% level against the "
             "0.9851 XP make rate, with only small game-context tilts."
         ),
         features=(
@@ -721,18 +722,18 @@ NARRATIVES: dict[str, ModelNarrative] = {
         model=(
             "**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, "
             "**40 boosting rounds**, `max_depth=2`, `eta=0.05`, `subsample=0.9`, "
-            "`min_child_weight=40` — a deliberately shallow fit for a 1,622-row target. Predictions "
-            "span just **0.39-0.60** around the **~48.2% base rate**.\n\n"
+            "`min_child_weight=40` — a deliberately shallow fit for a 1,960-row target. Predictions "
+            "span just **0.38-0.60** around the **~48.9% base rate**.\n\n"
             "**Evaluation.** Leave-one-season-out, pooled out-of-fold. Weighted calibration error "
-            "**0.028**. The single-panel calibration figure is sparse because the model is "
+            "**0.025**. The single-panel calibration figure is sparse because the model is "
             "near-constant — the faithful picture for a tiny sample. It feeds the go-for-2 vs. XP "
-            "decision against the empirical XP make rate **0.9851**."
+            "decision against sdv-py's fixed XP make rate **0.9851**."
         ),
         importance=(
-            "By XGBoost gain the game-context features (`posteam_total`, `posteam_spread`, "
-            "`pos_score_diff`) carry what little structure the 1,622-attempt sample supports, with "
-            "`era` a coarse level shift. Because the model is near-constant, no single feature "
-            "moves the prediction far from the ~48% base rate."
+            "By XGBoost gain `pos_score_diff` leads, then `posteam_total` and `posteam_spread`; "
+            "they carry what little structure the 1,960-attempt sample supports, and `era` "
+            "carries no gain (no tree splits on it). Because the model is near-constant, no single feature "
+            "moves the prediction far from the ~49% base rate."
         ),
     ),
     "pregame_wp": ModelNarrative(

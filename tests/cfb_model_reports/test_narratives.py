@@ -18,7 +18,7 @@ def test_every_narrative_has_four_nonempty_sections():
 
 def test_lineage_facts_present():
     """A few load-bearing lineage facts must appear verbatim in the prose."""
-    assert "2,219,607" in NARRATIVES["ep"].recipe
+    assert "2,336,419" in NARRATIVES["ep"].recipe
     assert "760" in NARRATIVES["wp_spread"].recipe
     assert "65 trees" in NARRATIVES["wp_naive"].recipe
     assert "45 trees" in NARRATIVES["qbr"].recipe
@@ -26,12 +26,12 @@ def test_lineage_facts_present():
     assert "4th-most-important" in NARRATIVES["fourth_down"].recipe
     assert "920 rusher-seasons" in NARRATIVES["rb_eval"].recipe
     # New heads: fg / xpass / two_pt load-bearing facts.
-    assert "42,589" in NARRATIVES["fg"].recipe
-    assert "0.0085" in NARRATIVES["fg"].recipe
-    assert "1.9M" in NARRATIVES["xpass"].recipe
+    assert "44,835" in NARRATIVES["fg"].recipe
+    assert "0.0063" in NARRATIVES["fg"].recipe
+    assert "2.0M" in NARRATIVES["xpass"].recipe
     assert "pass_oe" in NARRATIVES["xpass"].summary
-    assert "830" in NARRATIVES["xpass"].importance  # down dominates by gain
-    assert "1,622 attempts" in NARRATIVES["two_pt"].recipe
+    assert "`distance` (882)" in NARRATIVES["xpass"].importance  # distance leads by gain
+    assert "1,960 attempts" in NARRATIVES["two_pt"].recipe
     assert "0.9851" in NARRATIVES["two_pt"].summary  # XP make rate
     # Track 4 pregame WP (Five Factors) load-bearing facts.
     assert "37,774" in NARRATIVES["pregame_wp"].recipe

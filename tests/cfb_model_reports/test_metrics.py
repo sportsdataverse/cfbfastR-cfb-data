@@ -6,8 +6,10 @@ import pytest
 from cfb_model_build.cfb_model_reports.metrics import (
     binary_loso_metrics,
     compute_classification_metrics,
+    ep_class_metrics,
     ep_loso_metrics,
     provenance_from_card,
+    pts_r2,
     qbr_loso_metrics,
     rb_eval_metrics,
     wp_loso_metrics,
@@ -36,6 +38,13 @@ def test_provenance_from_card_tolerates_missing():
         "trained_date": None,
         "xgboost_version": None,
     }
+
+    # A card that names its training run leads with it.
+    p_run = provenance_from_card(
+        {"run_id": "retrain_20261201_v3", "trained_date": "2026-12-01"}
+    )
+    assert next(iter(p_run)) == "run_id"
+    assert p_run["run_id"] == "retrain_20261201_v3"
 
 
 def test_compute_classification_metrics_binary():
@@ -121,6 +130,54 @@ def test_wp_loso_metrics(tmp_path):
     assert m["n"] == 4
     assert m["logloss"] > 0 and 0 <= m["brier"] <= 1
     assert m["auc"] == 1.0  # perfectly separable
+    # bins 0.9/0.1/0.8/0.2 miss their 0/1 outcome by 0.1/0.1/0.2/0.2
+    assert m["weighted_cal_err"] == pytest.approx(0.15)
+
+
+def _ep_class_frame():
+    probs = {f"p{i}": [0.0, 0.0, 0.0] for i in range(7)}
+    probs["p2"] = [0.6, 0.7, 0.0]  # row 1 y=2 hit; row 2 y=5 miss (argmax 2)
+    probs["p5"] = [0.4, 0.3, 0.0]
+    probs["p6"] = [0.0, 0.0, 0.9]  # row 3 y=6 hit
+    probs["p0"] = [0.0, 0.0, 0.1]
+    return pl.DataFrame({"season": [2024, 2024, 2025], "y": [2, 5, 6], **probs})
+
+
+def test_ep_class_metrics(tmp_path):
+    """mlogloss and top-1 accuracy come from the per-class OOF, indexed by each row's class."""
+    lp = tmp_path / "loso_ep_class_oof.parquet"
+    _ep_class_frame().write_parquet(lp)
+    m = ep_class_metrics(lp)
+    assert m["mlogloss_pooled"] == pytest.approx(round(-(np.log(0.6) + np.log(0.3) + np.log(0.9)) / 3, 4))
+    assert m["accuracy_pooled"] == pytest.approx(round(2 / 3, 4))
+
+
+def test_ep_class_metrics_requires_aligned_rows_and_columns(tmp_path):
+    """A class OOF whose (season, y) rows differ from the EP OOF, or that lacks p0..p6, yields {}."""
+    lp = tmp_path / "loso_ep_class_oof.parquet"
+    ep = tmp_path / "loso_ep_oof.parquet"
+    _ep_class_frame().write_parquet(lp)
+    pl.DataFrame({"season": [2024, 2024, 2025], "y": [2, 5, 6]}).write_parquet(ep)
+    assert ep_class_metrics(lp, ep)  # aligned
+    pl.DataFrame({"season": [2024, 2025, 2025], "y": [2, 5, 6]}).write_parquet(ep)
+    assert ep_class_metrics(lp, ep) == {}  # season order differs
+    pl.DataFrame({"season": [2024, 2024, 2025], "y": [2, 5, 0]}).write_parquet(ep)
+    assert ep_class_metrics(lp, ep) == {}  # labels differ
+    _ep_class_frame().drop("p6").write_parquet(lp)
+    assert ep_class_metrics(lp) == {}  # missing a class column
+
+
+def test_pts_r2(tmp_path):
+    """1 - SS_res/SS_tot of the predicted margin; a perfect fit is 1."""
+    lp = tmp_path / "loso_pgwp_oof.parquet"
+    pl.DataFrame(
+        {"pred_pts": [1.0, 2.0, 3.0], "actual_pts": [1.0, 2.0, 3.0]}
+    ).write_parquet(lp)
+    assert pts_r2(lp) == 1.0
+    pl.DataFrame(
+        {"pred_pts": [2.0, 2.0, 2.0], "actual_pts": [1.0, 2.0, 3.0]}
+    ).write_parquet(lp)
+    assert pts_r2(lp) == 0.0
 
 
 def test_binary_loso_metrics(tmp_path):

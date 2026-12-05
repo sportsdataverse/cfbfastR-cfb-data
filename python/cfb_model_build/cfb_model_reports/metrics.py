@@ -127,7 +127,7 @@ def ep_class_metrics(class_oof_parquet) -> dict:
             per-class probabilities ``p0`` .. ``p6``.
 
     Returns:
-        Dict: ``mlogloss_pooled``, ``accuracy_pooled``.
+        Dict: ``n``, ``mlogloss_pooled``, ``accuracy_pooled``.
     """
     import numpy as np
     import polars as pl
@@ -137,6 +137,7 @@ def ep_class_metrics(class_oof_parquet) -> dict:
     prob = df.select([f"p{i}" for i in range(7)]).to_numpy().astype(float)
     p_true = np.clip(prob[np.arange(len(y)), y], 1e-15, 1.0)
     return {
+        "n": int(len(y)),
         "mlogloss_pooled": round(float(-np.mean(np.log(p_true))), 4),
         "accuracy_pooled": round(float(np.mean(prob.argmax(axis=1) == y)), 4),
     }

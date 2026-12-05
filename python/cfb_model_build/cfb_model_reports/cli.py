@@ -76,7 +76,14 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
             metrics.update(ep_loso_metrics(oof))
             class_oof = _art(args, "loso_ep_class_oof.parquet")
             if class_oof.exists():
-                metrics.update(ep_class_metrics(class_oof))
+                cm = ep_class_metrics(class_oof)
+                if cm.pop("n") == metrics["n"]:
+                    metrics.update(cm)
+                else:  # a class OOF from another run would print another model's numbers
+                    notes.append(
+                        "loso_ep_class_oof.parquet and loso_ep_oof.parquet differ in row count; "
+                        "pooled mlogloss/accuracy omitted."
+                    )
             if make_figs:
                 # The signature 7-class faceted calibration (cfbscrapR 02-EPA-Model.R)
                 # needs per-class softprob, persisted in loso_ep_class_oof.parquet.

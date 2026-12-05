@@ -135,19 +135,18 @@ def test_wp_loso_metrics(tmp_path):
 
 
 def test_ep_class_metrics(tmp_path):
-    """mlogloss and top-1 accuracy come from the per-class OOF, not a constant."""
+    """mlogloss and top-1 accuracy come from the per-class OOF, indexed by each row's class."""
     lp = tmp_path / "loso_ep_class_oof.parquet"
-    probs = {f"p{i}": [0.0, 0.0] for i in range(7)}
-    probs["p0"] = [0.5, 0.25]
-    probs["p1"] = [0.5, 0.75]
-    pl.DataFrame({"season": [2024, 2024], "y": [0, 0], **probs}).write_parquet(lp)
+    probs = {f"p{i}": [0.0, 0.0, 0.0] for i in range(7)}
+    probs["p2"] = [0.6, 0.7, 0.0]  # row 1 y=2 hit; row 2 y=5 miss (argmax 2)
+    probs["p5"] = [0.4, 0.3, 0.0]
+    probs["p6"] = [0.0, 0.0, 0.9]  # row 3 y=6 hit
+    probs["p0"] = [0.0, 0.0, 0.1]
+    pl.DataFrame({"season": [2024] * 3, "y": [2, 5, 6], **probs}).write_parquet(lp)
     m = ep_class_metrics(lp)
-    assert m["mlogloss_pooled"] == pytest.approx(
-        round(-(np.log(0.5) + np.log(0.25)) / 2, 4)
-    )
-    assert (
-        m["accuracy_pooled"] == 0.5
-    )  # row 1's tie resolves to class 0 (hit); row 2 picks class 1 (miss)
+    assert m["n"] == 3
+    assert m["mlogloss_pooled"] == pytest.approx(round(-(np.log(0.6) + np.log(0.3) + np.log(0.9)) / 3, 4))
+    assert m["accuracy_pooled"] == pytest.approx(round(2 / 3, 4))
 
 
 def test_pts_r2(tmp_path):

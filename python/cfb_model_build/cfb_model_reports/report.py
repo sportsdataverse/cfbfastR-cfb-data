@@ -26,6 +26,8 @@ class ModelReport:
     # importance figures under "Feature importance"; the rest under "Figures".
     calibration_figures: list = field(default_factory=list)
     importance_figures: list = field(default_factory=list)
+    # The training run the scored model came from; named under the title and in Metrics.
+    run_id: str = ""
 
 
 def _fmt_cell(v) -> str:
@@ -65,6 +67,8 @@ def render_model_report(r: ModelReport) -> str:
         A Markdown document string.
     """
     parts = [f"# {r.title}\n"]
+    if r.run_id:
+        parts.append(f"_Live model run: `{r.run_id}`._\n")
 
     # --- Overview / About -----------------------------------------------------
     if r.summary:
@@ -79,7 +83,10 @@ def render_model_report(r: ModelReport) -> str:
         parts += ["\n## Recipe & lineage\n", r.recipe + "\n"]
     if r.model:
         parts += ["\n## The model\n", r.model + "\n"]
-    parts += ["\n## Metrics\n", _metrics_table(r.metrics)]
+    parts.append("\n## Metrics\n")
+    if r.run_id:
+        parts.append(f"Scores for run `{r.run_id}`.\n")
+    parts.append(_metrics_table(r.metrics))
 
     # --- Calibration Results (the centerpiece) --------------------------------
     cal_figs = r.calibration_figures or []

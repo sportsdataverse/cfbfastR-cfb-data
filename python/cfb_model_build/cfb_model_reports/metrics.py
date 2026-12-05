@@ -6,20 +6,22 @@ def provenance_from_card(card: dict) -> dict:
     """Extract provenance fields from a model card, tolerating missing keys.
 
     Args:
-        card: Model card dict with optional keys (features, hyperparameters,
+        card: Model card dict with optional keys (run_id, features, hyperparameters,
             training_seasons, trained_date, xgboost_version).
 
     Returns:
         Dict with keys (features, hyperparameters, training_seasons, trained_date,
-        xgboost_version), using safe defaults for missing keys.
+        xgboost_version), using safe defaults for missing keys; ``run_id`` leads when
+        the card names the training run.
     """
-    return {
+    prov = {
         "features": card.get("features") or [],
         "hyperparameters": card.get("hyperparameters") or {},
         "training_seasons": card.get("training_seasons"),
         "trained_date": card.get("trained_date"),
         "xgboost_version": card.get("xgboost_version"),
     }
+    return {"run_id": card["run_id"], **prov} if card.get("run_id") else prov
 
 
 def compute_classification_metrics(y_true, y_pred) -> dict:
@@ -117,6 +119,29 @@ def ep_loso_metrics(oof_parquet) -> dict:
     }
 
 
+def ep_class_metrics(class_oof_parquet) -> dict:
+    """Pooled 7-class EP metrics from the LOSO per-class out-of-fold parquet.
+
+    Args:
+        class_oof_parquet: parquet with ``y`` (next-score class 0-6) and the
+            per-class probabilities ``p0`` .. ``p6``.
+
+    Returns:
+        Dict: ``mlogloss_pooled``, ``accuracy_pooled``.
+    """
+    import numpy as np
+    import polars as pl
+
+    df = pl.read_parquet(class_oof_parquet)
+    y = df["y"].to_numpy().astype(int)
+    prob = df.select([f"p{i}" for i in range(7)]).to_numpy().astype(float)
+    p_true = np.clip(prob[np.arange(len(y)), y], 1e-15, 1.0)
+    return {
+        "mlogloss_pooled": round(float(-np.mean(np.log(p_true))), 4),
+        "accuracy_pooled": round(float(np.mean(prob.argmax(axis=1) == y)), 4),
+    }
+
+
 def wp_loso_metrics(oof_parquet) -> dict:
     """Pooled spread-WP metrics from the LOSO out-of-fold parquet.
 
@@ -124,7 +149,7 @@ def wp_loso_metrics(oof_parquet) -> dict:
         oof_parquet: parquet with columns ``y`` (win label) and ``wp_pred``.
 
     Returns:
-        Dict: ``n``, ``logloss``, ``brier``, ``auc``.
+        Dict: ``n``, ``logloss``, ``brier``, ``auc``, ``weighted_cal_err``.
     """
     import numpy as np
     import polars as pl
@@ -137,6 +162,7 @@ def wp_loso_metrics(oof_parquet) -> dict:
         "logloss": round(_bin_logloss(y, p), 4),
         "brier": round(float(np.mean((p - y) ** 2)), 4),
         "auc": round(_auc(y, p), 4),
+        "weighted_cal_err": round(_weighted_cal_err(p, y), 4),
     }
 
 
@@ -188,7 +214,11 @@ def wp_naive_metrics(model_path, pbp_parquet, wp_oof_parquet) -> dict:
     import numpy as np
     import polars as pl
 
-    if not (Path(model_path).exists() and Path(pbp_parquet).exists() and Path(wp_oof_parquet).exists()):
+    if not (
+        Path(model_path).exists()
+        and Path(pbp_parquet).exists()
+        and Path(wp_oof_parquet).exists()
+    ):
         return {}
     try:
         import xgboost as xgb
@@ -204,14 +234,20 @@ def wp_naive_metrics(model_path, pbp_parquet, wp_oof_parquet) -> dict:
         return {}
     feats = C.WP_NAIVE_FEATURES
     source = {k: v for k, v in C.WP_SOURCE.items() if k in feats}
-    X = df_ord.select([pl.col(src).alias(name) for name, src in source.items()]).to_pandas()[feats]
+    X = df_ord.select(
+        [pl.col(src).alias(name) for name, src in source.items()]
+    ).to_pandas()[feats]
     b = xgb.Booster()
     b.load_model(str(model_path))
     p = b.predict(xgb.DMatrix(X))
     spread = oof["wp_pred"].to_numpy()
     y = oof["y"].to_numpy().astype(int)
     period_src = C.WP_SOURCE.get("period", "period")
-    period = df_ord[period_src].to_numpy() if period_src in df_ord.columns else np.zeros(len(p))
+    period = (
+        df_ord[period_src].to_numpy()
+        if period_src in df_ord.columns
+        else np.zeros(len(p))
+    )
     out = {
         "n": int(len(p)),
         "logloss": round(_bin_logloss(y, p), 4),
@@ -273,6 +309,18 @@ def binary_loso_metrics(oof_parquet, *, pred_col: str, event_col: str) -> dict:
     }
 
 
+def pts_r2(oof_parquet, *, pred_col: str = "pred_pts", actual_col: str = "actual_pts") -> float:
+    """Out-of-fold R^2 (``1 - SS_res / SS_tot``) of a predicted point margin."""
+    import numpy as np
+    import polars as pl
+
+    df = pl.read_parquet(oof_parquet)
+    a = df[actual_col].to_numpy().astype(float)
+    p = df[pred_col].to_numpy().astype(float)
+    ss_tot = float(np.sum((a - a.mean()) ** 2))
+    return round(1 - float(np.sum((a - p) ** 2)) / ss_tot, 4) if ss_tot else float("nan")
+
+
 def rb_eval_metrics(loso_parquet) -> dict:
     """Compute RB evaluation metrics from LOSO cross-validation parquet.
 
@@ -287,7 +335,11 @@ def rb_eval_metrics(loso_parquet) -> dict:
         and n (sample count).
     """
     import polars as pl
-    from cfb_model_build.rb_eval.validate import calibration_table, weighted_cal_error, weighted_r2
+    from cfb_model_build.rb_eval.validate import (
+        calibration_table,
+        weighted_cal_error,
+        weighted_r2,
+    )
 
     cv = pl.read_parquet(loso_parquet)
     tbl = calibration_table(cv)

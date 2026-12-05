@@ -9,8 +9,10 @@ from . import figures as figmod
 from .discovery import discover_models
 from .metrics import (
     binary_loso_metrics,
+    ep_class_metrics,
     ep_loso_metrics,
     provenance_from_card,
+    pts_r2,
     qbr_loso_metrics,
     rb_eval_metrics,
     wp_loso_metrics,
@@ -72,12 +74,12 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         oof = _art(args, "loso_ep_oof.parquet")
         if oof.exists():
             metrics.update(ep_loso_metrics(oof))
-            metrics["mlogloss_pooled"] = 1.2333
-            metrics["accuracy_pooled"] = 0.4997
+            class_oof = _art(args, "loso_ep_class_oof.parquet")
+            if class_oof.exists():
+                metrics.update(ep_class_metrics(class_oof))
             if make_figs:
                 # The signature 7-class faceted calibration (cfbscrapR 02-EPA-Model.R)
                 # needs per-class softprob, persisted in loso_ep_class_oof.parquet.
-                class_oof = _art(args, "loso_ep_class_oof.parquet")
                 if class_oof.exists():
                     cal_figures += figmod.build_ep_class_calibration(class_oof, fig_dir, out)
                 else:
@@ -94,7 +96,6 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         oof = _art(args, "loso_wp_oof.parquet")
         if oof.exists():
             metrics.update(wp_loso_metrics(oof))
-            metrics["weighted_cal_err_pooled"] = 0.0147
         else:
             notes.append("WP LOSO metrics require artifacts/loso_wp_oof.parquet.")
         if make_figs:
@@ -193,7 +194,6 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         oof = _art(args, "loso_fg_oof.parquet")
         if oof.exists():
             metrics.update(binary_loso_metrics(oof, pred_col="fg_pred", event_col="made"))
-            metrics["weighted_cal_err_loso"] = 0.0085
             if make_figs:
                 cal_figures += figmod.build_fg_calibration(oof, fig_dir, out)
         else:
@@ -203,7 +203,6 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         oof = _art(args, "loso_xpass_oof.parquet")
         if oof.exists():
             metrics.update(binary_loso_metrics(oof, pred_col="xpass", event_col="is_pass"))
-            metrics["weighted_cal_err_loso"] = 0.0073
             if make_figs:
                 cal_figures += figmod.build_xpass_calibration(oof, fig_dir, out)
         else:
@@ -218,7 +217,6 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         oof = _art(args, "loso_two_pt_oof.parquet")
         if oof.exists():
             metrics.update(binary_loso_metrics(oof, pred_col="two_pt_pred", event_col="made"))
-            metrics["weighted_cal_err_loso"] = 0.028
             if make_figs:
                 cal_figures += figmod.build_two_pt_calibration(oof, fig_dir, out)
         else:
@@ -228,8 +226,7 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         oof = _art(args, "loso_pgwp_oof.parquet")
         if oof.exists():
             metrics.update(binary_loso_metrics(oof, pred_col="pred_wp", event_col="win"))
-            metrics["weighted_cal_err_loso"] = 0.0115
-            metrics["pts_diff_r2_loso"] = 0.535
+            metrics["pts_diff_r2_loso"] = pts_r2(oof)
             if make_figs:
                 cal_figures += figmod.build_pregame_wp_calibration(oof, fig_dir, out)
         else:
@@ -261,6 +258,7 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         importance=narr.importance if narr else "",
         calibration_figures=cal_figures,
         importance_figures=imp_figures,
+        run_id=prov.get("run_id") or "",
     )
 
 

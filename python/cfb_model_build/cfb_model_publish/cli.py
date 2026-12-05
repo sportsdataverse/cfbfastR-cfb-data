@@ -106,6 +106,12 @@ def main(argv=None) -> int:
             + created
             + (" (dry-run)" if args.dry_run else "")
         )
+        if files is not None and not args.dry_run:
+            # a run that died before MANIFEST.json, or kept a stale entry, fails here
+            bad = verify_bundle(args.tag, args.repo)
+            print(f"verify {args.repo}:{args.tag}: " + (f"MISMATCH {bad}" if bad else "every asset matches MANIFEST.json"))
+            if bad:
+                return 1
     elif args.cmd == "ratings":
         results = build_ratings(_seasons(args.seasons), args.out)
         write_ratings_card(results, args.out)

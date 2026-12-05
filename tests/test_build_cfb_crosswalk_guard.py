@@ -24,3 +24,17 @@ def test_a_guarded_season_keeps_the_old_file_and_exits_zero(tmp_path, monkeypatc
     monkeypatch.setattr(bx, "build_schedule", lambda s: pl.DataFrame({"yahoo_game_id": pl.Series([None, None], dtype=pl.String)}))
     rc = bx.main(["-s", "2024", "-e", "2024", "--datasets", "schedule", "--out-dir", str(tmp_path)])
     assert rc == 0 and p.read_bytes() == before
+
+
+def test_carry_forward_keeps_a_value_the_source_no_longer_serves(tmp_path):
+    p = tmp_path / "cfb_schedule_crosswalk_2025.parquet"
+    built = pl.DataFrame(
+        {"yahoo_game_id": ["a", "b", None], "yahoo_global_game_id": pl.Series(["new", None, None], dtype=pl.String)}
+    )
+    assert bx.carry_forward(built, p).equals(built)  # no file yet
+    pl.DataFrame({"yahoo_game_id": ["a", "b", "z"], "yahoo_global_game_id": ["old-a", "old-b", "old-z"]}).write_parquet(p)
+    out = bx.carry_forward(built, p)
+    assert out.columns == built.columns and out.height == 3  # no row added for "z", none lost
+    assert out["yahoo_global_game_id"].to_list() == ["new", "old-b", None]  # served value wins; only nulls fill
+    no_col = built.drop("yahoo_global_game_id")
+    assert bx.carry_forward(no_col, p)["yahoo_global_game_id"].to_list() == ["old-a", "old-b", None]

@@ -97,6 +97,37 @@ def build_schedule(season: int) -> pl.DataFrame:
     return cfb_schedule_crosswalk(season)  # week omitted -> whole season
 
 
+#: Columns no live source serves any more, keyed by the id that still matches them: a rebuild keeps the
+#: published value. ``yahoo_global_game_id`` came from Yahoo's editorial scoreboard, retired 2026-11-20;
+#: shangrila has no counterpart, so the 2026-12-01 rebuilds blanked 2013-2026 until restored 2026-12-05.
+CARRY_FORWARD = {"yahoo_global_game_id": "yahoo_game_id"}
+
+
+def carry_forward(new: pl.DataFrame, path: Path) -> pl.DataFrame:
+    """Fill ``new``'s null :data:`CARRY_FORWARD` columns from the file at ``path``, matched on their key.
+
+    Only nulls are filled, so a value the source does serve always wins.
+    """
+    if not path.exists():
+        return new
+    on_disk = pl.read_parquet_schema(path)
+    for col, key in CARRY_FORWARD.items():
+        if col not in on_disk or key not in on_disk or key not in new.columns:
+            continue
+        old = pl.read_parquet(path, columns=[key, col]).drop_nulls().unique(key, keep="first")
+        if old.height == 0:
+            continue
+        assert old.schema[key] == new.schema[key], f"{key}: {old.schema[key]} on disk vs {new.schema[key]} built"
+        if col not in new.columns:
+            new = new.with_columns(pl.lit(None, dtype=old.schema[col]).alias(col))
+        new = (
+            new.join(old.rename({col: "__old"}), on=key, how="left", maintain_order="left")
+            .with_columns(pl.coalesce(col, "__old").alias(col))
+            .drop("__old")
+        )
+    return new
+
+
 def coverage_collapsed(new: pl.DataFrame, path: Path, col: str) -> bool:
     """True when ``path`` already holds ``col`` ids and ``new`` carries under half as many.
 
@@ -287,8 +318,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         if "schedule" in args.datasets:
             try:
-                sched = build_schedule(season)
                 p = args.out_dir / f"cfb_schedule_crosswalk_{season}.parquet"
+                sched = carry_forward(build_schedule(season), p)
                 if sched.height and collapsed(sched, p, "yahoo_game_id"):
                     pass
                 elif sched.height:

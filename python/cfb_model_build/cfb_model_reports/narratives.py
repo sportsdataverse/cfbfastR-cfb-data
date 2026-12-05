@@ -187,8 +187,8 @@ NARRATIVES: dict[str, ModelNarrative] = {
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions — for "
             "each season we train on every *other* season and predict the held-out one, so the "
-            "numbers are honest out-of-sample. Pooled `mlogloss` 1.2274 and top-1 accuracy "
-            "0.5017 are strong for a 7-way score-outcome problem where the modal outcome (no "
+            "numbers are honest out-of-sample. Pooled `mlogloss` and top-1 accuracy (Metrics "
+            "table) are strong for a 7-way score-outcome problem where the modal outcome (no "
             "score / TD-for) is inherently noisy. The headline calibration number is the "
             "**EP calibration MAE of 0.014 points**: binned predicted EP tracks realized "
             "next-score value almost exactly (`mean_pred_EP == mean_realized == 1.693`). The "

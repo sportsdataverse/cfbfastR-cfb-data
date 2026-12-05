@@ -11,7 +11,7 @@ repo — this repo does **no re-enrichment**, only rectangularization into parqu
 ```mermaid
 graph LR;
     A[cfbfastR-cfb-raw final JSON] --> B[cfbfastR-cfb-data];
-    B --> T1[espn_cfb_model_artifacts];
+    B --> T1[cfb_model_artifacts];
     B --> T2[espn_cfb_model_pbp];
     B --> T3[cfb_ratings];
     B --> T4[cfb_recruiting_proj];

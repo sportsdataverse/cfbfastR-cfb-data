@@ -257,3 +257,12 @@ def test_artifacts_cli_defaults_to_the_bundle_tag():
 
     args = build_parser().parse_args(["artifacts", "--artifacts", "artifacts"])
     assert args.tag == "cfb_model_artifacts"
+
+
+def test_artifacts_cli_refuses_the_bundle_tag_without_a_manifest(tmp_path):
+    """A raw run (trainer names, no MANIFEST rebuild) must never reach the bundle tag."""
+    from cfb_model_build.cfb_model_publish.cli import main
+
+    (tmp_path / "wp_spread.ubj").write_bytes(b"x")
+    with pytest.raises(SystemExit, match="--bundle-manifest"):
+        main(["artifacts", "--artifacts", str(tmp_path), "--dry-run"])

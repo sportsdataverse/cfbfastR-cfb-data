@@ -37,10 +37,6 @@ _RELEASE_BODY = {
     "cfb_model_artifacts": (
         "CFB model bundle read by cfbfastR and sportsdataverse-py: boosters, cards, MANIFEST.json."
     ),
-    "espn_cfb_model_artifacts": (
-        "Retired: only fd_model.ubj, for the sportsdataverse-py <= 0.2.0b1 fallback. "
-        "All CFB models live on cfb_model_artifacts."
-    ),
     "espn_cfb_model_pbp": (
         "College Football model play-by-play (EP/WP/QBR enriched; Python-built)."
     ),
@@ -261,6 +257,11 @@ def upload_artifacts(
             ``espn_cfb_model_pbp``): its ``timestamp.txt`` dates model_pbp,
             and restamping it would claim that dataset moved.
     """
+    if tag in RETIRED_TAGS:
+        raise ValueError(f"{tag} is retired: every CFB model publishes to {BUNDLE_TAG}")
+    if tag == BUNDLE_TAG and files is None:
+        # raw trainer names would clobber live bundle boosters and leave MANIFEST.json stale
+        raise ValueError(f"{BUNDLE_TAG} takes a staged bundle only (stage_bundle / --bundle-manifest)")
     if runner is None and not dry_run:
         # the real transport: never publish from an sdv-py that main no longer pins
         from cfb_data_build.pin_guard import require_current_pin
@@ -307,6 +308,8 @@ def upload_artifacts(
 # espn_cfb_model_artifacts: bundle names (<stem>.card.json, ep_model / qbr_model) and a
 # MANIFEST.json whose every entry is derived from the file itself (cfbfastR-cfb-data#154).
 BUNDLE_TAG = "cfb_model_artifacts"
+#: holds only fd_model.ubj for the sportsdataverse-py <= 0.2.0b1 fallback; never published to
+RETIRED_TAGS = frozenset({"espn_cfb_model_artifacts"})
 #: trainer stem -> bundle stem; every other model keeps its stem
 BUNDLE_STEM = {"ep": "ep_model", "qbr": "qbr_model"}
 

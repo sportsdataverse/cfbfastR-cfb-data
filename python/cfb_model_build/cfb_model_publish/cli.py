@@ -93,9 +93,6 @@ def main(argv=None) -> int:
         print(f"verify {args.repo}:{args.tag}: " + (f"MISMATCH {bad}" if bad else "every asset matches MANIFEST.json"))
         return 1 if bad else 0
     if args.cmd == "artifacts":
-        if args.tag == BUNDLE_TAG and not args.bundle_manifest:
-            # raw trainer names would clobber live bundle boosters and leave MANIFEST.json stale
-            raise SystemExit(f"{BUNDLE_TAG} is the bundle cfbfastR and sdv-py read: pass --bundle-manifest")
         files = None
         if args.bundle_manifest:
             files = stage_bundle(args.artifacts, args.stage_dir, args.bundle_manifest)

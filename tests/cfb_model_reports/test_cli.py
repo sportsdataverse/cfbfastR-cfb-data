@@ -21,6 +21,7 @@ def test_main_writes_reports_and_index(tmp_path):
                 "target": "unadjusted_epa",
                 "features": ["epa_per_play", "success"],
                 "trained_date": "2026-06-17",
+                "run_id": "rb_test_run",
             }
         )
     )
@@ -38,6 +39,9 @@ def test_main_writes_reports_and_index(tmp_path):
     assert "## Overview" in body and "## Recipe & lineage" in body
     assert "## Discussion" in body and "## Limitations" in body
     assert "xREPA" in body
+    # The card run_id reaches the report: under the title and at the head of Metrics.
+    assert "_Live model run: `rb_test_run`._" in body
+    assert "Scores for run `rb_test_run`." in body
 
 
 def test_no_figures_flag_parses():

@@ -680,8 +680,8 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "The two-point-conversion model estimates the probability a two-point attempt "
             "**succeeds**, given game context. It powers the **go-for-2 vs. extra-point** decision "
             "(`add_2pt_probs`): the model's success probability times two points is compared "
-            "against the extra-point expected value, where the XP make rate is the empirical CFB "
-            "rate **0.9735** (57,209 attempts, 2004-2026)."
+            "against the extra-point expected value, using sdv-py's fixed XP make rate **0.9851** "
+            "(`_XP_MAKE_PROB`; the 2025 empirical CFB rate is 0.985)."
         ),
         recipe=(
             "A **4-feature** XGBoost **binary:logistic** success-probability model over "
@@ -706,7 +706,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "per-play estimate. It has **no air-yards, play-call, or personnel** inputs and no "
             "defensive context. The calibration bins are sparse by construction; the decision it "
             "feeds (go-for-2 vs. XP) is therefore driven mostly by the ~49% level against the "
-            "0.9735 XP make rate, with only small game-context tilts."
+            "0.9851 XP make rate, with only small game-context tilts."
         ),
         features=(
             "**4 features**; one row per two-point attempt. The binary label is "
@@ -727,12 +727,12 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "**Evaluation.** Leave-one-season-out, pooled out-of-fold. Weighted calibration error "
             "**0.025**. The single-panel calibration figure is sparse because the model is "
             "near-constant — the faithful picture for a tiny sample. It feeds the go-for-2 vs. XP "
-            "decision against the empirical XP make rate **0.9735**."
+            "decision against sdv-py's fixed XP make rate **0.9851**."
         ),
         importance=(
-            "By XGBoost gain the game-context features (`posteam_total`, `posteam_spread`, "
-            "`pos_score_diff`) carry what little structure the 1,960-attempt sample supports, with "
-            "`era` a coarse level shift. Because the model is near-constant, no single feature "
+            "By XGBoost gain `pos_score_diff` leads, then `posteam_total` and `posteam_spread`; "
+            "they carry what little structure the 1,960-attempt sample supports, and `era` "
+            "carries no gain (no tree splits on it). Because the model is near-constant, no single feature "
             "moves the prediction far from the ~49% base rate."
         ),
     ),

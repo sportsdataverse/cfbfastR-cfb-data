@@ -134,19 +134,37 @@ def test_wp_loso_metrics(tmp_path):
     assert m["weighted_cal_err"] == pytest.approx(0.15)
 
 
-def test_ep_class_metrics(tmp_path):
-    """mlogloss and top-1 accuracy come from the per-class OOF, indexed by each row's class."""
-    lp = tmp_path / "loso_ep_class_oof.parquet"
+def _ep_class_frame():
     probs = {f"p{i}": [0.0, 0.0, 0.0] for i in range(7)}
     probs["p2"] = [0.6, 0.7, 0.0]  # row 1 y=2 hit; row 2 y=5 miss (argmax 2)
     probs["p5"] = [0.4, 0.3, 0.0]
     probs["p6"] = [0.0, 0.0, 0.9]  # row 3 y=6 hit
     probs["p0"] = [0.0, 0.0, 0.1]
-    pl.DataFrame({"season": [2024] * 3, "y": [2, 5, 6], **probs}).write_parquet(lp)
+    return pl.DataFrame({"season": [2024, 2024, 2025], "y": [2, 5, 6], **probs})
+
+
+def test_ep_class_metrics(tmp_path):
+    """mlogloss and top-1 accuracy come from the per-class OOF, indexed by each row's class."""
+    lp = tmp_path / "loso_ep_class_oof.parquet"
+    _ep_class_frame().write_parquet(lp)
     m = ep_class_metrics(lp)
-    assert m["n"] == 3
     assert m["mlogloss_pooled"] == pytest.approx(round(-(np.log(0.6) + np.log(0.3) + np.log(0.9)) / 3, 4))
     assert m["accuracy_pooled"] == pytest.approx(round(2 / 3, 4))
+
+
+def test_ep_class_metrics_requires_aligned_rows_and_columns(tmp_path):
+    """A class OOF whose (season, y) rows differ from the EP OOF, or that lacks p0..p6, yields {}."""
+    lp = tmp_path / "loso_ep_class_oof.parquet"
+    ep = tmp_path / "loso_ep_oof.parquet"
+    _ep_class_frame().write_parquet(lp)
+    pl.DataFrame({"season": [2024, 2024, 2025], "y": [2, 5, 6]}).write_parquet(ep)
+    assert ep_class_metrics(lp, ep)  # aligned
+    pl.DataFrame({"season": [2024, 2025, 2025], "y": [2, 5, 6]}).write_parquet(ep)
+    assert ep_class_metrics(lp, ep) == {}  # season order differs
+    pl.DataFrame({"season": [2024, 2024, 2025], "y": [2, 5, 0]}).write_parquet(ep)
+    assert ep_class_metrics(lp, ep) == {}  # labels differ
+    _ep_class_frame().drop("p6").write_parquet(lp)
+    assert ep_class_metrics(lp) == {}  # missing a class column
 
 
 def test_pts_r2(tmp_path):

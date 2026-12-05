@@ -32,7 +32,7 @@ def test_lineage_facts_present():
     assert "pass_oe" in NARRATIVES["xpass"].summary
     assert "`distance` (882)" in NARRATIVES["xpass"].importance  # distance leads by gain
     assert "1,960 attempts" in NARRATIVES["two_pt"].recipe
-    assert "0.9735" in NARRATIVES["two_pt"].summary  # XP make rate
+    assert "0.9851" in NARRATIVES["two_pt"].summary  # XP make rate
     # Track 4 pregame WP (Five Factors) load-bearing facts.
     assert "37,774" in NARRATIVES["pregame_wp"].recipe
     assert "5FRDiff" in NARRATIVES["pregame_wp"].summary

@@ -119,25 +119,34 @@ def ep_loso_metrics(oof_parquet) -> dict:
     }
 
 
-def ep_class_metrics(class_oof_parquet) -> dict:
+def ep_class_metrics(class_oof_parquet, ep_oof_parquet=None) -> dict:
     """Pooled 7-class EP metrics from the LOSO per-class out-of-fold parquet.
 
     Args:
         class_oof_parquet: parquet with ``y`` (next-score class 0-6) and the
             per-class probabilities ``p0`` .. ``p6``.
+        ep_oof_parquet: optional ``loso_ep_oof.parquet``; when given, its ``season`` and
+            ``y`` rows must line up with the class OOF (same corpus, same order).
 
     Returns:
-        Dict: ``n``, ``mlogloss_pooled``, ``accuracy_pooled``.
+        Dict: ``mlogloss_pooled``, ``accuracy_pooled`` — or ``{}`` when a column is
+        missing or the rows do not line up with ``ep_oof_parquet``.
     """
     import numpy as np
     import polars as pl
 
     df = pl.read_parquet(class_oof_parquet)
+    if any(c not in df.columns for c in ("season", "y", *(f"p{i}" for i in range(7)))):
+        return {}
+    if ep_oof_parquet is not None:
+        ep = pl.read_parquet(ep_oof_parquet, columns=["season", "y"])
+        for c in ("season", "y"):
+            if not np.array_equal(ep[c].to_numpy().astype(int), df[c].to_numpy().astype(int)):
+                return {}
     y = df["y"].to_numpy().astype(int)
     prob = df.select([f"p{i}" for i in range(7)]).to_numpy().astype(float)
     p_true = np.clip(prob[np.arange(len(y)), y], 1e-15, 1.0)
     return {
-        "n": int(len(y)),
         "mlogloss_pooled": round(float(-np.mean(np.log(p_true))), 4),
         "accuracy_pooled": round(float(np.mean(prob.argmax(axis=1) == y)), 4),
     }

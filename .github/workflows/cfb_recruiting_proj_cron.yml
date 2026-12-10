@@ -98,7 +98,28 @@ jobs:
           echo "SEASONS=$SEASONS" >> $GITHUB_ENV
           echo "building cfb_recruiting_proj for seasons: $SEASONS"
 
+      # The target season's features (team talent + returning production) are published
+      # months after this cron first targets it: the December run aims at next season,
+      # whose inputs do not exist yet, and the builder rightly refuses the empty tag.
+      # A scheduled run with no inputs yet is "nothing to do", not a failure; a dispatch
+      # still goes to the builder and fails loudly.
+      - name: Check the target season's inputs are published
+        if: github.event_name == 'schedule'
+        run: |
+          uv run --no-sync python -c "
+          import os, warnings
+          warnings.simplefilter('ignore')
+          from sportsdataverse.cfb.cfb_loaders import load_cfb_returning_production, load_cfb_team_talent
+          seasons = [int(s) for s in os.environ['SEASONS'].split(',')]
+          missing = [s for s in seasons
+                     if load_cfb_team_talent([s]).height == 0 or load_cfb_returning_production([s]).height == 0]
+          if missing:
+              print(f'::notice::cfb_recruiting_proj: talent or returning production for {missing} is not published yet: nothing to build')
+              open(os.environ['GITHUB_ENV'], 'a').write('SKIP_BUILD=1\n')
+          "
+
       - name: Build + publish cfb_recruiting_proj ${{ env.SEASONS }}
+        if: env.SKIP_BUILD != '1'
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
         run: |

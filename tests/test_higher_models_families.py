@@ -15,6 +15,7 @@ import polars as pl
 from cfb_data_build.team_summaries import (
     _add_turnover_luck,
     _havoc_and_expected_turnovers,
+    _luck,
 )
 from cfb_model_build.cfb_higher_models.data import feature_columns
 from cfb_model_build.cfb_higher_models.train_game import (
@@ -54,9 +55,12 @@ def _summary_columns() -> set[str]:
     # the whole-team extras built outside _summarize_team / _drives: havoc EPA, expected
     # turnovers and turnover luck (the luck step also needs the actual counts)
     extras = _havoc_and_expected_turnovers(_team_off()).with_columns(
-        turnovers_off=pl.lit(1.0), turnovers_def=pl.lit(1.0), turnover_margin=pl.lit(0.0)
+        turnovers_off=pl.lit(1.0),
+        turnovers_def=pl.lit(1.0),
+        turnover_margin=pl.lit(0.0),
     )
     cols |= set(feature_columns(_add_turnover_luck(extras)))
+    cols |= set(feature_columns(_luck(_team_off())))
     newest = sorted(_PUBLISHED.glob("cfb_team_summaries_*.parquet"))[-1:]
     for path in newest:
         cols |= set(feature_columns(pl.DataFrame(schema=pl.read_parquet_schema(path))))

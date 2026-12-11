@@ -39,6 +39,7 @@ from sportsdataverse.cfb import cfb_adjusted_epa, load_cfb_team_group_seasons
 
 from .checks import assert_adjustment_is_real, assert_passer_epa_includes_sacks
 from .league_averages import build_league_averages
+from .summaries_input import LUCK_INPUTS
 from .tendencies import ONE_SCORE_MARGIN
 
 # Explosive-play EPA thresholds (R build lines 604-608).
@@ -916,6 +917,80 @@ def _add_turnover_luck(team_data: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _luck(team_off: pl.DataFrame) -> pl.DataFrame:
+    """rbsdm.com's luck columns, whole team: a port of nfl-data's ``rbsdm._luck``.
+
+    * ``luck_fumble_rec_pct_off``: the share of the team's own fumbles it kept;
+      ``_def``: the share of its opponents' fumbles it took. Both rank high-first.
+    * ``luck_opp_fg_pct_def``: opponents' field-goal percentage against it, ranked
+      LOW-first (an opponent missing is the lucky outcome).
+    * ``fumbles_off`` / ``fumbles_forced_def`` / ``opp_fg_att_def``: the counts, also
+      the ``_n`` of the three shares. A share with a 0 count is null.
+
+    Counted over every play of the team's games (``summaries_input.game_luck_counts``
+    attaches them per team-game before the scrimmage filter), so muffs, return
+    fumbles and every field-goal try are in. Season totals, not per game, as in nfl-data.
+    An input frame without those columns (an older asset) gets them all null.
+    Ranks follow this module's ``_rank``, not nfl-data's: a share only one team has
+    (an early through-week snapshot) ranks nobody here, where nfl-data ranks it 1.
+    """
+    df = team_off.with_columns(
+        pl.lit(None, dtype=pl.Int64).alias(c)
+        for c in LUCK_INPUTS
+        if c not in team_off.columns
+    )
+
+    def total(c: str) -> pl.Expr:
+        return pl.when(pl.col(c).is_not_null().any()).then(
+            pl.col(c).sum().cast(pl.Int64)
+        )
+
+    def side(group: str) -> pl.DataFrame:
+        # one row per team-game: the counts are per (game, offense), so grouped by the
+        # defense each row carries its OPPONENT's counts, as _summarize_team's turnovers
+        return (
+            df.filter(pl.col(group).is_not_null())
+            .unique(subset=[group, "game_id"])
+            .group_by(group)
+            .agg(*[total(c).alias(c) for c in LUCK_INPUTS])
+            .rename({group: "pos_team_id"})
+        )
+
+    def share(num: pl.Expr, den: str) -> pl.Expr:
+        return pl.when(pl.col(den) > 0).then(num.cast(pl.Float64) / pl.col(den))
+
+    own = side("pos_team_id").select(
+        "pos_team_id",
+        fumbles_off=pl.col("game_fumbles"),
+        luck_fumble_rec_pct_off=share(
+            pl.col("game_fumbles") - pl.col("game_fumbles_lost"), "game_fumbles"
+        ),
+        luck_fumble_rec_pct_off_n=pl.col("game_fumbles"),
+    )
+    opp = side("def_pos_team_id").select(
+        "pos_team_id",
+        fumbles_forced_def=pl.col("game_fumbles"),
+        luck_fumble_rec_pct_def=share(pl.col("game_fumbles_lost"), "game_fumbles"),
+        luck_fumble_rec_pct_def_n=pl.col("game_fumbles"),
+        opp_fg_att_def=pl.col("game_fg_att"),
+        luck_opp_fg_pct_def=share(pl.col("game_fg_made"), "game_fg_att"),
+        luck_opp_fg_pct_def_n=pl.col("game_fg_att"),
+    )
+    return (
+        own.join(opp, on="pos_team_id", how="full", coalesce=True)
+        .sort("pos_team_id")
+        .with_columns(
+            luck_fumble_rec_pct_off_rank=_rank(
+                "luck_fumble_rec_pct_off", descending=True
+            ),
+            luck_fumble_rec_pct_def_rank=_rank(
+                "luck_fumble_rec_pct_def", descending=True
+            ),
+            luck_opp_fg_pct_def_rank=_rank("luck_opp_fg_pct_def", descending=False),
+        )
+    )
+
+
 def _strength_faced_ranks(df: pl.DataFrame) -> pl.DataFrame:
     """Rank the adjusted-EPA strengths of schedule, 1 = the toughest slate.
 
@@ -1544,6 +1619,7 @@ def build_team_summaries(
             how="left",
         )
         .pipe(_add_turnover_luck)
+        .join(_luck(team_off), on="pos_team_id", how="left")
     )
 
     # leaderboards

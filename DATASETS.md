@@ -1644,6 +1644,31 @@ most inflicted on defense, the highest margin; for `turnover_luck`, the luckiest
 - Luck does not persist: its odd-vs-even-games split-half reliability was 0.03 (CFB) and
   0.00 (NFL), against 0.20 / 0.29 for the expected margin. It explains a record; it is not a skill.
 
+**rbsdm.com luck columns** (whole-team season totals, the names and directions nfl-data's
+`team_summaries` publishes, so one Game on Paper Luck board reads both leagues):
+
+| col_name | col_type | col_description |
+| --- | --- | --- |
+| fumbles_off | integer | The team's own fumbles and muffs over every play of its games (`fumble_vec`, or a play sdv-py names a `fumbling_team` on), special teams included, less plays a penalty wiped out (`NO PLAY`). |
+| luck_fumble_rec_pct_off | double | Share of those fumbles the team kept: `1 - lost / fumbles_off` (sdv-py's `fumble_lost`). Null with no fumbles. Rank 1 = kept the most. |
+| fumbles_forced_def | integer | The opponents' fumbles and muffs in the team's games, counted the same way. |
+| luck_fumble_rec_pct_def | double | Share of the opponents' fumbles they lost to this team. Null with none. Rank 1 = took the most. |
+| opp_fg_att_def | integer | Opponents' field-goal tries against the team (sdv-py's `fg_attempt`, by `fg_team`), less tries a penalty nullified. |
+| luck_opp_fg_pct_def | double | Opponents' field-goal percentage against the team. Null with no tries. Ranked LOW-first: rank 1 = opponents made the fewest. |
+
+Each share carries a `_rank` and a `_n` (its count: `fumbles_off`, `fumbles_forced_def`,
+`opp_fg_att_def`), plus the `_conf_pct` every ranked column gets.
+
+- A fumble is the fumbler's (`fumbling_team`), not the offense's: a muffed punt is the
+  receiving team's, as in nfl-data (`fumbled_1_team`; before nfl-data #112 it used `posteam`).
+- Against ESPN's box score, per FBS team-game (`tools/luck_match_rate.py --season`): the lost
+  count equals the team box `fumblesLost` on 97-99% in 2014-2020 and 94-96% in 2012 and 2024-2026
+  (2025: 94.9%), but only 78-93% in 2004-2011 and 2013 and 84-91% in 2021-2023, where it
+  undercounts (the pbp has no fumble text on plays the box counts); read those seasons'
+  fumble shares with care. Field-goal attempts match the player box `kicking` line on
+  94.9-99.8% every season 2004-2026 (made: 96.7-99.9%).
+- FBS-vs-FBS games only, like every other column here.
+
 **Opponent-adjusted (ridge-regression) columns** — the headline EPA numbers, fit with a
 ridge model over team/opponent indicators (home-field-aware) then averaged per season:
 

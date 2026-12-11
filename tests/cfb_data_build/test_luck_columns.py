@@ -13,8 +13,8 @@ Paper's college Luck board can read the NFL board's columns. Two halves:
   games' ``espn_cfb_schedule`` rows. ``luck_box_2025.parquet`` is ESPN's own box score
   for them: team ``fumblesLost`` from ``espn_cfb_team_box`` and the ``kicking`` line's
   made/attempted from ``espn_cfb_player_box``. The counts must match it exactly; over
-  all of 2025 they match on 94.2% (lost) and 97.3% (attempts) of team-games, so these
-  three are a floor, not a sample.
+  all of 2025 they match on 94.5% (lost) and 97.6% (attempts) of team-games
+  (``tools/luck_match_rate.py``), so these three are a floor, not a sample.
 
 The real half is the guard against counting after the scrimmage filter: the plays
 ``build_team_summaries`` sees hold no field-goal try and no special-teams fumble, so
@@ -97,11 +97,22 @@ def test_field_goal_tries_belong_to_the_kicker_and_nullified_ones_do_not_count()
             _play(
                 pos_team_id="20", fg_attempt=True, fg_team=10, text="NO GOOD blocked"
             ),
-            _play(fg_attempt=True, fg_team=10, text="attempt nullified by penaltyGOOD"),
+            _play(
+                fg_attempt=True,
+                fg_team=10,
+                text="Field Goal attempt from 42 yards nullified by penalty",
+            ),
             _play(fg_attempt=True, fg_team=10, text="GOOD, PENALTY ... NO PLAY."),
+            # the note on the play that stood describes the one replaced: still a try
+            _play(
+                fg_attempt=True,
+                fg_team=10,
+                text="FG missed (Original Play: Field Goal attempt from 40 yards "
+                "nullified by penalty)",
+            ),
         ]
     )
-    assert (c[("1", "10")]["game_fg_att"], c[("1", "10")]["game_fg_made"]) == (2, 1)
+    assert (c[("1", "10")]["game_fg_att"], c[("1", "10")]["game_fg_made"]) == (3, 1)
     assert ("1", "20") not in c
 
 
@@ -198,6 +209,21 @@ def real_plays() -> pl.DataFrame:
     return prepare_plays_input(pbp, schedule, 2025)
 
 
+def test_real_counts_equal_espns_box_on_every_team_game():
+    """All six team-games, FBS-vs-FCS 401752781 too (``prepare_plays_input`` drops it)."""
+    box = pl.read_parquet(_FIX / "luck_box_2025.parquet")
+    pbp = pl.read_parquet(_FIX / "luck_pbp_2025.parquet")
+    ours = game_luck_counts(
+        pbp.with_columns(pl.col("game_id", "pos_team_id").cast(pl.Utf8))
+    ).rename({"pos_team_id": "team_id"})
+    j = box.join(ours, on=["game_id", "team_id"], how="left", validate="1:1")
+    j = j.with_columns(pl.col(c).fill_null(0) for c in LUCK_INPUTS)
+    assert j.height == box.height == 6
+    assert j["game_fumbles_lost"].to_list() == j["box_fumbles_lost"].to_list()
+    assert j["game_fg_att"].to_list() == j["box_fg_att"].to_list()
+    assert j["game_fg_made"].to_list() == j["box_fg_made"].to_list()
+
+
 def test_real_plays_carry_every_plays_counts_not_the_scrimmage_rows(real_plays):
     """Counted before the scrimmage filter: each team-game's counts equal ESPN's box."""
     box = pl.read_parquet(_FIX / "luck_box_2025.parquet")
@@ -208,7 +234,7 @@ def test_real_plays_carry_every_plays_counts_not_the_scrimmage_rows(real_plays):
     )
     assert ours.schema["team_id"] == box.schema["team_id"] == pl.Utf8
     j = box.join(ours, on=["game_id", "team_id"], how="inner", validate="1:1")
-    assert j.height >= 4, j  # at least the two FBS-vs-FBS games
+    assert j.height == 4, j  # the two FBS-vs-FBS games; 401752781 is FBS-vs-FCS
     assert j["game_fumbles_lost"].to_list() == j["box_fumbles_lost"].to_list()
     assert j["game_fg_att"].to_list() == j["box_fg_att"].to_list()
     assert j["game_fg_made"].to_list() == j["box_fg_made"].to_list()

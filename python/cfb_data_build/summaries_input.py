@@ -83,9 +83,11 @@ def game_giveaways(df: pl.DataFrame) -> pl.DataFrame:
 #: per-(game, team) counts :func:`game_luck_counts` attaches, read by
 #: ``team_summaries._luck``
 LUCK_INPUTS = ("game_fumbles", "game_fumbles_lost", "game_fg_att", "game_fg_made")
-#: a play a penalty wiped out (a field-goal try "nullified by penalty", a fumble on a
-#: "NO PLAY") is no try and no fumble: ESPN's box score counts neither
-_NULLIFIED = r"(?i)nullified by penalty|\bno play\b"
+#: a play a penalty wiped out (a field-goal "attempt from N yards nullified by penalty",
+#: a fumble on a "NO PLAY") is no try and no fumble: ESPN's box score counts neither.
+#: Matched outside ESPN's "(Original Play: ...)" note, which describes the replaced play.
+_NULLIFIED = r"(?i)attempt from \d+ yards? nullified by penalty|\bno play\b"
+_ORIGINAL_PLAY = r"(?i)\(Original Play:.*$"
 
 
 def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
@@ -104,8 +106,10 @@ def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
       tries, less the ones a penalty nullified.
 
     Measured on 2025 against ESPN's own box score: the lost count matches the team
-    box ``fumblesLost`` on 94.2% of team-games (961 lost against 995), and the
-    attempts the player box ``kicking`` line on 97.3% (made: 99.5%).
+    box ``fumblesLost`` on 94.5% of team-games (963 lost against 992), and the
+    attempts the player box ``kicking`` line on 97.6% (made: 99.6%); FBS-vs-FBS
+    games 94.9% (820 of 834), 99.4% and 99.8%. ``tools/luck_match_rate.py``
+    reproduces these (release files of 2026-12-11).
 
     ``None`` when the frame predates these sdv-py columns, so the luck columns come
     out null rather than zero.
@@ -123,8 +127,8 @@ def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
         if c not in df.columns:
             return pl.col("pos_team_id")
         # sdv-py ships these Int64; a float id would stringify as "123.0" and miss the join
-        if not df.schema[c].is_integer():
-            raise TypeError(f"{c} must be an integer id, got {df.schema[c]}")
+        if df.schema[c].is_float():
+            raise TypeError(f"{c} must be an integer or string id, got {df.schema[c]}")
         return pl.coalesce(pl.col(c).cast(pl.Utf8), pl.col("pos_team_id"))
 
     muff = (
@@ -133,7 +137,11 @@ def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
         else pl.lit(False)
     )
     nullified = (
-        pl.col("text").cast(pl.Utf8).str.contains(_NULLIFIED).fill_null(False)
+        pl.col("text")
+        .cast(pl.Utf8)
+        .str.replace(_ORIGINAL_PLAY, "")
+        .str.contains(_NULLIFIED)
+        .fill_null(False)
         if "text" in df.columns
         else pl.lit(False)
     )

@@ -40,6 +40,7 @@ dependencies = [
 #   adds that one module and its parsed entry; no module this repo already calls changes. cfb-raw stays at 12555e0354
 # 2026-12-11: locked to 529d144a43 for the NM-0058 2004-2026 rebuild (sdv-py #1618 NM-0293 producer fixes, #1628 NM-0319
 #   down-0 / spot-0/100 repair). cfb-raw locks the same commit and bumps SCHEMA_REV to 22 (cfbfastR-cfb-raw#44)
+# 2026-12-11: re-locked to 2d7d1ee0df, the v0.2.0 tag commit (one release commit past 529d144a43, no source change)
 sportsdataverse = { git = "https://github.com/sportsdataverse/sportsdataverse-py", branch = "main" }
 
 [dependency-groups]

@@ -192,6 +192,19 @@ _FACTOR_EXTENSIONS = {
     "turnover_luck",
     "havoc_margin",
 }
+#: rbsdm.com luck (test_luck_columns.py), Python-only, ported from nfl-data. The three
+#: counts carry no rank, so the ranks are listed by hand; the ``_n`` are dropped above.
+_RBSDM_LUCK = {
+    "fumbles_off",
+    "fumbles_forced_def",
+    "opp_fg_att_def",
+    "luck_fumble_rec_pct_off",
+    "luck_fumble_rec_pct_def",
+    "luck_opp_fg_pct_def",
+    "luck_fumble_rec_pct_off_rank",
+    "luck_fumble_rec_pct_def_rank",
+    "luck_opp_fg_pct_def_rank",
+}
 #: TFD-5d per-game dispersion (test_player_dispersion.py), Python-only, on every
 #: player table; only ``boom_rate`` is ranked. The rushing table adds the TFD-13 tiers.
 _DISPERSION = {
@@ -221,6 +234,7 @@ PYTHON_ONLY = {
     | _DRIVE_EFFICIENCY
     | _FACTOR_EXTENSIONS
     | {f"{c}_rank" for c in _FIVE_FACTORS | _DRIVE_EFFICIENCY | _FACTOR_EXTENSIONS}
+    | _RBSDM_LUCK
     | {"off_strength_faced_rank", "def_strength_faced_rank"},
     "passing": _LEADER_PCT
     | {

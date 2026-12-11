@@ -35,10 +35,21 @@ FAMILIES: dict[str, tuple[str, ...]] = {
     # the same fragments; this is the second guard, should that one ever be
     # removed. First, so no other fragment claims them.
     "outcome": OUTCOME_FRAGMENTS,
-    # Team-factor extensions (starting EP, havoc EPA, expected turnovers, luck).
+    # Team-factor extensions (starting EP, havoc EPA, expected turnovers, luck, and
+    # rbsdm's fumble-recovery / opponent-FG luck with their counts).
     # Not lean, like the Five Factors below. First, so "havoc_EPAgame" is not filed
     # under "efficiency" by its "EPAgame", and "drive_start_ep" does not fall to "other".
-    "team_factors": ("drive_start_ep", "havoc_EPAgame", "expected_turnover", "turnover_luck"),
+    "team_factors": (
+        "drive_start_ep",
+        "havoc_EPAgame",
+        "expected_turnover",
+        "turnover_luck",
+        "luck_fumble_rec",
+        "luck_opp_fg",
+        "fumbles_off",
+        "fumbles_forced",
+        "opp_fg_att",
+    ),
     # IF-2 Five Factors columns. Deliberately NOT lean: they enter a model only
     # through a reviewed change to LEAN_FAMILIES. First, so "explosive_margin"
     # is not filed under "explosive".

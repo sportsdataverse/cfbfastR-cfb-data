@@ -80,6 +80,83 @@ def game_giveaways(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+#: per-(game, team) counts :func:`game_luck_counts` attaches, read by
+#: ``team_summaries._luck``
+LUCK_INPUTS = ("game_fumbles", "game_fumbles_lost", "game_fg_att", "game_fg_made")
+#: a play a penalty wiped out (a field-goal try "nullified by penalty", a fumble on a
+#: "NO PLAY") is no try and no fumble: ESPN's box score counts neither
+_NULLIFIED = r"(?i)nullified by penalty|\bno play\b"
+
+
+def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
+    """Fumbles and field-goal tries per ``(game_id, pos_team_id)`` over EVERY play.
+
+    The inputs of the rbsdm.com luck columns (``team_summaries._luck``, a port of
+    nfl-data's ``rbsdm._luck``). Each count belongs to the team that did it:
+
+    * ``game_fumbles`` / ``game_fumbles_lost``: the team's fumbles and muffs
+      (``fumble_vec``, or any play sdv-py names a ``fumbling_team`` on), and how
+      many of them it lost (sdv-py's ``fumble_lost``), less plays a penalty wiped
+      out. The fumbler is
+      ``fumbling_team``, not the offense: a muffed punt is the RECEIVING team's,
+      where nfl-data's ``posteam`` grouping files it under the kicking team.
+    * ``game_fg_att`` / ``game_fg_made``: the kicking team's (``fg_team``) field-goal
+      tries, less the ones a penalty nullified.
+
+    Measured on 2025 against ESPN's own box score: the lost count matches the team
+    box ``fumblesLost`` on 94.2% of team-games (961 lost against 995), and the
+    attempts the player box ``kicking`` line on 97.3% (made: 99.5%).
+
+    ``None`` when the frame predates these sdv-py columns, so the luck columns come
+    out null rather than zero.
+    """
+    if any(
+        c not in df.columns
+        for c in ("fumble_vec", "fumble_lost", "fg_attempt", "fg_made")
+    ):
+        return None
+
+    def on(c: str) -> pl.Expr:
+        return pl.col(c).cast(pl.Float64).fill_null(0) == 1
+
+    def team(c: str) -> pl.Expr:
+        if c not in df.columns:
+            return pl.col("pos_team_id")
+        # sdv-py ships these Int64; a float id would stringify as "123.0" and miss the join
+        if not df.schema[c].is_integer():
+            raise TypeError(f"{c} must be an integer id, got {df.schema[c]}")
+        return pl.coalesce(pl.col(c).cast(pl.Utf8), pl.col("pos_team_id"))
+
+    muff = (
+        pl.col("fumbling_team").is_not_null()
+        if "fumbling_team" in df.columns
+        else pl.lit(False)
+    )
+    nullified = (
+        pl.col("text").cast(pl.Utf8).str.contains(_NULLIFIED).fill_null(False)
+        if "text" in df.columns
+        else pl.lit(False)
+    )
+    keys = ["game_id", "pos_team_id"]
+    fum = (
+        df.filter((on("fumble_vec") | muff) & ~nullified)
+        .group_by(pl.col("game_id"), team("fumbling_team").alias("pos_team_id"))
+        .agg(
+            game_fumbles=pl.len().cast(pl.Int64),
+            game_fumbles_lost=on("fumble_lost").sum().cast(pl.Int64),
+        )
+    )
+    fg = (
+        df.filter(on("fg_attempt") & ~nullified)
+        .group_by(pl.col("game_id"), team("fg_team").alias("pos_team_id"))
+        .agg(
+            game_fg_att=pl.len().cast(pl.Int64),
+            game_fg_made=on("fg_made").sum().cast(pl.Int64),
+        )
+    )
+    return fum.join(fg, on=keys, how="full", coalesce=True).drop_nulls("pos_team_id")
+
+
 def prepare_plays_input(
     pbp: pl.DataFrame, schedule: pl.DataFrame, season: int
 ) -> pl.DataFrame:
@@ -208,6 +285,14 @@ def prepare_plays_input(
         how="left",
         validate="m:1",
     )
+    luck = game_luck_counts(df)
+    if luck is not None:
+        assert luck.schema["pos_team_id"] == df.schema["pos_team_id"], (
+            "luck join key dtype"
+        )
+        df = df.join(luck, on=["game_id", "pos_team_id"], how="left", validate="m:1")
+        # a team-game with no fumble or try has none: 0, not unknown
+        df = df.with_columns(pl.col(c).fill_null(0) for c in LUCK_INPUTS)
 
     # --- scrimmage + FBS/FBS + bad games ---
     df = df.filter(

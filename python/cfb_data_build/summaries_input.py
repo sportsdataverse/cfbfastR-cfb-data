@@ -100,16 +100,20 @@ def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
       (``fumble_vec``, or any play sdv-py names a ``fumbling_team`` on), and how
       many of them it lost (sdv-py's ``fumble_lost``), less plays a penalty wiped
       out. The fumbler is
-      ``fumbling_team``, not the offense: a muffed punt is the RECEIVING team's,
-      where nfl-data's ``posteam`` grouping files it under the kicking team.
+      ``fumbling_team``, not the offense: a muffed punt is the RECEIVING team's, as
+      nfl-data files it under ``fumbled_1_team`` (before nfl-data #112 it grouped by
+      ``posteam``, the kicking team).
     * ``game_fg_att`` / ``game_fg_made``: the kicking team's (``fg_team``) field-goal
       tries, less the ones a penalty nullified.
 
-    Measured on 2025 against ESPN's own box score: the lost count matches the team
-    box ``fumblesLost`` on 94.5% of team-games (963 lost against 992), and the
-    attempts the player box ``kicking`` line on 97.6% (made: 99.6%); FBS-vs-FBS
-    games 94.9% (820 of 834), 99.4% and 99.8%. ``tools/luck_match_rate.py``
-    reproduces these (release files of 2026-12-11).
+    Measured against ESPN's own box score, per team-game (``tools/luck_match_rate.py``,
+    release files of 2026-12-11): on 2025 the lost count equals the team box
+    ``fumblesLost`` on 94.5% of team-games and the attempts the player box ``kicking``
+    line on 97.5% (made: 99.6%); FBS-vs-FBS 94.9%, 99.4% and 99.8% (season totals: 820
+    lost counted, 834 in the box). The lost rate is season-dependent: FBS 97-99% in
+    2014-2020 and 94-96% in 2012 and 2024-2026, but 78-93% in 2004-2011 and 2013 and 84-91% in
+    2021-2023, always an undercount (the pbp has no fumble text on plays the box
+    counts). Attempts match on 94.9-99.8% of FBS team-games in every season measured.
 
     ``None`` when the frame predates these sdv-py columns, so the luck columns come
     out null rather than zero.
@@ -127,8 +131,11 @@ def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
         if c not in df.columns:
             return pl.col("pos_team_id")
         # sdv-py ships these Int64; a float id would stringify as "123.0" and miss the join
-        if df.schema[c].is_float():
-            raise TypeError(f"{c} must be an integer or string id, got {df.schema[c]}")
+        dtype = df.schema[c]
+        if not (dtype.is_integer() or dtype == pl.Utf8) or (
+            dtype == pl.Utf8 and df[c].str.ends_with(".0").any()
+        ):
+            raise TypeError(f"{c} must be an integer or string id, got {dtype}")
         return pl.coalesce(pl.col(c).cast(pl.Utf8), pl.col("pos_team_id"))
 
     muff = (

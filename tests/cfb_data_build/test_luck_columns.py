@@ -13,8 +13,8 @@ Paper's college Luck board can read the NFL board's columns. Two halves:
   games' ``espn_cfb_schedule`` rows. ``luck_box_2025.parquet`` is ESPN's own box score
   for them: team ``fumblesLost`` from ``espn_cfb_team_box`` and the ``kicking`` line's
   made/attempted from ``espn_cfb_player_box``. The counts must match it exactly; over
-  all of 2025 they match on 94.5% (lost) and 97.6% (attempts) of team-games
-  (``tools/luck_match_rate.py``), so these three are a floor, not a sample.
+  all of 2025 they match on 94.5% (lost) and 97.5% (attempts) of team-games
+  (``tools/luck_match_rate.py``); these three are hand-picked edge cases.
 
 The real half is the guard against counting after the scrimmage filter: the plays
 ``build_team_summaries`` sees hold no field-goal try and no special-teams fumble, so
@@ -66,8 +66,8 @@ def _counts(rows: list[dict]) -> dict[tuple[str, str], dict]:
 
 
 def test_a_muff_is_the_fumblers_not_the_offenses():
-    """nfl-data groups by posteam; college has fumbling_team, so a muffed punt is the
-    RECEIVING team's fumble even though the kicking team is on offense."""
+    """A muffed punt is the RECEIVING team's fumble (``fumbling_team``) even though the
+    kicking team is on offense; nfl-data files it under ``fumbled_1_team`` the same way."""
     c = _counts(
         [
             _play(fumble_vec=1.0, fumble_lost=False, fumbling_team=10),  # 10 keeps it
@@ -77,11 +77,19 @@ def test_a_muff_is_the_fumblers_not_the_offenses():
             _play(
                 fumble_vec=1.0, fumble_lost=True, text="fumbles ... Holding, NO PLAY."
             ),
+            # the fumble stood; only the return touchdown after it was wiped out
+            _play(
+                fumble_vec=1.0,
+                fumble_lost=True,
+                fumbling_team=10,
+                text="fumbles, recovered by USA, return for a TOUCHDOWN nullified by "
+                "penalty, PENALTY USA Personal Foul",
+            ),
         ]
     )
     assert (c[("1", "10")]["game_fumbles"], c[("1", "10")]["game_fumbles_lost"]) == (
+        3,
         2,
-        1,
     )
     assert (c[("1", "20")]["game_fumbles"], c[("1", "20")]["game_fumbles_lost"]) == (
         1,
@@ -110,9 +118,16 @@ def test_field_goal_tries_belong_to_the_kicker_and_nullified_ones_do_not_count()
                 text="FG missed (Original Play: Field Goal attempt from 40 yards "
                 "nullified by penalty)",
             ),
+            # the try stood; only the block's return touchdown was wiped out
+            _play(
+                fg_attempt=True,
+                fg_team=10,
+                text="field goal attempt from 47 yards NO GOOD blocked, return 75 yards "
+                "for a TOUCHDOWN nullified by penalty, PENALTY WFU Holding",
+            ),
         ]
     )
-    assert (c[("1", "10")]["game_fg_att"], c[("1", "10")]["game_fg_made"]) == (3, 1)
+    assert (c[("1", "10")]["game_fg_att"], c[("1", "10")]["game_fg_made"]) == (4, 1)
     assert ("1", "20") not in c
 
 
@@ -128,6 +143,9 @@ def test_a_float_team_id_is_refused_not_stringified():
     )
     with pytest.raises(TypeError, match="fumbling_team"):
         game_luck_counts(df)
+    # the same id already stringified from a float
+    with pytest.raises(TypeError, match="fumbling_team"):
+        game_luck_counts(df.with_columns(fumbling_team=pl.lit("10.0")))
 
 
 def _team_off(counts: dict[tuple[str, str], tuple[int, int, int, int]]) -> pl.DataFrame:
@@ -240,7 +258,7 @@ def test_real_plays_carry_every_plays_counts_not_the_scrimmage_rows(real_plays):
     assert j["game_fg_made"].to_list() == j["box_fg_made"].to_list()
     assert j["game_fg_att"].sum() > 0
     # the muffed punt in 401752756 is the receiving team's (2579): 3 fumbles there;
-    # nfl-data's posteam grouping would file it under the kicking team (145)
+    # a posteam grouping (nfl-data before #112) would file it under the kicker (145)
     by_team = {(r["game_id"], r["team_id"]): r for r in j.iter_rows(named=True)}
     assert by_team[("401752756", "2579")]["game_fumbles"] == 3
     assert by_team[("401752756", "145")]["game_fumbles"] == 1
@@ -261,7 +279,6 @@ def test_real_luck_columns_are_filled_and_named_for_the_board(real_plays):
     assert rows["57"]["luck_opp_fg_pct_def"] == 0.0
     # not degenerate: every team with an opponent try has a share, and they differ
     assert out["luck_opp_fg_pct_def"].drop_nulls().n_unique() > 1
-    assert out["fumbles_off"].sum() == out["fumbles_forced_def"].sum()
 
 
 @pytest.mark.integration

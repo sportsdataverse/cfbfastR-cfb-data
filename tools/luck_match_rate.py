@@ -21,7 +21,7 @@ from pathlib import Path
 import polars as pl
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-from cfb_data_build.summaries_input import game_luck_counts  # noqa: E402
+from cfb_data_build.summaries_input import LUCK_INPUTS, game_luck_counts  # noqa: E402
 
 _COLS = ["game_id", "pos_team_id", "fumble_vec", "fumble_lost", "fumbling_team"]
 _COLS += ["fg_attempt", "fg_made", "fg_team", "text"]
@@ -86,7 +86,7 @@ def main() -> None:
             return (
                 box.join(g, on="game_id")
                 .join(luck, on=key, how="left")
-                .with_columns(pl.col("^game_.*$").fill_null(0))
+                .with_columns(pl.col(LUCK_INPUTS).fill_null(0))
             )
 
         j, k = side(tb), side(pb)
@@ -94,9 +94,9 @@ def main() -> None:
         att = (k["game_fg_att"] == k["box_att"]).mean()
         made = (k["game_fg_made"] == k["box_made"]).mean()
         print(
-            f"{scope}: {j.height} team-games; lost {lost:.2%} "
+            f"{scope}: {j.height} team-games; lost {lost:.1%} "
             f"({j['game_fumbles_lost'].sum()} ours vs {j['box_lost'].sum()} box); "
-            f"{k.height} kicking lines; att {att:.2%}, made {made:.2%}"
+            f"{k.height} kicking lines; att {att:.1%}, made {made:.1%}"
         )
 
 

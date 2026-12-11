@@ -1660,9 +1660,13 @@ Each share carries a `_rank` and a `_n` (its count: `fumbles_off`, `fumbles_forc
 `opp_fg_att_def`), plus the `_conf_pct` every ranked column gets.
 
 - A fumble is the fumbler's (`fumbling_team`), not the offense's: a muffed punt is the
-  receiving team's. nfl-data groups by `posteam`, so there a muff is filed under the kicking team.
-- On 2025, the lost count matches ESPN's team box `fumblesLost` on 94.2% of team-games
-  (961 lost against 995) and the attempts the player box `kicking` line on 97.3% (made: 99.5%).
+  receiving team's, as in nfl-data (`fumbled_1_team`; before nfl-data #112 it used `posteam`).
+- Against ESPN's box score, per FBS team-game (`tools/luck_match_rate.py --season`): the lost
+  count equals the team box `fumblesLost` on 97-99% in 2014-2020 and 94-96% in 2012 and 2024-2026
+  (2025: 94.9%), but only 78-93% in 2004-2011 and 2013 and 84-91% in 2021-2023, where it
+  undercounts (the pbp has no fumble text on plays the box counts); read those seasons'
+  fumble shares with care. Field-goal attempts match the player box `kicking` line on
+  94.9-99.8% every season 2004-2026 (made: 96.7-99.9%).
 - FBS-vs-FBS games only, like every other column here.
 
 **Opponent-adjusted (ridge-regression) columns** — the headline EPA numbers, fit with a

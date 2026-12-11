@@ -6,8 +6,9 @@ Paper's college Luck board can read the NFL board's columns. Two halves:
 * synthetic frames, every value worked by hand (attribution, nullified plays,
   null-vs-zero, rank direction);
 * real college plays, through ``prepare_plays_input``: ``fixtures/luck_pbp_2025.parquet``
-  is three 2025 games of the released ``espn_cfb_pbp`` (401752741, 401752756,
-  401752781; every column, captured 2026-12-11 with sdv-py 9ee5e25e, the lock's pin),
+  is three 2025 games of ``espn_cfb_pbp`` (401752741, 401752756, 401752781; every
+  column as of 2026-12-11, sdv-py 9ee5e25e, the lock's pin; its luck inputs equal the
+  local release copy's row for row, which predates 20 of the other columns),
   picked for a muffed punt lost by the receiving team, a blocked field goal ESPN typed
   as a kickoff, and a penalty-nullified try. ``luck_schedule_2025.parquet`` is those
   games' ``espn_cfb_schedule`` rows. ``luck_box_2025.parquet`` is ESPN's own box score

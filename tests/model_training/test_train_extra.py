@@ -183,3 +183,18 @@ def test_train_two_pt_is_3feat_logistic():
     assert m.num_features() == 3
     assert m.feature_names == C.TWO_PT_FEATURES
     assert cfg["objective"]["name"] == "binary:logistic"
+
+
+def test_cli_two_pt_card_counts_the_rows_fit_not_the_frame(tmp_path):
+    """sdv-py #457: the card's n_training_rows was the frame's height (a two-point card said 2,219,971)."""
+    from cfb_model_build.model_training.cli import main
+
+    frame = _synth_two_pt_frame()
+    frame = pl.concat([frame, frame.with_columns(two_point_attempt=pl.lit(False))]).with_columns(
+        game_id=pl.lit(1), homeScore=pl.lit(7), awayScore=pl.lit(3), homeTeamName=pl.lit("A"), awayTeamName=pl.lit("B")
+    )  # the cli adds a winner column first
+    pbp = tmp_path / "pbp.parquet"
+    frame.write_parquet(pbp)
+    assert main(["train-two-pt", "--pbp", str(pbp), "--out", str(tmp_path / "two_pt.ubj")]) == 0
+    card = json.loads((tmp_path / "two_pt.json").read_text())
+    assert card["n_training_rows"] == len(two_pt_matrix(frame)[1]) < frame.height

@@ -108,11 +108,15 @@ XPASS_PARAMS = dict(objective="binary:logistic", eval_metric="logloss", max_dept
                     eta=0.1, subsample=0.8, colsample_bytree=0.8, min_child_weight=20)
 XPASS_NROUNDS = 150
 
-# --- two-point model (two_pt_model.ubj) — 2pt-conversion-success surface (4) ----
-TWO_PT_FEATURES: list[str] = ["posteam_spread", "posteam_total", "pos_score_diff", "era"]
+# --- two-point model (two_pt_model.ubj) — 2pt-conversion-success surface (3) ----
+# No era (sdv-py #457): the try's label only exists from 2014, so era took two values, and a
+# leave-one-season-out comparison found neither era nor a season trend beat dropping it
+# (LOSO Brier 0.24411 without, 0.24418 with season, 0.24495 with era and relaxed settings).
+# 25 rounds, not 40: LOSO calibration slope 1.03 against 0.82, Brier unchanged.
+TWO_PT_FEATURES: list[str] = ["posteam_spread", "posteam_total", "pos_score_diff"]
 TWO_PT_PARAMS = dict(objective="binary:logistic", eval_metric="logloss", max_depth=2,
                      eta=0.05, subsample=0.9, min_child_weight=40)
-TWO_PT_NROUNDS = 40
+TWO_PT_NROUNDS = 25
 
 # Known-bad games excluded by keepers 02/03 + model_training.R (ESPN data defects).
 BAD_GAME_IDS: set[int] = {

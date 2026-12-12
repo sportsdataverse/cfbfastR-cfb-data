@@ -45,7 +45,11 @@ def _synth_xpass_frame(n=600):
 def _synth_two_pt_frame(n=300):
     rng = np.random.default_rng(2)
     return pl.DataFrame({
-        "two_point_conv_result": rng.choice(["success", "failure"], n),
+        "two_point_attempt": [True] * n,
+        "pass_td": rng.integers(0, 2, n).astype(bool),
+        "rush_td": [True] * n,
+        "offense_score_play": [True] * n,
+        "pos_score_pts": rng.choice([6, 8], n),
         "start.pos_team_spread": rng.normal(0, 7, n),
         "homeTeamSpread": rng.normal(0, 7, n),
         "overUnder": rng.uniform(40, 70, n),
@@ -101,14 +105,43 @@ def test_xpass_era_is_ordinal_0_to_3():
 def test_two_pt_matrix_order_and_label():
     X, y, w = two_pt_matrix(_synth_two_pt_frame())
     assert list(X.columns) == C.TWO_PT_FEATURES
-    assert len(C.TWO_PT_FEATURES) == 4
+    assert C.TWO_PT_FEATURES == ["posteam_spread", "posteam_total", "pos_score_diff"]
     assert w is None
     assert set(np.unique(y)).issubset({0, 1})
 
 
+def test_two_pt_rows_label_and_margin():
+    """sdv-py #457: every offensive touchdown with a two-point try, labelled off the scoreboard.
+
+    Not ESPN's two_point_conv_result (null on the second row, a real failed try), not a kicked
+    try (7), not a defensive touchdown, and the margin is the one after the touchdown.
+    """
+    df = pl.DataFrame({
+        "two_point_attempt": [True, True, True, False, True],
+        "pass_td": [True, False, False, True, False],
+        "rush_td": [False, True, True, False, True],
+        "offense_score_play": [True, True, True, True, False],
+        "pos_score_pts": [8, 6, 7, 7, 8],
+        "two_point_conv_result": ["success", None, None, None, "success"],
+        "start.pos_team_spread": [0.0] * 5,
+        "homeTeamSpread": [0.0] * 5,
+        "overUnder": [50.0] * 5,
+        "start.is_home": [True] * 5,
+        "pos_score_diff_start": [-8, 3, 0, 0, 0],
+        "season": [2016] * 5,
+    })
+    X, y, _ = two_pt_matrix(df)
+    assert y.tolist() == [1, 0]
+    assert X["pos_score_diff"].tolist() == [-2, 9]
+
+
 def test_two_pt_posteam_total_home_vs_away():
     df = pl.DataFrame({
-        "two_point_conv_result": ["success", "failure"],
+        "two_point_attempt": [True, True],
+        "pass_td": [True, True],
+        "rush_td": [False, False],
+        "offense_score_play": [True, True],
+        "pos_score_pts": [8, 6],
         "start.pos_team_spread": [-3.0, 3.0],
         "homeTeamSpread": [-6.0, -6.0],
         "overUnder": [50.0, 50.0],
@@ -144,9 +177,9 @@ def test_train_xpass_is_7feat_logistic():
     assert cfg["objective"]["name"] == "binary:logistic"
 
 
-def test_train_two_pt_is_4feat_logistic():
+def test_train_two_pt_is_3feat_logistic():
     m = train_two_pt(_synth_two_pt_frame(), nrounds=5)
     cfg = json.loads(m.save_config())["learner"]
-    assert m.num_features() == 4
+    assert m.num_features() == 3
     assert m.feature_names == C.TWO_PT_FEATURES
     assert cfg["objective"]["name"] == "binary:logistic"

@@ -197,6 +197,11 @@ def main(argv=None) -> int:
         else:
             _mtype, _label = "two_pt", "two_point_success"
         _n_rows = df.height
+        if args.cmd == "train-two-pt":
+            # the card counts the tries it was fit on, not the 2.3M-row frame (sdv-py #457)
+            from .features import two_pt_matrix
+
+            _n_rows = len(two_pt_matrix(df)[1])
         # Hyperparameters and training seasons were being dropped, leaving cards
         # with `hyperparameters: None` / `training_seasons: None` -- i.e. no way to
         # answer "what was this trained on" without reading the code. Record the

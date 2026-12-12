@@ -688,27 +688,29 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "**3,349 tries**, **25 trees**, a **43.0% base rate**. The rows are every offensive "
             "touchdown whose try was a two-point attempt, labelled from the scoreboard (touchdown "
             "and two = made). Features are game-context only: `posteam_spread`, `posteam_total` "
-            "and `pos_score_diff`, the margin after the touchdown. Leave-one-season-out it beats "
-            "the base rate by a small margin (Brier **0.2441** against **0.2451**) and is calibrated "
-            "(slope **0.98**, mean **0.429** against **0.429** observed)."
+            "and `pos_score_diff`, the margin after the touchdown. Leave-one-season-out its Brier "
+            "is **0.2441** against the base rate's **0.2451**, a small edge chosen on those same "
+            "folds, and it is calibrated in level (slope **0.98**, mean **0.429** against **0.429** "
+            "observed)."
         ),
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions. The "
-            "previous fit learned only from the 1,960 tries ESPN's `pointAfterAttempt` labels, "
+            "previous fit learned only from the 1,960 rows ESPN's `pointAfterAttempt` labels, "
             "which skip most 2014-20 tries and the bare \"(Two-Point Conversion failed)\" rows, "
             "so it read **48.9%** success against the true **43.0%**, and it was fit on the margin "
             "before the touchdown but scored on the margin after it. Served that way it averaged "
             "**0.50** and scored a Brier of **0.2504**, worse than a coin flip. Game context "
-            "explains little of a try's outcome (LOSO AUC about 0.53), so the surface stays close "
+            "explains little of a try's outcome (LOSO AUC **0.53**), so the surface stays close "
             "to the base rate: its 5th-95th percentile spread is **0.38-0.48**."
         ),
         limitations=(
             "Conversion rates move from season to season (**36%** in 2015, **47%** in 2026) "
             "more than this model explains, and it has no era or season term: neither beat "
             "leaving it out. It has **no play-call, personnel or defensive** inputs. ESPN's "
-            "2004-13 play text rarely carries the try, so 3,337 of the 3,349 rows are 2014-26 "
+            "2004-13 touchdown rows rarely carry the try, so 3,337 of the 3,349 rows are 2014-26 "
             "and earlier seasons are scored by extrapolation. The go-for-2 vs. XP decision it "
-            "feeds is driven mostly by the ~43% level against the 0.9851 XP make rate."
+            "feeds is driven mostly by the ~43% level against the 0.9851 XP make rate. Overtime "
+            "tries are in the rows; tries ESPN files on their own row (98 in 2004) are not."
         ),
         features=(
             "**3 features**; one row per offensive touchdown with a two-point try. The binary "

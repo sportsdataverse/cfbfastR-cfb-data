@@ -177,7 +177,10 @@ def main(argv=None) -> int:
 
             model = train_xpass(df)
         elif args.cmd == "train-two-pt":
+            from .features import _with_two_point_attempt
             from .train_two_pt import train_two_pt
+
+            df = _with_two_point_attempt(df)  # once, for the fit and the row count below
 
             model = train_two_pt(df)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)

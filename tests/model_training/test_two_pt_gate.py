@@ -39,3 +39,18 @@ def test_the_slope_is_one_for_calibrated_predictions_and_none_for_a_constant():
     y = (rng.uniform(size=p.size) < p).astype(float)
     assert _slope(p, y) == pytest.approx(1.0, abs=0.1)
     assert _slope(np.full(10, 0.4), y[:10]) is None
+
+
+def test_the_t_interval_is_wider_than_the_bootstrap_at_few_seasons():
+    """Few clusters: the t interval (G-1 df) is reported because the percentile bootstrap runs narrow."""
+    from cfb_model_build.model_training.two_pt_gate import _paired
+
+    rng = np.random.default_rng(1)
+    season = np.repeat(np.arange(13), 250)
+    y = (rng.uniform(size=season.size) < 0.43).astype(float)
+    ref = np.full(season.size, 0.43)
+    new = np.clip(ref + rng.normal(0, 0.03, season.size), 0.01, 0.99)
+    r = _paired(new, ref, y, season)
+    assert r["t_lo"] < r["brier_diff"] < r["t_hi"]
+    assert r["t_hi"] - r["t_lo"] > r["hi"] - r["lo"]
+    assert r["seasons"] == 13

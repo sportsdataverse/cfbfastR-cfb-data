@@ -174,7 +174,11 @@ jobs:
         run: |
           uv run python -m cfb_model_build.model_training train-fg --pbp artifacts/pbp_full.parquet --out artifacts/fg.ubj
           uv run python -m cfb_model_build.model_training train-xpass --pbp artifacts/pbp_full.parquet --out artifacts/xpass.ubj
-          uv run python -m cfb_model_build.model_training train-two-pt --pbp artifacts/pbp_full.parquet --out artifacts/two_pt.ubj
+          # two-point: retrained and gated against the model sdv-py bundles (sdv-py #457); the publisher
+          # refuses a two_pt_model without a passing gate record for its bytes, so a failed gate drops it
+          inc=$(uv run python -c "import pathlib, sportsdataverse; print(pathlib.Path(sportsdataverse.__file__).parent / 'cfb' / 'models' / 'two_pt_model.ubj')")
+          uv run python -m cfb_model_build.model_training.two_pt_gate --pbp artifacts/pbp_full.parquet --incumbent "$inc" --out artifacts/two_pt_gate || rm -f artifacts/two_pt_gate/two_pt_model.ubj
+          cp artifacts/two_pt_gate/two_pt_model.* artifacts/ 2>/dev/null || true
           uv run python -m cfb_model_build.model_training train-wp --pbp artifacts/pbp_full.parquet --variant naive --out artifacts/wp_naive.ubj
 
       - name: Train CPOE (+ LOSO) and promote cp model

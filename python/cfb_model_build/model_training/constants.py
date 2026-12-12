@@ -109,10 +109,11 @@ XPASS_PARAMS = dict(objective="binary:logistic", eval_metric="logloss", max_dept
 XPASS_NROUNDS = 150
 
 # --- two-point model (two_pt_model.ubj) — 2pt-conversion-success surface (3) ----
-# No era (sdv-py #457): the try's label only exists from 2014, so era took two values, and a
-# leave-one-season-out comparison found neither era nor a season trend beat dropping it
-# (LOSO Brier 0.24411 without, 0.24418 with season, 0.24495 with era and relaxed settings).
-# 25 rounds, not 40: LOSO calibration slope 1.03 against 0.82, Brier unchanged.
+# No era (sdv-py #457): the tries are labelled almost only from 2014, so era took two values,
+# and leave-one-season-out neither era nor a season trend beat dropping it. 25 rounds, not 40:
+# 40 was over-confident (slope well under 1) at the same Brier. Both choices were made on the
+# gate's own folds; two_pt_gate recomputes every option it chose between into the record's
+# "selection" block.
 TWO_PT_FEATURES: list[str] = ["posteam_spread", "posteam_total", "pos_score_diff"]
 TWO_PT_PARAMS = dict(objective="binary:logistic", eval_metric="logloss", max_depth=2,
                      eta=0.05, subsample=0.9, min_child_weight=40)

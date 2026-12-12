@@ -9,7 +9,8 @@ refit is checked here and the record is committed beside the registry:
 FG rule (``fg_passed``):
   1. the fitted booster never rises with distance on a 1..55 yards_to_goal grid, in any era;
   2. LOSO Brier, current recipe minus the 2026-12-01 recipe (``min_child_weight`` 30, no
-     constraint) on the same season folds: season-clustered bootstrap upper bound < +0.0005;
+     constraint) on the same season folds: season-clustered bootstrap upper bound < +0.0005
+     (set with the rule: 1/40 of the FG model's 0.021 Brier gain over the base rate);
   3. LOSO Brier, current recipe minus the base rate: upper bound < 0;
   4. LOSO calibration slope in [0.9, 1.1] and |mean prediction - observed| <= 0.01.
 ``min_child_weight`` 5 was picked (owner, 2026-12-12) from a 30/10/5 comparison on these same

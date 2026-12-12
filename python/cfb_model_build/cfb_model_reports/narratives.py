@@ -582,9 +582,10 @@ NARRATIVES: dict[str, ModelNarrative] = {
         limitations=(
             "The model sees only distance and the rule era — no kicker identity, no weather, no "
             "wind, no surface, no snap/hold quality. Long attempts are thin (149 of 44,835 are from "
-            "58+ yards, 39 from 61+), so the curve is **flat from 61 yards** (0.16-0.21 before "
+            "58+ yards, 39 from 61+), so the curve is **flat from 61 yards** (0.16-0.20 before "
             "2021, 0.31 since; the 2026-12-01 fit was flat from 58 at 0.30-0.41) and should be "
-            "read with caution there. It "
+            "read with caution there: in the current era it reads below what kickers made (61+ "
+            "yards 0.31 against 0.39 observed, 18 kicks). It "
             "captures the league-average make curve, not a particular kicker's leg."
         ),
         features=(

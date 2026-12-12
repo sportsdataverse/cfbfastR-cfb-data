@@ -68,17 +68,20 @@ def _ece(p: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
         sum(
             abs(p[idx == b].mean() - y[idx == b].mean()) * (idx == b).mean()
             for b in range(bins)
+            if (idx == b).any()  # a small group (by_row_kind) leaves bins empty
         )
     )
 
 
-def _auc(p: np.ndarray, y: np.ndarray) -> float:
-    """Rank (Mann-Whitney) AUC, ties averaged."""
+def _auc(p: np.ndarray, y: np.ndarray) -> float | None:
+    """Rank (Mann-Whitney) AUC, ties averaged (None without both labels)."""
     from scipy.stats import rankdata
 
     r = rankdata(p)
     pos = y == 1
     n1, n0 = pos.sum(), (~pos).sum()
+    if n1 == 0 or n0 == 0:
+        return None
     return float((r[pos].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
 
 
@@ -286,7 +289,7 @@ def _selection(X: pl.DataFrame, y: np.ndarray, season: np.ndarray) -> dict:
 def _label_audit(df: pl.DataFrame, rows: pl.DataFrame) -> dict:
     """How the scoreboard label meets ESPN's, and which flagged tries are not rows."""
     espn = rows.filter(pl.col("two_point_conv_result").is_not_null())
-    made = espn["pos_score_pts"].cast(pl.Int64) == 8
+    made = espn["two_pt_made"] == 1
     espn_made = espn["two_point_conv_result"] == "success"
     flagged = df.filter(pl.col("two_point_attempt").fill_null(False))
     return {
@@ -343,8 +346,9 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
             "in_sample_reason": (
                 "Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training.two_pt_gate on the rows of "
                 f"the training_frame ({Path(pbp).name}: {df.height:,} rows, {seasons[0]}-{seasons[-1]}) that "
-                "two_pt_matrix keeps: offensive touchdowns whose try sdv-py flags two_point_attempt, labelled "
-                "from the scoreboard (pos_score_pts 8 = made, 6 = failed). No season was withheld, so every "
+                "two_pt_matrix keeps: every try sdv-py flags two_point_attempt (folded into an offensive or "
+                "defensive touchdown row, or on its own row), seen from the trying team and labelled from the "
+                "scoreboard (pos_score_pts 8/6, -8/-6 or 2/0 = made/failed). No season was withheld, so every "
                 f"score this booster produces on {min(n_by_season)}-{max(n_by_season)} is in-sample. "
                 f"n_training_rows = {len(y_all):,} is that filter applied to the frame. Out-of-season error is "
                 "the leave-one-season-out record in two_pt_model.gate.json, not a holdout of this artifact. "
@@ -377,6 +381,10 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
     assert np.array_equal(np.concatenate([m[1] for _, m in parts]), y), (
         "rebuilt rows are not loso_cv's"
     )
+    kind = np.concatenate(
+        [two_pt_rows(df.filter(pl.col("season") == s))["two_pt_kind"].to_numpy() for s, _ in parts]
+    )
+    assert len(kind) == len(y), "row kinds are not loso_cv's rows"
     inc = xgb.Booster()
     inc.load_model(incumbent)
     inc_feats = list(inc.feature_names or [])
@@ -424,6 +432,12 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
                 ("2014-2020", (season >= 2014) & (season <= 2020)),
                 (">=2021", season >= 2021),
             )
+        },
+        # the decision surface scores touchdown rows only; the other kinds are training rows (#1634)
+        "by_row_kind": {
+            name: {"n": int(m.sum()), **{k: _summary(p[m], y[m]) for k, p in preds.items()}}
+            for name in ("touchdown", "own_row", "defense_touchdown")
+            if (m := kind == name).any()
         },
         "by_season": {
             int(s): {

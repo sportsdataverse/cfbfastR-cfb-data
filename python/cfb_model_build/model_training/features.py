@@ -96,13 +96,15 @@ def _era_onehot(season_col: str = "season") -> list[pl.Expr]:
     return exprs
 
 
-def _posteam_total() -> pl.Expr:
+def _posteam_total(is_home: pl.Expr | None = None) -> pl.Expr:
     """Possessing-team game total: (homeTeamSpread+overUnder)/2 if posteam is home,
-    else (overUnder-homeTeamSpread)/2."""
+    else (overUnder-homeTeamSpread)/2. ``is_home`` replaces ``start.is_home`` (the other side's total)."""
     home_total = (pl.col("homeTeamSpread") + pl.col("overUnder")) / 2.0
     away_total = (pl.col("overUnder") - pl.col("homeTeamSpread")) / 2.0
+    if is_home is None:
+        is_home = pl.col("start.is_home").cast(pl.Boolean)
     return (
-        pl.when(pl.col("start.is_home").cast(pl.Boolean) == True)  # noqa: E712
+        pl.when(is_home == True)  # noqa: E712
         .then(home_total)
         .otherwise(away_total)
     )
@@ -181,40 +183,59 @@ def _with_two_point_attempt(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def two_pt_rows(df: pl.DataFrame) -> pl.DataFrame:
-    """``two_pt_matrix``'s rows, every input column kept, plus the three features."""
+    """``two_pt_matrix``'s rows, every input column kept, plus the three features and ``two_pt_made``.
+
+    A row is a try sdv-py flags ``two_point_attempt``, seen from the team that tried it and
+    labelled from the scoreboard (``pos_score_pts``, the possessing team's points on the row):
+
+    * a touchdown by the possessing team (offensive, or a kickoff return) with the try folded in:
+      8 made, 6 failed;
+    * a try on its own row, not a touchdown (2004's "Two Point Pass/Rush" rows): 2 made, 0 failed;
+    * a defensive touchdown (a return) with the try folded in: -8 made, -6 failed. The trier is
+      the defence, so the spread, total and margin are flipped to its side.
+
+    Any other value (a kicked try, a try the other side returned) is dropped. ``pos_score_diff`` is
+    the trier's margin after the touchdown and before the try (sdv-py #1634).
+    """
+    offense_scored = pl.col("offense_score_play").cast(pl.Boolean).fill_null(False)
     off_td = (
         pl.col("pass_td").cast(pl.Boolean).fill_null(False)
         | pl.col("rush_td").cast(pl.Boolean).fill_null(False)
-    ) & pl.col("offense_score_play").cast(pl.Boolean).fill_null(False)
+    ) & offense_scored
+    td = pl.col("td_play").cast(pl.Boolean).fill_null(False)
+    pts = pl.col("pos_score_pts").cast(pl.Int64)
+    pos_td = (off_td | (td & offense_scored)) & pts.is_in([6, 8])
+    own_row = ~off_td & ~td & pts.is_in([0, 2])
+    def_td = ~off_td & td & pts.is_in([-6, -8])
+    side = pl.when(def_td).then(-1).otherwise(1)
     return (
         _with_two_point_attempt(df)
-        .filter(
-            off_td
-            & pl.col("two_point_attempt").fill_null(False)
-            & pl.col("pos_score_pts").cast(pl.Int64).is_in([6, 8])
-        )
+        .filter(pl.col("two_point_attempt").fill_null(False) & (pos_td | own_row | def_td))
         .with_columns(
-            posteam_spread=pl.col("start.pos_team_spread"),
-            posteam_total=_posteam_total(),
-            pos_score_diff=pl.col("pos_score_diff_start") + 6,
+            posteam_spread=side * pl.col("start.pos_team_spread"),
+            posteam_total=_posteam_total(pl.col("start.is_home").cast(pl.Boolean) != def_td),
+            pos_score_diff=side * pl.col("pos_score_diff_start") + pl.when(own_row).then(0).otherwise(6),
+            two_pt_made=pts.abs().is_in([2, 8]).cast(pl.Int32),
+            two_pt_kind=pl.when(def_td).then(pl.lit("defense_touchdown"))
+            .when(own_row).then(pl.lit("own_row"))
+            .otherwise(pl.lit("touchdown")),
         )
     )
 
 
 def two_pt_matrix(df: pl.DataFrame, *, era_onehot: bool = False):
-    """Two-point-conversion matrix: every offensive touchdown whose try was a two-point attempt.
+    """Two-point-conversion matrix: every try sdv-py flags ``two_point_attempt`` (``two_pt_rows``).
 
-    Rows are the ones the decision surface scores (sdv-py ``__add_two_pt_probs``, cfbfastR
+    Most rows are the ones the decision surface scores (sdv-py ``__add_two_pt_probs``, cfbfastR
     ``.two_pt_decision_rows``): a touchdown by the possessing team, ``(pass_td | rush_td) &
-    offense_score_play``, whose try sdv-py flags ``two_point_attempt``. The label is read off
-    the scoreboard: ``pos_score_pts`` 8 (touchdown and two) or 6 (touchdown, try failed); any
-    other value is dropped. ``two_point_conv_result`` is not the label: it comes from ESPN's
-    ``pointAfterAttempt`` alone, which is missing on most 2014-20 tries and on bare
+    offense_score_play``, with its try folded in. A try ESPN files on its own row (98 of them in
+    2004) and one after a defensive touchdown are rows too (sdv-py #1634). The label is read off
+    the scoreboard (``two_pt_rows``). ``two_point_conv_result`` is not the label: it comes from
+    ESPN's ``pointAfterAttempt`` alone, which is missing on most 2014-20 tries and on bare
     "(Two-Point Conversion failed)" rows: the previous fit's 1,960 rows read 48.9% success
     against the 42.9% of every try (sdv-py #457; the counts are in the gate record).
-    ``pos_score_diff`` is the margin after the touchdown, ``pos_score_diff_start + 6``, as
-    both libraries score it. A try ESPN files on its own row (98 of them in 2004, almost none
-    since) has no touchdown row of its own and is not a row here.
+    ``pos_score_diff`` is the trier's margin after the touchdown, ``pos_score_diff_start + 6`` on
+    an offensive touchdown row, as both libraries score it.
 
     Returns (X[ordered ``TWO_PT_FEATURES``], y int, None). With ``era_onehot`` the
     era0..era3 dummies are appended (the hpo search space).
@@ -226,5 +247,5 @@ def two_pt_matrix(df: pl.DataFrame, *, era_onehot: bool = False):
     else:
         cols = C.TWO_PT_FEATURES
     X = f.select(cols).to_pandas()
-    y = (f["pos_score_pts"].cast(pl.Int64) == 8).cast(pl.Int32).to_numpy()
+    y = f["two_pt_made"].to_numpy()
     return X, y, None

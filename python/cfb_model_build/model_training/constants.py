@@ -96,8 +96,13 @@ def with_era_onehot(feats: list[str]) -> list[str]:
 
 # --- FG model (fg_model.ubj) — single-feature make-probability surface ---------
 FG_FEATURES: list[str] = ["yards_to_goal"]  # <- start.yardsToEndzone, attempts in [1,55]
+# A longer kick is never likelier to be made (sdv-py #1632): unconstrained, the 2026-12-01 fit rose
+# at 33, 44, 46, 49 and 56 yards in the current era (and at 39 in eras 0-2). A leave-one-season-out check on that frame (2026-12-12, not a gate
+# record) found the constraint no worse: Brier 0.17391 vs 0.17395. It cannot fix the flat tail:
+# 149 of 44,835 attempts are from 58+ yards. The bundled fg_model.ubj predates it until a refit.
 FG_PARAMS = dict(objective="binary:logistic", eval_metric="logloss", max_depth=3,
-                 eta=0.1, subsample=0.8, min_child_weight=30)
+                 eta=0.1, subsample=0.8, min_child_weight=30,
+                 monotone_constraints={"yards_to_goal": -1})
 FG_NROUNDS = 60
 
 # --- xPass model (xpass_model.ubj) — pass-vs-rush tendency surface (7 feats) ----

@@ -1,16 +1,29 @@
 """xgboost device selection for every cfb-data training stage.
 
 ``CFB_XGB_DEVICE`` (e.g. ``cuda``) moves every ``xgb.train`` call here onto that
-device; unset (the default, and on the droplet and in CI) leaves params untouched,
-so training stays on CPU and reproduces byte-for-byte. A CUDA fit is not
-bit-identical to a CPU one (train mlogloss 0.42623 vs 0.42597 on the CFB EP
-benchmark, 2026-11-30), so record the device with any artifact trained on GPU.
+device; unset (the default, and on the droplet and in CI) training stays on CPU. A
+CUDA fit is not bit-identical to a CPU one (train mlogloss 0.42623 vs 0.42597 on
+the CFB EP benchmark, 2026-11-30), so record the device with any artifact trained
+on GPU.
+
+A CPU fit is also not bit-identical across thread counts: with ``subsample`` < 1
+xgboost draws the rows per thread, so the trees follow the thread count (the
+two-point model's predictions moved by up to 0.058 between 1 and 8 threads).
+Unpinned, xgboost takes the OpenMP pool, and ``import sportsdataverse`` defaults
+``OMP_NUM_THREADS`` to 1 only if it runs before xgboost starts that pool: the same
+fit gave the bundled bytes from ``python -m ...two_pt_gate`` and other bytes from a
+script that imported xgboost first (sdv-py #1635). So ``with_device`` pins
+``nthread`` to ``TRAIN_NTHREAD`` unless the caller set it.
 """
 
 from __future__ import annotations
 
 import os
 from typing import Any
+
+# One thread: what every CLI fit got (its imports set OMP_NUM_THREADS=1), so a CPU fit gives the
+# same bytes from any entry point. Pass ``nthread`` to trade that for speed.
+TRAIN_NTHREAD = 1
 
 
 def effective_device() -> str:
@@ -23,8 +36,9 @@ def effective_device() -> str:
 
 
 def with_device(params: dict[str, Any]) -> dict[str, Any]:
-    """Return ``params`` with ``device`` set from ``CFB_XGB_DEVICE`` (unset: unchanged)."""
+    """``params`` with ``device`` from ``CFB_XGB_DEVICE`` and ``nthread`` pinned, unless already set."""
+    out = {"nthread": TRAIN_NTHREAD, **params}
     device = os.environ.get("CFB_XGB_DEVICE", "").strip()
-    if not device or "device" in params:
-        return params
-    return {**params, "device": device}
+    if device and "device" not in params:
+        out["device"] = device
+    return out

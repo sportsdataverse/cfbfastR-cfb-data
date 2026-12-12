@@ -102,17 +102,20 @@ def test_rosters_local_mode_reads_the_checkout_and_skips_the_cache(
     assert seen == {"raw_base": (raw_root / "cfb").as_posix(), "cache_dir": None}
 
 
-def test_xgb_device_unset_leaves_params_untouched(monkeypatch):
+def test_xgb_device_unset_adds_only_the_thread_count(monkeypatch):
     monkeypatch.delenv("CFB_XGB_DEVICE", raising=False)
     p = {"max_depth": 5}
-    assert with_device(p) is p
+    assert with_device(p) == {"max_depth": 5, "nthread": 1}
+    assert p == {"max_depth": 5}  # the constants dict is not mutated
+    # an explicit thread count wins (cfb_higher_models pins 4, hpo 0)
+    assert with_device({"nthread": 4}) == {"nthread": 4}
 
 
 def test_xgb_device_from_env(monkeypatch):
     monkeypatch.setenv("CFB_XGB_DEVICE", "cuda")
-    assert with_device({"max_depth": 5}) == {"max_depth": 5, "device": "cuda"}
+    assert with_device({"max_depth": 5}) == {"max_depth": 5, "device": "cuda", "nthread": 1}
     # an explicit device in the params wins
-    assert with_device({"device": "cpu"}) == {"device": "cpu"}
+    assert with_device({"device": "cpu"}) == {"device": "cpu", "nthread": 1}
 
 
 def _tiny_booster():

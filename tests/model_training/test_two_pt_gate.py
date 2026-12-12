@@ -64,3 +64,16 @@ def test_the_t_interval_is_wider_than_the_bootstrap_at_few_seasons():
     assert r["t_lo"] < r["brier_diff"] < r["t_hi"]
     assert r["t_hi"] - r["t_lo"] > r["hi"] - r["lo"]
     assert r["seasons"] == 13
+
+
+def test_summary_of_a_tiny_group_is_strict_json():
+    """by_row_kind can hold a kind with a few rows: no NaN may reach the gate record."""
+    import json
+
+    import numpy as np
+
+    from cfb_model_build.model_training.two_pt_gate import _summary
+
+    s = _summary(np.array([0.4]), np.array([1.0]))
+    assert abs(s["ece"] - 0.6) < 1e-12 and s["auc"] is None
+    json.dumps(s, allow_nan=False)

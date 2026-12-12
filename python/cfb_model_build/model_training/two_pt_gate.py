@@ -381,6 +381,7 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
     kind = np.concatenate(
         [two_pt_rows(df.filter(pl.col("season") == s))["two_pt_kind"].to_numpy() for s, _ in parts]
     )
+    assert len(kind) == len(y), "row kinds are not loso_cv's rows"
     inc = xgb.Booster()
     inc.load_model(incumbent)
     inc_feats = list(inc.feature_names or [])

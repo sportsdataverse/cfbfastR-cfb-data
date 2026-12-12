@@ -329,7 +329,8 @@ def search(
         "baseline": spec.baseline,
         "best_cv": float(best.value),
         "beats_baseline": bool(best.value < spec.baseline),
-        "best_params": {k: v for k, v in best.params.items() if k != "era_onehot"},
+        # the fixed params too, so a recipe copied from this file keeps them (FG's monotone constraint)
+        "best_params": {**spec.fixed, **{k: v for k, v in best.params.items() if k != "era_onehot"}},
         "era_onehot": bool(best.params.get("era_onehot", False)),
         "best_rounds": best.user_attrs.get("best_rounds"),
         "n_trials": n_trials,

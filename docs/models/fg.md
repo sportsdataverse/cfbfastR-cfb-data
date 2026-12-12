@@ -57,7 +57,7 @@ Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over 
 
 ## Feature importance
 
-There is only one feature, so importance is trivial: `yards_to_goal` carries 100% of the signal. The interpretable view is the make-probability curve the model traces as distance grows. Since sdv-py #1632 the recipe is constrained (`monotone_constraints={"yards_to_goal": -1}`) so the curve never rises with distance; the bundled model (fit 2026-12-01) predates that and rises at 44, 46, 49 and 56 yards until it is refit, and any tree fit is flat past about 58 yards, where 149 of 44,835 attempts sit.
+There is only one feature, so importance is trivial: `yards_to_goal` carries 100% of the signal. The interpretable view is the make-probability curve the model traces as distance grows. Since sdv-py #1632 the recipe is constrained (`monotone_constraints={"yards_to_goal": -1}`) so the curve never rises with distance; the bundled model (fit 2026-12-01) predates that and rises at 33, 44, 46, 49 and 56 yards in the current era (and at 39 in eras 0-2) until it is refit, and any tree fit is flat past about 58 yards, where 149 of 44,835 attempts sit.
 
 
 ## Limitations

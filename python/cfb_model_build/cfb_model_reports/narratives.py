@@ -705,8 +705,9 @@ NARRATIVES: dict[str, ModelNarrative] = {
         ),
         limitations=(
             "Conversion rates move from season to season (**36%** in 2015, **47%** in 2026) "
-            "more than this model explains, and it has no era or season term: neither beat "
-            "leaving it out. It has **no play-call, personnel or defensive** inputs. ESPN's "
+            "more than this model explains, and it has no era or season term: era did worse "
+            "out of season, and a season trend only tied while extrapolating past the last "
+            "season. It has **no play-call, personnel or defensive** inputs. ESPN's "
             "2004-13 touchdown rows rarely carry the try, so 3,337 of the 3,349 rows are 2014-26 "
             "and earlier seasons are scored by extrapolation. The go-for-2 vs. XP decision it "
             "feeds is driven mostly by the ~43% level against the 0.9851 XP make rate. Overtime "

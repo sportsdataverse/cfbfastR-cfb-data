@@ -27,11 +27,12 @@ def test_lineage_facts_present():
     assert "920 rusher-seasons" in NARRATIVES["rb_eval"].recipe
     # New heads: fg / xpass / two_pt load-bearing facts.
     assert "44,835" in NARRATIVES["fg"].recipe
-    assert "0.0063" in NARRATIVES["fg"].recipe
+    assert "0.17389" in NARRATIVES["fg"].recipe
+    assert "5-feature" in NARRATIVES["fg"].recipe
     assert "2.0M" in NARRATIVES["xpass"].recipe
     assert "pass_oe" in NARRATIVES["xpass"].summary
     assert "`distance` (882)" in NARRATIVES["xpass"].importance  # distance leads by gain
-    assert "3,349 tries" in NARRATIVES["two_pt"].recipe
+    assert "3,560 tries" in NARRATIVES["two_pt"].recipe
     assert "0.9851" in NARRATIVES["two_pt"].summary  # XP make rate
     # Track 4 pregame WP (Five Factors) load-bearing facts.
     assert "37,774" in NARRATIVES["pregame_wp"].recipe

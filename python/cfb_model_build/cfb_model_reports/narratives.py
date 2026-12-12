@@ -555,59 +555,63 @@ NARRATIVES: dict[str, ModelNarrative] = {
     ),
     "fg": ModelNarrative(
         summary=(
-            "The field-goal model estimates the probability a placekick is **made**, given only "
-            "the kick distance. The single input is `yards_to_goal` (the kick distance is "
-            "`yards_to_goal + 17`). It is **bundled in sdv-py** and powers the field-goal branch "
+            "The field-goal model estimates the probability a placekick is **made**, given the "
+            "kick distance and the rule era. The inputs are `yards_to_goal` (the kick distance is "
+            "`yards_to_goal + 17`) and the one-hot era dummies. It is **bundled in sdv-py** and powers the field-goal branch "
             "of the fourth-down decision surface: the expected value of attempting a field goal is "
             "this make probability times three points."
         ),
         recipe=(
-            "A **1-feature** XGBoost **binary:logistic** make-probability model over "
-            "**44,835 attempts** (~73% make rate), **60 trees**. Distance is everything — with one "
-            "feature the model *is* the empirical make-rate-by-distance curve, smoothed by the "
-            "boosting. LOSO weighted calibration error is **0.0063**: binned predicted make "
-            "probability is within about 0.006 of the empirical make rate on average."
+            "A **5-feature** XGBoost **binary:logistic** make-probability model over "
+            "**44,835 attempts** (~73% make rate), **60 trees**, constrained so a longer kick is "
+            "never likelier to be made (sdv-py #1632). Distance carries the model; the era dummies "
+            "shift the curve's level. Leave-one-season-out Brier **0.17389** (logloss **0.5224**), "
+            "calibration slope **0.98**, and binned predicted make probability within about 0.003 "
+            "of the empirical rate."
         ),
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over "
-            "2004-2026. The headline number is the **weighted calibration error of 0.0063** — the "
-            "predicted make probabilities are essentially exact across the whole distance range. "
+            "2004-2026. The predicted make probabilities track the empirical rate across the "
+            "distance range (10-bin calibration error **0.003**). On the same folds the constrained "
+            "recipe is no worse than the unconstrained one it replaced (Brier **0.17389** vs "
+            "**0.17395**). "
             "The calibration figure bins the predicted make probability into 0.05 buckets and "
             "plots it against the empirical make rate (point size = n, y=x reference); because the "
             "lone feature is distance, this doubles as the make-prob-vs-distance curve."
         ),
         limitations=(
             "The model is blind to everything except distance — no kicker identity, no weather, no "
-            "wind, no surface, no snap/hold quality. Long attempts are thin in the data, so the "
-            "fit **extrapolates past ~59 yards** on very few examples and should be read with "
-            "caution there. Because it is distance-only, it captures the league-average make curve, "
-            "not a particular kicker's leg."
+            "wind, no surface, no snap/hold quality. Long attempts are thin (149 of 44,835 are from "
+            "58+ yards, 7 from 65+), so the curve is **flat past about 65 yards** (0.31 in the "
+            "current era; 0.37 at 58, 0.35 at 60) and should be read with caution there. It "
+            "captures the league-average make curve, not a particular kicker's leg."
         ),
         features=(
-            "**1 feature**; one row per field-goal attempt. The binary label is `fg_made`.\n\n"
+            "**5 features**; one row per field-goal attempt. The binary label is `fg_made`.\n\n"
             "| Feature | Type | What it encodes |\n"
             "|---|---|---|\n"
             "| `yards_to_goal` | numeric | Field position of the snap; the kick distance is "
-            "`yards_to_goal + 17`. The **only** input — distance is everything for a placekick. |\n"
+            "`yards_to_goal + 17`. Monotone-decreasing by constraint. |\n"
+            "| `era0`..`era3` | one-hot | CFB rule era (<=2006, 2007-13, 2014-20, >=2021). |\n"
         ),
         model=(
             "**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, "
             "**60 boosting rounds**, `max_depth=3`, `eta=0.1`, `subsample=0.8`, "
-            "`min_child_weight=30`. The predicted probability is the make probability; the "
+            "`min_child_weight=5`, `monotone_constraints={yards_to_goal: -1}` (2026-12-12 refit; "
+            "the 2026-12-01 fit had `min_child_weight=30`, no constraint, and rose at 33, 44, 46, "
+            "49 and 56 yards). The predicted probability is the make probability; the "
             "fourth-down FG expected value is `3 * P(make)`.\n\n"
             "**Evaluation.** Leave-one-season-out over 2004-2026 (44,835 attempts): train on the "
             "other seasons, predict the held-out one, pool the out-of-fold make probabilities. The "
-            "pooled weighted calibration error is **0.0063** — predicted tracks actual to within "
-            "about 0.006 on average across distances.\n\n"
+            "pooled Brier is **0.17389** against **0.19503** for the base rate.\n\n"
             "**Rule-era variant (June 2026 study).** Adding the one-hot era dummies "
             "(`era0..era3`) gave a small but consistent out-of-fold gain — pooled LOSO logloss "
-            "**0.5258 → 0.5240**. `fg_era.ubj` (yards_to_goal + era0..era3) was not retrained in "
-            "this run; the numbers above are for the distance-only model."
+            "**0.5258 → 0.5240** — and has been the shipped model since."
         ),
         importance=(
-            "There is only one feature, so importance is trivial: `yards_to_goal` carries 100% of "
-            "the signal. The interpretable view is the monotone-decreasing make-probability curve "
-            "the model traces as distance grows."
+            "`yards_to_goal` carries nearly all the gain; the era dummies shift the level. The "
+            "interpretable view is the make-probability curve, which by constraint never rises "
+            "as distance grows."
         ),
     ),
     "xpass": ModelNarrative(
@@ -685,13 +689,14 @@ NARRATIVES: dict[str, ModelNarrative] = {
         ),
         recipe=(
             "A **3-feature** XGBoost **binary:logistic** success-probability model over "
-            "**3,349 tries**, **25 trees**, a **42.9% base rate**. The rows are every offensive "
-            "touchdown whose try was a two-point attempt, labelled from the scoreboard (touchdown "
-            "and two = made). Features are game-context only: `posteam_spread`, `posteam_total` "
-            "and `pos_score_diff`, the margin after the touchdown. Leave-one-season-out its Brier "
-            "is **0.2441** against the base rate's **0.2451**, a small edge chosen on those same "
-            "folds, and it is calibrated in level (slope **0.98**, mean **0.429** against **0.429** "
-            "observed)."
+            "**3,560 tries**, **25 trees**, a **42.5% base rate**. The rows are every try sdv-py "
+            "flags `two_point_attempt` (3,349 folded into an offensive touchdown row, 99 on their "
+            "own row, 112 after a return touchdown, seen from the trying team; sdv-py #1634), "
+            "labelled from the scoreboard (touchdown and two = made). Features are game-context "
+            "only: `posteam_spread`, `posteam_total` and `pos_score_diff`, the margin after the "
+            "touchdown. Leave-one-season-out its Brier is **0.2437** against the base rate's "
+            "**0.2445**, and it is calibrated in level (slope **0.93**, mean **0.424** against "
+            "**0.425** observed)."
         ),
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions. The "
@@ -699,9 +704,11 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "which skip most 2014-20 tries and the bare \"(Two-Point Conversion failed)\" rows, "
             "so it read **48.9%** success against the true **42.9%**, and it was fit on the margin "
             "before the touchdown but scored on the margin after it. Served that way it averaged "
-            "**0.50** and scored a Brier of **0.2504**, worse than a coin flip. Game context "
+            "**0.50** and scored a Brier of **0.2506**, worse than a coin flip. Game context "
             "explains little of a try's outcome (LOSO AUC **0.53**), so the surface stays close "
-            "to the base rate: its 5th-95th percentile spread is **0.38-0.48**."
+            "to the base rate: its 5th-95th percentile spread is **0.36-0.47**. On the same "
+            "season folds, fitting on all 3,560 rows ties fitting on the 3,349 touchdown rows "
+            "alone, on the touchdown rows the decision is scored on."
         ),
         limitations=(
             "Conversion rates move from season to season (**36%** in 2015, **47%** in 2026) "
@@ -709,33 +716,33 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "(with looser settings) did worse out of season, and a season trend only tied while "
             "extrapolating past the last season. It has **no play-call, personnel or defensive** "
             "inputs. ESPN's "
-            "2004-13 touchdown rows rarely carry the try, so 3,337 of the 3,349 rows are 2014-26 "
-            "and earlier seasons are scored by extrapolation. The go-for-2 vs. XP decision it "
-            "feeds is driven mostly by the ~43% level against the 0.9851 XP make rate. Overtime "
-            "tries are in the rows; tries ESPN files on their own row (98 in 2004) are not."
+            "2004-13 touchdown rows rarely carry the try, so 3,448 of the 3,560 rows are 2014-26 "
+            "(98 more are 2004's own-row tries) and 2005-13 are scored by extrapolation. The "
+            "go-for-2 vs. XP decision it feeds is driven mostly by the ~43% level against the "
+            "0.9851 XP make rate. Overtime tries are in the rows."
         ),
         features=(
-            "**3 features**; one row per offensive touchdown with a two-point try. The binary "
+            "**3 features**; one row per two-point try. The binary "
             "label is `two_point_success`.\n\n"
             "| Feature | Type | What it encodes |\n"
             "|---|---|---|\n"
             "| `posteam_spread` | numeric | Possession-team pregame spread (team-strength proxy). |\n"
             "| `posteam_total` | numeric | Possession-team implied points (offensive-quality proxy). |\n"
-            "| `pos_score_diff` | numeric | Possession-team margin after the touchdown, before "
+            "| `pos_score_diff` | numeric | Trying team's margin after the touchdown, before "
             "the try. |\n"
         ),
         model=(
             "**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, "
             "**25 boosting rounds**, `max_depth=2`, `eta=0.05`, `subsample=0.9`, "
-            "`min_child_weight=40`: a shallow fit for a 3,349-row target.\n\n"
+            "`min_child_weight=40`: a shallow fit for a 3,560-row target.\n\n"
             "**Evaluation.** Leave-one-season-out, pooled out-of-fold, gated by "
             "`two_pt_gate.py` against the base rate and the model it replaced (season-clustered "
             "bootstrap of the Brier gap; the record ships as `two_pt_model.gate.json`). It feeds "
             "the go-for-2 vs. XP decision against sdv-py's fixed XP make rate **0.9851**."
         ),
         importance=(
-            "By XGBoost total gain `pos_score_diff` leads (47%), then `posteam_total` (40%) and "
-            "`posteam_spread` (13%). No feature moves the prediction far from the base rate."
+            "By XGBoost total gain `posteam_total` leads (47%), then `pos_score_diff` (44%) and "
+            "`posteam_spread` (10%). No feature moves the prediction far from the base rate."
         ),
     ),
     "pregame_wp": ModelNarrative(

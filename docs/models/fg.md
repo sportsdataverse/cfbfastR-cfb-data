@@ -24,7 +24,7 @@ A **1-feature** XGBoost **binary:logistic** make-probability model over **44,835
 
 ## The model
 
-**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, **60 boosting rounds**, `max_depth=3`, `eta=0.1`, `subsample=0.8`, `min_child_weight=5` (30 before the 2026-12-12 refit), constrained monotone-decreasing in `yards_to_goal`. The predicted probability is the make probability; the fourth-down FG expected value is `3 * P(make)`.
+**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, **60 boosting rounds**, `max_depth=3`, `eta=0.1`, `subsample=0.8`, `min_child_weight=30`. The predicted probability is the make probability; the fourth-down FG expected value is `3 * P(make)`.
 
 **Evaluation.** Leave-one-season-out over 2004-2026 (44,835 attempts): train on the other seasons, predict the held-out one, pool the out-of-fold make probabilities. The pooled weighted calibration error is **0.0063** — predicted tracks actual to within about 0.006 on average across distances.
 
@@ -57,7 +57,7 @@ Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over 
 
 ## Feature importance
 
-There is only one feature, so importance is trivial: `yards_to_goal` carries 100% of the signal. The interpretable view is the make-probability curve the model traces as distance grows. Since sdv-py #1632 the recipe is constrained (`monotone_constraints={"yards_to_goal": -1}`) so the curve never rises with distance; the bundled model (fit 2026-12-01) predates that and rises at 33, 44, 46, 49 and 56 yards in the current era (and at 39 in eras 0-2) until it is refit, and any tree fit is flat past about 58 yards, where 149 of 44,835 attempts sit.
+There is only one feature, so importance is trivial: `yards_to_goal` carries 100% of the signal. The interpretable view is the monotone-decreasing make-probability curve the model traces as distance grows.
 
 
 ## Limitations

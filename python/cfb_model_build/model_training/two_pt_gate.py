@@ -68,17 +68,20 @@ def _ece(p: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
         sum(
             abs(p[idx == b].mean() - y[idx == b].mean()) * (idx == b).mean()
             for b in range(bins)
+            if (idx == b).any()  # a small group (by_row_kind) leaves bins empty
         )
     )
 
 
-def _auc(p: np.ndarray, y: np.ndarray) -> float:
-    """Rank (Mann-Whitney) AUC, ties averaged."""
+def _auc(p: np.ndarray, y: np.ndarray) -> float | None:
+    """Rank (Mann-Whitney) AUC, ties averaged (None without both labels)."""
     from scipy.stats import rankdata
 
     r = rankdata(p)
     pos = y == 1
     n1, n0 = pos.sum(), (~pos).sum()
+    if n1 == 0 or n0 == 0:
+        return None
     return float((r[pos].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
 
 

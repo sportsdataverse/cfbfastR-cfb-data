@@ -24,7 +24,7 @@ A **1-feature** XGBoost **binary:logistic** make-probability model over **44,835
 
 ## The model
 
-**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, **60 boosting rounds**, `max_depth=3`, `eta=0.1`, `subsample=0.8`, `min_child_weight=30`. The predicted probability is the make probability; the fourth-down FG expected value is `3 * P(make)`.
+**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, **60 boosting rounds**, `max_depth=3`, `eta=0.1`, `subsample=0.8`, `min_child_weight=5` (30 before the 2026-12-12 refit), constrained monotone-decreasing in `yards_to_goal`. The predicted probability is the make probability; the fourth-down FG expected value is `3 * P(make)`.
 
 **Evaluation.** Leave-one-season-out over 2004-2026 (44,835 attempts): train on the other seasons, predict the held-out one, pool the out-of-fold make probabilities. The pooled weighted calibration error is **0.0063** — predicted tracks actual to within about 0.006 on average across distances.
 

@@ -164,7 +164,8 @@ SPECS: dict[str, ModelSpec] = {
         "binary:logistic",
         "logloss",
         0.5258,
-        fixed={"eval_metric": "logloss"},
+        # a tuned FG recipe keeps the distance constraint (sdv-py #1632)
+        fixed={"eval_metric": "logloss", "monotone_constraints": C.FG_PARAMS["monotone_constraints"]},
         max_rounds=600,
     ),
     "xpass": ModelSpec(

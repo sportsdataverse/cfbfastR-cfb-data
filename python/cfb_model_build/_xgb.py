@@ -21,8 +21,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
-# One thread: what every CLI fit got (its imports set OMP_NUM_THREADS=1), so the bundled CPU
-# models (two_pt_model.ubj) reproduce byte for byte. Pass ``nthread`` to trade that for speed.
+# One thread: what every CLI fit got (its imports set OMP_NUM_THREADS=1), so a CPU fit gives the
+# same bytes from any entry point. Pass ``nthread`` to trade that for speed.
 TRAIN_NTHREAD = 1
 
 

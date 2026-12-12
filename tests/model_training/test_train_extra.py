@@ -11,7 +11,7 @@ import polars as pl
 import xgboost as xgb
 
 from cfb_model_build.model_training import constants as C
-from cfb_model_build.model_training.features import fg_matrix, two_pt_matrix, xpass_matrix
+from cfb_model_build.model_training.features import fg_matrix, two_pt_matrix, two_pt_rows, xpass_matrix
 from cfb_model_build.model_training.train_fg import train_fg
 from cfb_model_build.model_training.train_two_pt import train_two_pt
 from cfb_model_build.model_training.train_xpass import train_xpass
@@ -165,28 +165,32 @@ def test_two_pt_rows_take_own_row_and_defensive_touchdown_tries():
     Both were flagged ``two_point_attempt`` and never became rows (98 of 2004's tries are on their own
     row). The own row is the trier's: 2 made, 0 failed, margin as served. On a return touchdown the
     trier is the defence: the possessing team's -8 is made, and spread, total and margin flip sides.
-    A try the other side returned (-2) and a lone touchdown with no try are still not rows.
+    A kickoff-return touchdown (not pass_td/rush_td, the receiving team's points) counts like an
+    offensive one. A try the other side returned (-2) and a lone touchdown with no try are not rows.
     """
     df = pl.DataFrame({
-        "two_point_attempt": [True, True, True, True, True, False],
-        "pass_td": [False] * 6,
-        "rush_td": [False] * 6,
-        "offense_score_play": [False] * 6,
-        "td_play": [False, False, True, True, False, True],
-        "pos_score_pts": [2, 0, -8, -6, -2, -6],
-        "start.pos_team_spread": [-3.0, -3.0, -3.0, 7.0, -3.0, -3.0],
-        "homeTeamSpread": [-6.0] * 6,
-        "overUnder": [50.0] * 6,
-        "start.is_home": [True, True, True, False, True, True],
-        "pos_score_diff_start": [-6, 4, 10, -3, 0, 0],
-        "season": [2004] * 6,
+        "two_point_attempt": [True, True, True, True, True, False, True],
+        "pass_td": [False] * 7,
+        "rush_td": [False] * 7,
+        "offense_score_play": [False] * 6 + [True],
+        "td_play": [False, False, True, True, False, True, True],
+        "pos_score_pts": [2, 0, -8, -6, -2, -6, 8],
+        "start.pos_team_spread": [-3.0, -3.0, -3.0, 7.0, -3.0, -3.0, 4.0],
+        "homeTeamSpread": [-6.0] * 7,
+        "overUnder": [50.0] * 7,
+        "start.is_home": [True, True, True, False, True, True, False],
+        "pos_score_diff_start": [-6, 4, 10, -3, 0, 0, -1],
+        "season": [2004] * 7,
     })
     X, y, _ = two_pt_matrix(df)
-    assert y.tolist() == [1, 0, 1, 0]
-    assert X["pos_score_diff"].tolist() == [-6, 4, -4, 9]
-    assert X["posteam_spread"].tolist() == [-3.0, -3.0, 3.0, -7.0]
+    assert y.tolist() == [1, 0, 1, 0, 1]
+    assert X["pos_score_diff"].tolist() == [-6, 4, -4, 9, 5]
+    assert X["posteam_spread"].tolist() == [-3.0, -3.0, 3.0, -7.0, 4.0]
     # home 22, away 28 (test_two_pt_posteam_total_home_vs_away): a return flips to the other side
-    assert X["posteam_total"].tolist() == [22.0, 22.0, 28.0, 22.0]
+    assert X["posteam_total"].tolist() == [22.0, 22.0, 28.0, 22.0, 28.0]
+    assert two_pt_rows(df)["two_pt_kind"].to_list() == [
+        "own_row", "own_row", "defense_touchdown", "defense_touchdown", "touchdown"
+    ]
 
 
 # --- trainers: structure matches the shipped binary:logistic artifacts --------

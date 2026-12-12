@@ -378,6 +378,9 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
     assert np.array_equal(np.concatenate([m[1] for _, m in parts]), y), (
         "rebuilt rows are not loso_cv's"
     )
+    kind = np.concatenate(
+        [two_pt_rows(df.filter(pl.col("season") == s))["two_pt_kind"].to_numpy() for s, _ in parts]
+    )
     inc = xgb.Booster()
     inc.load_model(incumbent)
     inc_feats = list(inc.feature_names or [])
@@ -425,6 +428,12 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
                 ("2014-2020", (season >= 2014) & (season <= 2020)),
                 (">=2021", season >= 2021),
             )
+        },
+        # the decision surface scores touchdown rows only; the other kinds are training rows (#1634)
+        "by_row_kind": {
+            name: {"n": int(m.sum()), **{k: _summary(p[m], y[m]) for k, p in preds.items()}}
+            for name in ("touchdown", "own_row", "defense_touchdown")
+            if (m := kind == name).any()
         },
         "by_season": {
             int(s): {

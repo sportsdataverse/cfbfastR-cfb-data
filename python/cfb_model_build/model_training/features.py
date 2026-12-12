@@ -211,7 +211,7 @@ def two_pt_matrix(df: pl.DataFrame, *, era_onehot: bool = False):
     other value is dropped. ``two_point_conv_result`` is not the label: it comes from ESPN's
     ``pointAfterAttempt`` alone, which is missing on most 2014-20 tries and on bare
     "(Two-Point Conversion failed)" rows: the previous fit's 1,960 rows read 48.9% success
-    against the 43.0% of every try (sdv-py #457; the counts are in the gate record).
+    against the 42.9% of every try (sdv-py #457; the counts are in the gate record).
     ``pos_score_diff`` is the margin after the touchdown, ``pos_score_diff_start + 6``, as
     both libraries score it. A try ESPN files on its own row (98 of them in 2004, almost none
     since) has no touchdown row of its own and is not a row here.

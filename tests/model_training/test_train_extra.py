@@ -117,18 +117,18 @@ def test_two_pt_rows_label_and_margin():
     try (7), not a defensive touchdown, and the margin is the one after the touchdown.
     """
     df = pl.DataFrame({
-        "two_point_attempt": [True, True, True, False, True],
-        "pass_td": [True, False, False, True, False],
-        "rush_td": [False, True, True, False, True],
-        "offense_score_play": [True, True, True, True, False],
-        "pos_score_pts": [8, 6, 7, 7, 8],
-        "two_point_conv_result": ["success", None, None, None, "success"],
-        "start.pos_team_spread": [0.0] * 5,
-        "homeTeamSpread": [0.0] * 5,
-        "overUnder": [50.0] * 5,
-        "start.is_home": [True] * 5,
-        "pos_score_diff_start": [-8, 3, 0, 0, 0],
-        "season": [2016] * 5,
+        "two_point_attempt": [True, True, True, False, True, False],
+        "pass_td": [True, False, False, True, False, True],
+        "rush_td": [False, True, True, False, True, False],
+        "offense_score_play": [True, True, True, True, False, True],
+        "pos_score_pts": [8, 6, 7, 7, 8, 6],  # the last: a missed kick, no try
+        "two_point_conv_result": ["success", None, None, None, "success", None],
+        "start.pos_team_spread": [0.0] * 6,
+        "homeTeamSpread": [0.0] * 6,
+        "overUnder": [50.0] * 6,
+        "start.is_home": [True] * 6,
+        "pos_score_diff_start": [-8, 3, 0, 0, 0, 0],
+        "season": [2016] * 6,
     })
     X, y, _ = two_pt_matrix(df)
     assert y.tolist() == [1, 0]

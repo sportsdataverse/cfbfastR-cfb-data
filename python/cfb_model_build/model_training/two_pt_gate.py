@@ -50,8 +50,9 @@ COLS = [
 ]
 RULE = (
     "season-clustered bootstrap (B=4000, seed 457) of mean(Brier_new - Brier_ref): 97.5th percentile < 0 "
-    "against the LOSO base rate and against the incumbent as served; calibration slope in [0.9, 1.1]; "
-    "|mean prediction - observed rate| <= 0.01"
+    "against the LOSO base rate, and against the incumbent as served unless the incumbent's card has the "
+    "candidate's recipe (features, hyperparameters, rounds: a refit, whose incumbent is scored in-sample); "
+    "calibration slope in [0.9, 1.1]; |mean prediction - observed rate| <= 0.01"
 )
 _FEATURES_PRE_457 = ["posteam_spread", "posteam_total", "pos_score_diff", "era"]
 
@@ -119,7 +120,9 @@ def _paired(
     """mean(Brier_new - Brier_ref), negative favors new: season-clustered bootstrap and t intervals.
 
     The gate reads the bootstrap. The t interval (cluster-robust SE, t with G-1 df) is the
-    honest one at about 13 seasons and is reported beside it.
+    honest one at 18 seasons, five of them under 10 rows, and is reported beside it;
+    ``seasons_better`` counts those small seasons too. (The base arm's calibration slope is
+    meaningless: its out-of-season rate moves against the held-out season.)
     """
     from scipy.stats import t as student_t
 
@@ -151,7 +154,7 @@ def gate(rec: dict) -> bool:
     new = rec["arms"]["new"]
     return (
         rec["paired"]["new-base"]["hi"] < 0
-        and rec["paired"]["new-incumbent_served"]["hi"] < 0
+        and (rec["paired"]["new-incumbent_served"]["hi"] < 0 or rec.get("same_recipe_as_incumbent") is True)
         and new["slope"] is not None
         and 0.9 <= new["slope"] <= 1.1
         and abs(new["mean_pred"] - new["observed"]) <= 0.01
@@ -187,6 +190,30 @@ def check_gate(model_path, incumbent_path=None) -> dict:
             f"{model_path.name}: gated against another incumbent; refusing"
         )
     return rec
+
+
+def bundled_two_pt_model() -> Path:
+    """The model serving uses today: the installed sdv-py bundle, i.e. the incumbent."""
+    import sportsdataverse
+
+    return Path(sportsdataverse.__file__).parent / "cfb" / "models" / "two_pt_model.ubj"
+
+
+def _same_recipe(incumbent: str) -> bool:
+    """True when the incumbent's card (beside it, as sdv-py bundles it) has this recipe.
+
+    A refit's incumbent was trained on most of the rows it is scored on here, so it cannot be
+    beaten out of season by the same recipe; the base-rate and calibration clauses still apply.
+    """
+    card = Path(incumbent).with_name(Path(incumbent).stem + ".card.json")
+    if not card.exists():
+        return False
+    c = json.loads(card.read_text(encoding="utf-8"))
+    return (
+        c.get("features") == list(C.TWO_PT_FEATURES)
+        and c.get("hyperparameters") == dict(C.TWO_PT_PARAMS)
+        and c.get("num_boost_round") == C.TWO_PT_NROUNDS
+    )
 
 
 def _lineage() -> dict:
@@ -381,6 +408,7 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
         "candidate_sha256": _sha(ubj),
         "features": list(C.TWO_PT_FEATURES),
         "n_training_rows": int(len(y_all)),
+        "same_recipe_as_incumbent": _same_recipe(incumbent),
         "lineage": _lineage(),
         "labels": _label_audit(df.with_row_index("__rid"), rows),
         "arms": {k: _summary(p, y) for k, p in preds.items()},

@@ -685,7 +685,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
         ),
         recipe=(
             "A **3-feature** XGBoost **binary:logistic** success-probability model over "
-            "**3,349 tries**, **25 trees**, a **43.0% base rate**. The rows are every offensive "
+            "**3,349 tries**, **25 trees**, a **42.9% base rate**. The rows are every offensive "
             "touchdown whose try was a two-point attempt, labelled from the scoreboard (touchdown "
             "and two = made). Features are game-context only: `posteam_spread`, `posteam_total` "
             "and `pos_score_diff`, the margin after the touchdown. Leave-one-season-out its Brier "
@@ -697,7 +697,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions. The "
             "previous fit learned only from the 1,960 rows ESPN's `pointAfterAttempt` labels, "
             "which skip most 2014-20 tries and the bare \"(Two-Point Conversion failed)\" rows, "
-            "so it read **48.9%** success against the true **43.0%**, and it was fit on the margin "
+            "so it read **48.9%** success against the true **42.9%**, and it was fit on the margin "
             "before the touchdown but scored on the margin after it. Served that way it averaged "
             "**0.50** and scored a Brier of **0.2504**, worse than a coin flip. Game context "
             "explains little of a try's outcome (LOSO AUC **0.53**), so the surface stays close "
@@ -705,9 +705,10 @@ NARRATIVES: dict[str, ModelNarrative] = {
         ),
         limitations=(
             "Conversion rates move from season to season (**36%** in 2015, **47%** in 2026) "
-            "more than this model explains, and it has no era or season term: era did worse "
-            "out of season, and a season trend only tied while extrapolating past the last "
-            "season. It has **no play-call, personnel or defensive** inputs. ESPN's "
+            "more than this model explains, and it has no era or season term: an era variant "
+            "(with looser settings) did worse out of season, and a season trend only tied while "
+            "extrapolating past the last season. It has **no play-call, personnel or defensive** "
+            "inputs. ESPN's "
             "2004-13 touchdown rows rarely carry the try, so 3,337 of the 3,349 rows are 2014-26 "
             "and earlier seasons are scored by extrapolation. The go-for-2 vs. XP decision it "
             "feeds is driven mostly by the ~43% level against the 0.9851 XP make rate. Overtime "

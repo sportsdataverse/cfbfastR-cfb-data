@@ -113,7 +113,7 @@ def plan_uploads(artifacts_dir) -> list:
             check_gate(m.model_path, bundled_qbr_model())
             files.append(m.model_path.with_suffix(".gate.json"))
         elif m.model_type == "two_pt" or m.model_path.stem.startswith("two_pt"):
-            two_pt_gate.check_gate(m.model_path)
+            two_pt_gate.check_gate(m.model_path, two_pt_gate.bundled_two_pt_model())
             files.append(m.model_path.with_suffix(".gate.json"))
     # de-dup, stable order
     seen, out = set(), []

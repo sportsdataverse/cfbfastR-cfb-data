@@ -17,12 +17,22 @@ def test_the_shipped_record_passes():
     assert gate(PASSING)
 
 
+def test_a_refit_of_the_same_recipe_skips_only_the_in_sample_incumbent_clause():
+    rec = copy.deepcopy(PASSING)
+    rec["paired"]["new-incumbent_served"]["hi"] = 0.002
+    assert not gate(rec)
+    assert gate({**rec, "same_recipe_as_incumbent": True})
+    rec["paired"]["new-base"]["hi"] = 0.0001
+    assert not gate({**rec, "same_recipe_as_incumbent": True})
+
+
 @pytest.mark.parametrize(
     "path,value",
     [
         (("paired", "new-base", "hi"), 0.0001),  # no better than the base rate
         (("paired", "new-incumbent_served", "hi"), 0.0),  # no better than the model it replaces
         (("arms", "new", "slope"), 0.82),  # over-confident
+        (("arms", "new", "slope"), 1.2),  # under-confident
         (("arms", "new", "slope"), None),  # constant prediction
         (("arms", "new", "mean_pred"), 0.49),  # off the observed rate
     ],

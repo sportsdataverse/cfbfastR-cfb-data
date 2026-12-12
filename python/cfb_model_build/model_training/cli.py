@@ -177,7 +177,10 @@ def main(argv=None) -> int:
 
             model = train_xpass(df)
         elif args.cmd == "train-two-pt":
+            from .features import _with_two_point_attempt
             from .train_two_pt import train_two_pt
+
+            df = _with_two_point_attempt(df)  # once, for the fit and the row count below
 
             model = train_two_pt(df)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -196,7 +199,12 @@ def main(argv=None) -> int:
             _mtype, _label = "xpass", "is_pass"
         else:
             _mtype, _label = "two_pt", "two_point_success"
-        _n_rows = df.height
+        # the card counts the rows the model was fit on, not the frame: fg, xpass and the
+        # two-point matrix filter it (sdv-py #457: a two-point card once said 2,219,971)
+        from .features import fg_matrix, two_pt_matrix, xpass_matrix
+
+        _matrix = {"train-fg": fg_matrix, "train-xpass": xpass_matrix, "train-two-pt": two_pt_matrix}.get(args.cmd)
+        _n_rows = len(_matrix(df)[1]) if _matrix else df.height
         # Hyperparameters and training seasons were being dropped, leaving cards
         # with `hyperparameters: None` / `training_seasons: None` -- i.e. no way to
         # answer "what was this trained on" without reading the code. Record the

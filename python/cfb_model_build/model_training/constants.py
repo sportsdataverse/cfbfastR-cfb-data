@@ -108,11 +108,18 @@ XPASS_PARAMS = dict(objective="binary:logistic", eval_metric="logloss", max_dept
                     eta=0.1, subsample=0.8, colsample_bytree=0.8, min_child_weight=20)
 XPASS_NROUNDS = 150
 
-# --- two-point model (two_pt_model.ubj) — 2pt-conversion-success surface (4) ----
-TWO_PT_FEATURES: list[str] = ["posteam_spread", "posteam_total", "pos_score_diff", "era"]
+# --- two-point model (two_pt_model.ubj) — 2pt-conversion-success surface (3) ----
+# No era (sdv-py #457): the tries are labelled almost only from 2014, so era took two values;
+# leave-one-season-out an era variant (min_child_weight 20, 100 rounds) did worse, and a season
+# trend only tied and would extrapolate past the last season. 25 rounds, not 40: 40 was
+# over-confident (slope 0.81) at the same Brier. Both choices were made on the gate's own folds;
+# two_pt_gate recomputes every option into the record's "selection" block. That block is a
+# separate numpy loop, and xgboost's row sampling follows row order, so its "shipped" row differs
+# from arms.new (Brier 0.24406 vs 0.24411; ECE and slope by more): gaps that size are noise.
+TWO_PT_FEATURES: list[str] = ["posteam_spread", "posteam_total", "pos_score_diff"]
 TWO_PT_PARAMS = dict(objective="binary:logistic", eval_metric="logloss", max_depth=2,
                      eta=0.05, subsample=0.9, min_child_weight=40)
-TWO_PT_NROUNDS = 40
+TWO_PT_NROUNDS = 25
 
 # Known-bad games excluded by keepers 02/03 + model_training.R (ESPN data defects).
 BAD_GAME_IDS: set[int] = {

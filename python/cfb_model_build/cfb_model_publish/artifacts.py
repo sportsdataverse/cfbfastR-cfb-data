@@ -95,11 +95,13 @@ _PRODUCER = "python/cfb_model_build/cfb_model_publish/artifacts.py"
 
 
 def plan_uploads(artifacts_dir) -> list:
-    """Every discovered model + card; a QBR model also needs, and ships, its gate record.
+    """Every discovered model + card; a QBR or two-point model also needs, and ships, its gate record.
 
     ``check_gate`` raises unless the record says the model beat the incumbent AND its
-    sha256 is the gated candidate's, so a failed or swapped QBR model cannot publish.
+    sha256 is the gated candidate's, so a failed or swapped QBR or two-point model cannot
+    publish.
     """
+    from cfb_model_build.model_training import two_pt_gate
     from cfb_model_build.model_training.train_qbr import bundled_qbr_model, check_gate
 
     files: list = []
@@ -109,6 +111,9 @@ def plan_uploads(artifacts_dir) -> list:
         # the stem too: a card with no model_type falls back to the stem ("qbr_model")
         if m.model_type == "qbr" or m.model_path.stem.startswith("qbr"):
             check_gate(m.model_path, bundled_qbr_model())
+            files.append(m.model_path.with_suffix(".gate.json"))
+        elif m.model_type == "two_pt" or m.model_path.stem.startswith("two_pt"):
+            two_pt_gate.check_gate(m.model_path, two_pt_gate.bundled_two_pt_model())
             files.append(m.model_path.with_suffix(".gate.json"))
     # de-dup, stable order
     seen, out = set(), []

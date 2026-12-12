@@ -287,3 +287,37 @@ def test_bundle_publish_verifies_and_fails_on_a_stale_manifest(monkeypatch, tmp_
     m.write_text("{}")
     assert cli.main(["artifacts", "--artifacts", str(tmp_path), "--bundle-manifest", str(m)]) == rc
     assert calls == ["cfb_model_artifacts"]
+
+
+def test_plan_uploads_refuses_a_two_pt_model_without_a_passing_gate(tmp_path):
+    """sdv-py #457: a two-point model publishes only beside a passing gate record for its bytes."""
+    from cfb_model_build.model_training.two_pt_gate import _sha, bundled_two_pt_model
+
+    (tmp_path / "two_pt_model.ubj").write_bytes(b"model bytes")
+    (tmp_path / "two_pt_model.json").write_text(json.dumps({"model_type": "two_pt"}))
+    with pytest.raises(RuntimeError, match="no gate record"):
+        plan_uploads(tmp_path)
+    rec = {
+        "candidate_sha256": _sha(tmp_path / "two_pt_model.ubj"),
+        "incumbent_sha256": _sha(bundled_two_pt_model()),
+        "arms": {"new": {"slope": 1.0, "mean_pred": 0.43, "observed": 0.43}},
+        "paired": {"new-base": {"hi": -0.001}, "new-incumbent_served": {"hi": -0.001}},
+    }
+    (tmp_path / "two_pt_model.gate.json").write_text(json.dumps(rec))
+    assert {p.name for p in plan_uploads(tmp_path)} == {
+        "two_pt_model.ubj",
+        "two_pt_model.json",
+        "two_pt_model.gate.json",
+    }
+    rec["paired"]["new-base"]["hi"] = 0.001  # its own "passed" flag is never read
+    (tmp_path / "two_pt_model.gate.json").write_text(json.dumps({**rec, "passed": True}))
+    with pytest.raises(RuntimeError, match="does not pass"):
+        plan_uploads(tmp_path)
+    rec["paired"]["new-base"]["hi"] = -0.001
+    (tmp_path / "two_pt_model.gate.json").write_text(json.dumps({**rec, "incumbent_sha256": "0" * 64}))
+    with pytest.raises(RuntimeError, match="another incumbent"):
+        plan_uploads(tmp_path)
+    (tmp_path / "two_pt_model.gate.json").write_text(json.dumps(rec))
+    (tmp_path / "two_pt_model.ubj").write_bytes(b"a different model")
+    with pytest.raises(RuntimeError, match="not the model"):
+        plan_uploads(tmp_path)

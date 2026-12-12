@@ -164,23 +164,67 @@ def xpass_matrix(df: pl.DataFrame, *, era_onehot: bool = False):
     return X, y, None
 
 
-def two_pt_matrix(df: pl.DataFrame, *, era_onehot: bool = False):
-    """Two-point-conversion matrix: filter result in {success, failure}.
+def _with_two_point_attempt(df: pl.DataFrame) -> pl.DataFrame:
+    """``df`` with sdv-py's ``two_point_attempt`` flag, derived when the frame predates it.
 
-    Returns (X[4 feats, ordered], y=(result=='success') int, None). With
-    ``era_onehot`` the ordinal ``era`` factor is replaced by the era0..era3 dummies.
+    shortcut: frames built before sdv-py #1531 lack the column, so this calls sdv-py's own
+    (private) rule rather than restating it; drop it once the stage-10 frame is rebuilt.
+    The rule is written for one game, but run per game on the 2026-12 stage-10 frame it
+    gave the same flag on all 2,336,419 rows as one call on the whole frame (sorted by
+    game; its look-backs stay within a period), at 200 s against 11 s.
     """
-    f = df.filter(pl.col("two_point_conv_result").is_in(["success", "failure"])).with_columns(
-        posteam_spread=pl.col("start.pos_team_spread"),
-        posteam_total=_posteam_total(),
-        pos_score_diff=pl.col("pos_score_diff_start"),
-        era=_era("season"),
+    if "two_point_attempt" in df.columns:
+        return df
+    from sportsdataverse.cfb.cfb_pbp import CFBPlayProcess
+
+    return CFBPlayProcess._CFBPlayProcess__add_two_point_cols(None, df)
+
+
+def two_pt_rows(df: pl.DataFrame) -> pl.DataFrame:
+    """``two_pt_matrix``'s rows, every input column kept, plus the three features."""
+    off_td = (
+        pl.col("pass_td").cast(pl.Boolean).fill_null(False)
+        | pl.col("rush_td").cast(pl.Boolean).fill_null(False)
+    ) & pl.col("offense_score_play").cast(pl.Boolean).fill_null(False)
+    return (
+        _with_two_point_attempt(df)
+        .filter(
+            off_td
+            & pl.col("two_point_attempt").fill_null(False)
+            & pl.col("pos_score_pts").cast(pl.Int64).is_in([6, 8])
+        )
+        .with_columns(
+            posteam_spread=pl.col("start.pos_team_spread"),
+            posteam_total=_posteam_total(),
+            pos_score_diff=pl.col("pos_score_diff_start") + 6,
+        )
     )
+
+
+def two_pt_matrix(df: pl.DataFrame, *, era_onehot: bool = False):
+    """Two-point-conversion matrix: every offensive touchdown whose try was a two-point attempt.
+
+    Rows are the ones the decision surface scores (sdv-py ``__add_two_pt_probs``, cfbfastR
+    ``.two_pt_decision_rows``): a touchdown by the possessing team, ``(pass_td | rush_td) &
+    offense_score_play``, whose try sdv-py flags ``two_point_attempt``. The label is read off
+    the scoreboard: ``pos_score_pts`` 8 (touchdown and two) or 6 (touchdown, try failed); any
+    other value is dropped. ``two_point_conv_result`` is not the label: it comes from ESPN's
+    ``pointAfterAttempt`` alone, which is missing on most 2014-20 tries and on bare
+    "(Two-Point Conversion failed)" rows: the previous fit's 1,960 rows read 48.9% success
+    against the 42.9% of every try (sdv-py #457; the counts are in the gate record).
+    ``pos_score_diff`` is the margin after the touchdown, ``pos_score_diff_start + 6``, as
+    both libraries score it. A try ESPN files on its own row (98 of them in 2004, almost none
+    since) has no touchdown row of its own and is not a row here.
+
+    Returns (X[ordered ``TWO_PT_FEATURES``], y int, None). With ``era_onehot`` the
+    era0..era3 dummies are appended (the hpo search space).
+    """
+    f = two_pt_rows(df)
     if era_onehot:
         f = f.with_columns(_era_onehot("season"))
         cols = C.with_era_onehot(C.TWO_PT_FEATURES)
     else:
         cols = C.TWO_PT_FEATURES
     X = f.select(cols).to_pandas()
-    y = (f["two_point_conv_result"] == "success").cast(pl.Int32).to_numpy()
+    y = (f["pos_score_pts"].cast(pl.Int64) == 8).cast(pl.Int32).to_numpy()
     return X, y, None

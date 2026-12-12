@@ -577,13 +577,14 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "**0.17395**). "
             "The calibration figure bins the predicted make probability into 0.05 buckets and "
             "plots it against the empirical make rate (point size = n, y=x reference); because the "
-            "lone feature is distance, this doubles as the make-prob-vs-distance curve."
+            "model is mostly distance, this doubles as the make-prob-vs-distance curve."
         ),
         limitations=(
-            "The model is blind to everything except distance — no kicker identity, no weather, no "
+            "The model sees only distance and the rule era — no kicker identity, no weather, no "
             "wind, no surface, no snap/hold quality. Long attempts are thin (149 of 44,835 are from "
-            "58+ yards, 7 from 65+), so the curve is **flat past about 65 yards** (0.31 in the "
-            "current era; 0.37 at 58, 0.35 at 60) and should be read with caution there. It "
+            "58+ yards, 39 from 61+), so the curve is **flat from 61 yards** (0.16-0.21 before "
+            "2021, 0.31 since; the 2026-12-01 fit was flat from 58 at 0.30-0.41) and should be "
+            "read with caution there. It "
             "captures the league-average make curve, not a particular kicker's leg."
         ),
         features=(
@@ -598,8 +599,8 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "**Algorithm.** XGBoost, `objective=binary:logistic`, `eval_metric=logloss`, "
             "**60 boosting rounds**, `max_depth=3`, `eta=0.1`, `subsample=0.8`, "
             "`min_child_weight=5`, `monotone_constraints={yards_to_goal: -1}` (2026-12-12 refit; "
-            "the 2026-12-01 fit had `min_child_weight=30`, no constraint, and rose at 33, 44, 46, "
-            "49 and 56 yards). The predicted probability is the make probability; the "
+            "the 2026-12-01 fit had `min_child_weight=30`, no constraint, and rose at 33 and 44 "
+            "yards in every era). The predicted probability is the make probability; the "
             "fourth-down FG expected value is `3 * P(make)`.\n\n"
             "**Evaluation.** Leave-one-season-out over 2004-2026 (44,835 attempts): train on the "
             "other seasons, predict the held-out one, pool the out-of-fold make probabilities. The "
@@ -689,8 +690,8 @@ NARRATIVES: dict[str, ModelNarrative] = {
         ),
         recipe=(
             "A **3-feature** XGBoost **binary:logistic** success-probability model over "
-            "**3,560 tries**, **25 trees**, a **42.5% base rate**. The rows are every try sdv-py "
-            "flags `two_point_attempt` (3,349 folded into an offensive touchdown row, 99 on their "
+            "**3,560 tries**, **25 trees**, a **42.5% base rate**. The rows are 3,560 of the 3,603 "
+            "tries sdv-py flags `two_point_attempt` (3,349 folded into an offensive touchdown row, 99 on their "
             "own row, 112 after a return touchdown, seen from the trying team; sdv-py #1634), "
             "labelled from the scoreboard (touchdown and two = made). Features are game-context "
             "only: `posteam_spread`, `posteam_total` and `pos_score_diff`, the margin after the "
@@ -711,7 +712,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "alone, on the touchdown rows the decision is scored on."
         ),
         limitations=(
-            "Conversion rates move from season to season (**36%** in 2015, **47%** in 2026) "
+            "Conversion rates move from season to season (**36%** in 2015, **46%** in 2026) "
             "more than this model explains, and it has no era or season term: an era variant "
             "(with looser settings) did worse out of season, and a season trend only tied while "
             "extrapolating past the last season. It has **no play-call, personnel or defensive** "

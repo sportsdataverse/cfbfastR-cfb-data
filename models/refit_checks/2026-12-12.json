@@ -1,0 +1,414 @@
+{
+ "rule": "(``fg_passed``):\n  1. the fitted booster never rises with distance on a 1..55 yards_to_goal grid, in any era;\n  2. LOSO Brier, current recipe minus the 2026-12-01 recipe (``min_child_weight`` 30, no\n     constraint) on the same season folds: season-clustered bootstrap upper bound < +0.0005;\n  3. LOSO Brier, current recipe minus the base rate: upper bound < 0;\n  4. LOSO calibration slope in [0.9, 1.1] and |mean prediction - observed| <= 0.01.\n``min_child_weight`` 5 was picked (owner, 2026-12-12) from a 30/10/5 comparison on these same\nfolds, so clause 2 is a non-inferiority check of a recipe chosen on them, not an out-of-sample\nselection test; clauses 1 and 4 are the ones a bad fit would fail. ``by_band`` reports LOSO\nobserved vs predicted make rate by era and kick distance, where pooled Brier cannot see the tail.",
+ "fg": {
+  "candidate_sha256": "77518927703aafba116390e08ca79a5b436bfdf775730461082118fbff6ca463",
+  "pbp_sha256": "2792b17e8a15c1d7d5dd02721e66a1a9bad2c7e19bcca0e0c9f436bcb6de2410",
+  "params": {
+   "objective": "binary:logistic",
+   "eval_metric": "logloss",
+   "max_depth": 3,
+   "eta": 0.1,
+   "subsample": 0.8,
+   "min_child_weight": 5,
+   "monotone_constraints": {
+    "yards_to_goal": -1
+   }
+  },
+  "previous_params": {
+   "objective": "binary:logistic",
+   "eval_metric": "logloss",
+   "max_depth": 3,
+   "eta": 0.1,
+   "subsample": 0.8,
+   "min_child_weight": 30
+  },
+  "n": 44835,
+  "arms": {
+   "new": {
+    "n": 44835,
+    "observed": 0.7345377495260399,
+    "mean_pred": 0.7344207776553976,
+    "brier": 0.17389024892746194,
+    "logloss": 0.5223668282687084,
+    "ece": 0.0032197309853813244,
+    "auc": 0.7125987482884023,
+    "slope": 0.9771902473405831,
+    "sd_pred": 0.14796961402669273,
+    "p05": 0.4805864691734314,
+    "p95": 0.9408573508262634
+   },
+   "previous_recipe": {
+    "n": 44835,
+    "observed": 0.7345377495260399,
+    "mean_pred": 0.7342797138724981,
+    "brier": 0.17395135952277085,
+    "logloss": 0.5225311824953535,
+    "ece": 0.003528891472403298,
+    "auc": 0.7123405107439151,
+    "slope": 0.9908502387690583,
+    "sd_pred": 0.14613344481470855,
+    "p05": 0.4827946424484253,
+    "p95": 0.939116895198822
+   },
+   "base": {
+    "n": 44835,
+    "observed": 0.7345377495260399,
+    "mean_pred": 0.7344012956231667,
+    "brier": 0.19502739195364543,
+    "logloss": 0.5787836998924407,
+    "ece": 0.01681913410456579,
+    "auc": 0.4721328304168146,
+    "slope": -21.440971133760797,
+    "sd_pred": 0.0008986017911321562,
+    "p05": 0.7326207010973904,
+    "p95": 0.735862595773246
+   }
+  },
+  "paired": {
+   "new-previous_recipe": {
+    "brier_diff": -6.111059530890503e-05,
+    "lo": -0.00010199797058445797,
+    "hi": -2.2015127317714133e-05,
+    "t_lo": -0.00010412142437016137,
+    "t_hi": -1.809976624764869e-05,
+    "seasons_better": 16,
+    "seasons": 23
+   },
+   "new-base": {
+    "brier_diff": -0.021137143026183525,
+    "lo": -0.022331308685203357,
+    "hi": -0.01994240472922913,
+    "t_lo": -0.02241907309328063,
+    "t_hi": -0.01985521295908642,
+    "seasons_better": 23,
+    "seasons": 23
+   }
+  },
+  "rises_by_era": {
+   "era0": [],
+   "era1": [],
+   "era2": [],
+   "era3": []
+  },
+  "p_make_by_kick_distance": {
+   "era0": {
+    "40": 0.6193,
+    "50": 0.4511,
+    "55": 0.3558,
+    "58": 0.2095,
+    "60": 0.1871,
+    "61": 0.1639,
+    "65": 0.1639,
+    "72": 0.1639
+   },
+   "era1": {
+    "40": 0.6601,
+    "50": 0.4857,
+    "55": 0.3545,
+    "58": 0.2118,
+    "60": 0.1917,
+    "61": 0.1674,
+    "65": 0.1674,
+    "72": 0.1674
+   },
+   "era2": {
+    "40": 0.6808,
+    "50": 0.4902,
+    "55": 0.3854,
+    "58": 0.2581,
+    "60": 0.2333,
+    "61": 0.2046,
+    "65": 0.2046,
+    "72": 0.2046
+   },
+   "era3": {
+    "40": 0.7437,
+    "50": 0.5367,
+    "55": 0.4325,
+    "58": 0.3742,
+    "60": 0.3464,
+    "61": 0.3097,
+    "65": 0.3097,
+    "72": 0.3097
+   }
+  },
+  "by_band": {
+   "era0": {
+    "17-39": {
+     "n": 2956,
+     "observed": 0.7882,
+     "new": 0.7923,
+     "previous_recipe": 0.787
+    },
+    "40-49": {
+     "n": 1277,
+     "observed": 0.5466,
+     "new": 0.5443,
+     "previous_recipe": 0.5501
+    },
+    "50-54": {
+     "n": 250,
+     "observed": 0.452,
+     "new": 0.4235,
+     "previous_recipe": 0.4476
+    },
+    "55-57": {
+     "n": 38,
+     "observed": 0.3947,
+     "new": 0.3309,
+     "previous_recipe": 0.3409
+    },
+    "58-60": {
+     "n": 5,
+     "observed": 0.4,
+     "new": 0.1883,
+     "previous_recipe": 0.2875
+    },
+    "61-72": {
+     "n": 7,
+     "observed": 0.0,
+     "new": 0.1876,
+     "previous_recipe": 0.2954
+    }
+   },
+   "era1": {
+    "17-39": {
+     "n": 8371,
+     "observed": 0.8146,
+     "new": 0.8154,
+     "previous_recipe": 0.8146
+    },
+    "40-49": {
+     "n": 3773,
+     "observed": 0.5855,
+     "new": 0.5882,
+     "previous_recipe": 0.5885
+    },
+    "50-54": {
+     "n": 767,
+     "observed": 0.4707,
+     "new": 0.4608,
+     "previous_recipe": 0.4644
+    },
+    "55-57": {
+     "n": 81,
+     "observed": 0.2963,
+     "new": 0.3416,
+     "previous_recipe": 0.3374
+    },
+    "58-60": {
+     "n": 24,
+     "observed": 0.1667,
+     "new": 0.2001,
+     "previous_recipe": 0.2902
+    },
+    "61-72": {
+     "n": 10,
+     "observed": 0.2,
+     "new": 0.1647,
+     "previous_recipe": 0.2843
+    }
+   },
+   "era2": {
+    "17-39": {
+     "n": 7775,
+     "observed": 0.8288,
+     "new": 0.8287,
+     "previous_recipe": 0.8283
+    },
+    "40-49": {
+     "n": 3541,
+     "observed": 0.6063,
+     "new": 0.605,
+     "previous_recipe": 0.6048
+    },
+    "50-54": {
+     "n": 749,
+     "observed": 0.4553,
+     "new": 0.4663,
+     "previous_recipe": 0.4659
+    },
+    "55-57": {
+     "n": 85,
+     "observed": 0.4118,
+     "new": 0.375,
+     "previous_recipe": 0.3546
+    },
+    "58-60": {
+     "n": 15,
+     "observed": 0.1333,
+     "new": 0.2351,
+     "previous_recipe": 0.3006
+    },
+    "61-72": {
+     "n": 4,
+     "observed": 0.0,
+     "new": 0.1969,
+     "previous_recipe": 0.3017
+    }
+   },
+   "era3": {
+    "17-39": {
+     "n": 8812,
+     "observed": 0.8535,
+     "new": 0.853,
+     "previous_recipe": 0.8521
+    },
+    "40-49": {
+     "n": 4638,
+     "observed": 0.6583,
+     "new": 0.6564,
+     "previous_recipe": 0.6564
+    },
+    "50-54": {
+     "n": 1330,
+     "observed": 0.5053,
+     "new": 0.5064,
+     "previous_recipe": 0.5091
+    },
+    "55-57": {
+     "n": 243,
+     "observed": 0.4444,
+     "new": 0.4246,
+     "previous_recipe": 0.4232
+    },
+    "58-60": {
+     "n": 66,
+     "observed": 0.3939,
+     "new": 0.3479,
+     "previous_recipe": 0.3716
+    },
+    "61-72": {
+     "n": 18,
+     "observed": 0.3889,
+     "new": 0.3108,
+     "previous_recipe": 0.3749
+    }
+   }
+  },
+  "fg_passed": true
+ },
+ "two_pt_same_folds": {
+  "n": 3560,
+  "n_touchdown": 3349,
+  "all_rows": {
+   "every_row": {
+    "n": 3560,
+    "observed": 0.42528089887640447,
+    "mean_pred": 0.4242629433113537,
+    "brier": 0.24366020996019996,
+    "logloss": 0.680375089022008,
+    "ece": 0.02719809896825405,
+    "auc": 0.5258485158397802,
+    "slope": 0.9309099561622135,
+    "sd_pred": 0.02969487188042848,
+    "p05": 0.3623056709766388,
+    "p95": 0.47373664379119873
+   },
+   "touchdown_only": {
+    "n": 3560,
+    "observed": 0.42528089887640447,
+    "mean_pred": 0.4289467790572161,
+    "brier": 0.2435939816403344,
+    "logloss": 0.6802393066326097,
+    "ece": 0.025981387604823263,
+    "auc": 0.5277985462499887,
+    "slope": 0.951336818526295,
+    "sd_pred": 0.030609547602303097,
+    "p05": 0.37808313965797424,
+    "p95": 0.48371461033821106
+   },
+   "paired_every_minus_touchdown_only": {
+    "brier_diff": 6.622831986552334e-05,
+    "lo": -0.0003317203647545217,
+    "hi": 0.00040300501964406145,
+    "t_lo": -0.00032824301432734295,
+    "t_hi": 0.0004606996540583896,
+    "seasons_better": 11,
+    "seasons": 19
+   }
+  },
+  "touchdown_rows": {
+   "every_row": {
+    "n": 3349,
+    "observed": 0.4293819050462825,
+    "mean_pred": 0.4239330750662877,
+    "brier": 0.24425556407514298,
+    "logloss": 0.6815858002678884,
+    "ece": 0.029037822027924022,
+    "auc": 0.5261099090326191,
+    "slope": 0.938620789238523,
+    "sd_pred": 0.029842620952379096,
+    "p05": 0.36220285296440125,
+    "p95": 0.47373664379119873
+   },
+   "touchdown_only": {
+    "n": 3349,
+    "observed": 0.4293819050462825,
+    "mean_pred": 0.4286764891210262,
+    "brier": 0.24410573484931825,
+    "logloss": 0.6812777231604767,
+    "ece": 0.02647864641485446,
+    "auc": 0.5279275827159793,
+    "slope": 0.982690889565343,
+    "sd_pred": 0.030704538621430577,
+    "p05": 0.3777346670627594,
+    "p95": 0.48371461033821106
+   },
+   "paired_every_minus_touchdown_only": {
+    "brier_diff": 0.00014982922582472638,
+    "lo": -0.00025708628767188204,
+    "hi": 0.0004859523158161333,
+    "t_lo": -0.0002576477234987264,
+    "t_hi": 0.0005573061751481791,
+    "seasons_better": 10,
+    "seasons": 18
+   }
+  },
+  "other_rows": {
+   "every_row": {
+    "n": 211,
+    "observed": 0.36018957345971564,
+    "mean_pred": 0.4294986246038952,
+    "brier": 0.2342107268751564,
+    "logloss": 0.6611586342236523,
+    "ece": 0.09912921226985083,
+    "auc": 0.5404970760233918,
+    "slope": 1.3700783115538402,
+    "sd_pred": 0.026702543996265978,
+    "p05": 0.38770265877246857,
+    "p95": 0.4717977046966553
+   },
+   "touchdown_only": {
+    "n": 211,
+    "observed": 0.36018957345971564,
+    "mean_pred": 0.43323683117238265,
+    "brier": 0.23547141530437796,
+    "logloss": 0.6637575201310618,
+    "ece": 0.09532573748538845,
+    "auc": 0.5396686159844054,
+    "slope": 0.7712383915439937,
+    "sd_pred": 0.028721716291629503,
+    "p05": 0.3884504437446594,
+    "p95": 0.4794788360595703
+   },
+   "paired_every_minus_touchdown_only": {
+    "brier_diff": -0.0012606884292215427,
+    "lo": -0.003792839555801063,
+    "hi": -0.00010830032662601674,
+    "t_lo": -0.0030689622451810276,
+    "t_hi": 0.0005475853867379422,
+    "seasons_better": 11,
+    "seasons": 15
+   }
+  }
+ },
+ "lineage": {
+  "producer_commit": "297451dd8cebb5d506bc39817b7342d46657a27d",
+  "producer_dirty": false,
+  "sportsdataverse": "0.2.0",
+  "xgboost": "3.2.0",
+  "polars": "2.0.0"
+ },
+ "run_utc": "2026-12-12T22:22:40.533486+00:00"
+}

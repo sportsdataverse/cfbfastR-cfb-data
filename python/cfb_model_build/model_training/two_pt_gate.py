@@ -286,7 +286,7 @@ def _selection(X: pl.DataFrame, y: np.ndarray, season: np.ndarray) -> dict:
 def _label_audit(df: pl.DataFrame, rows: pl.DataFrame) -> dict:
     """How the scoreboard label meets ESPN's, and which flagged tries are not rows."""
     espn = rows.filter(pl.col("two_point_conv_result").is_not_null())
-    made = espn["pos_score_pts"].cast(pl.Int64) == 8
+    made = espn["two_pt_made"] == 1
     espn_made = espn["two_point_conv_result"] == "success"
     flagged = df.filter(pl.col("two_point_attempt").fill_null(False))
     return {
@@ -343,8 +343,9 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
             "in_sample_reason": (
                 "Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training.two_pt_gate on the rows of "
                 f"the training_frame ({Path(pbp).name}: {df.height:,} rows, {seasons[0]}-{seasons[-1]}) that "
-                "two_pt_matrix keeps: offensive touchdowns whose try sdv-py flags two_point_attempt, labelled "
-                "from the scoreboard (pos_score_pts 8 = made, 6 = failed). No season was withheld, so every "
+                "two_pt_matrix keeps: every try sdv-py flags two_point_attempt (folded into an offensive or "
+                "defensive touchdown row, or on its own row), seen from the trying team and labelled from the "
+                "scoreboard (pos_score_pts 8/6, -8/-6 or 2/0 = made/failed). No season was withheld, so every "
                 f"score this booster produces on {min(n_by_season)}-{max(n_by_season)} is in-sample. "
                 f"n_training_rows = {len(y_all):,} is that filter applied to the frame. Out-of-season error is "
                 "the leave-one-season-out record in two_pt_model.gate.json, not a holdout of this artifact. "

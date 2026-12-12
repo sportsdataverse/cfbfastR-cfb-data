@@ -8,6 +8,7 @@ import json
 
 import numpy as np
 import polars as pl
+import xgboost as xgb
 
 from cfb_model_build.model_training import constants as C
 from cfb_model_build.model_training.features import fg_matrix, two_pt_matrix, xpass_matrix
@@ -49,6 +50,7 @@ def _synth_two_pt_frame(n=300):
         "pass_td": rng.integers(0, 2, n).astype(bool),
         "rush_td": [True] * n,
         "offense_score_play": [True] * n,
+        "td_play": [True] * n,
         "pos_score_pts": rng.choice([6, 8], n),
         "start.pos_team_spread": rng.normal(0, 7, n),
         "homeTeamSpread": rng.normal(0, 7, n),
@@ -121,6 +123,7 @@ def test_two_pt_rows_label_and_margin():
         "pass_td": [True, False, False, True, False, True],
         "rush_td": [False, True, True, False, True, False],
         "offense_score_play": [True, True, True, True, False, True],
+        "td_play": [True] * 6,
         "pos_score_pts": [8, 6, 7, 7, 8, 6],  # the last: a missed kick, no try
         "two_point_conv_result": ["success", None, None, None, "success", None],
         "start.pos_team_spread": [0.0] * 6,
@@ -141,6 +144,7 @@ def test_two_pt_posteam_total_home_vs_away():
         "pass_td": [True, True],
         "rush_td": [False, False],
         "offense_score_play": [True, True],
+        "td_play": [True, True],
         "pos_score_pts": [8, 6],
         "start.pos_team_spread": [-3.0, 3.0],
         "homeTeamSpread": [-6.0, -6.0],
@@ -155,6 +159,36 @@ def test_two_pt_posteam_total_home_vs_away():
     assert y.tolist() == [1, 0]
 
 
+def test_two_pt_rows_take_own_row_and_defensive_touchdown_tries():
+    """sdv-py #1634: a try on its own row and one after a return touchdown are training rows.
+
+    Both were flagged ``two_point_attempt`` and never became rows (98 of 2004's tries are on their own
+    row). The own row is the trier's: 2 made, 0 failed, margin as served. On a return touchdown the
+    trier is the defence: the possessing team's -8 is made, and spread, total and margin flip sides.
+    A try the other side returned (-2) and a lone touchdown with no try are still not rows.
+    """
+    df = pl.DataFrame({
+        "two_point_attempt": [True, True, True, True, True, False],
+        "pass_td": [False] * 6,
+        "rush_td": [False] * 6,
+        "offense_score_play": [False] * 6,
+        "td_play": [False, False, True, True, False, True],
+        "pos_score_pts": [2, 0, -8, -6, -2, -6],
+        "start.pos_team_spread": [-3.0, -3.0, -3.0, 7.0, -3.0, -3.0],
+        "homeTeamSpread": [-6.0] * 6,
+        "overUnder": [50.0] * 6,
+        "start.is_home": [True, True, True, False, True, True],
+        "pos_score_diff_start": [-6, 4, 10, -3, 0, 0],
+        "season": [2004] * 6,
+    })
+    X, y, _ = two_pt_matrix(df)
+    assert y.tolist() == [1, 0, 1, 0]
+    assert X["pos_score_diff"].tolist() == [-6, 4, -4, 9]
+    assert X["posteam_spread"].tolist() == [-3.0, -3.0, 3.0, -7.0]
+    # home 22, away 28 (test_two_pt_posteam_total_home_vs_away): a return flips to the other side
+    assert X["posteam_total"].tolist() == [22.0, 22.0, 28.0, 22.0]
+
+
 # --- trainers: structure matches the shipped binary:logistic artifacts --------
 
 def test_train_fg_is_era_logistic():
@@ -167,6 +201,27 @@ def test_train_fg_is_era_logistic():
     assert m.num_features() == len(fg_era_feats)
     assert m.feature_names == fg_era_feats
     assert cfg["objective"]["name"] == "binary:logistic"
+
+
+def test_train_fg_make_probability_never_rises_with_distance():
+    """sdv-py #1632: the bundled fit rose at 44, 46, 49 and 56 yards. Noisy data must not make it rise."""
+    rng = np.random.default_rng(1632)
+    n = 6000
+    ytg = rng.integers(1, 56, n)
+    made = rng.random(n) < 1 / (1 + np.exp(-(3.2 - 0.07 * ytg)))
+    df = pl.DataFrame({
+        "fg_attempt": [True] * n,
+        "start.yardsToEndzone": ytg,
+        "fg_made": made,
+        "season": rng.integers(2004, 2027, n),
+    })
+    m = train_fg(df)
+    grid = np.arange(1, 56)
+    for era in range(4):
+        onehot = np.zeros((len(grid), 4))
+        onehot[:, era] = 1
+        p = m.predict(xgb.DMatrix(np.c_[grid, onehot], feature_names=C.with_era_onehot(C.FG_FEATURES)))
+        assert (np.diff(p) <= 0).all(), (era, (grid[1:][np.diff(p) > 0] + 17).tolist())
 
 
 def test_train_xpass_is_7feat_logistic():

@@ -41,6 +41,8 @@ dependencies = [
 # 2026-12-11: locked to 529d144a43 for the NM-0058 2004-2026 rebuild (sdv-py #1618 NM-0293 producer fixes, #1628 NM-0319
 #   down-0 / spot-0/100 repair). cfb-raw locks the same commit and bumps SCHEMA_REV to 22 (cfbfastR-cfb-raw#44)
 # 2026-12-11: re-locked to 2d7d1ee0df, the v0.2.0 tag commit (one release commit past 529d144a43, no source change)
+# 2026-12-12: re-locked to a3047fcd5f for the NM-0058 relaunch (sdv-py #1647 NM-0405 final-score fixes, #1637/#1646 two-point
+#   and FG refits, #1644, #1638). cfb-raw locks the same commit and bumps SCHEMA_REV to 23
 sportsdataverse = { git = "https://github.com/sportsdataverse/sportsdataverse-py", branch = "main" }
 
 [dependency-groups]

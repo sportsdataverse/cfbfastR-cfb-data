@@ -288,17 +288,22 @@ def _selection(X: pl.DataFrame, y: np.ndarray, season: np.ndarray) -> dict:
 
 
 def _label_audit(df: pl.DataFrame, rows: pl.DataFrame) -> dict:
-    """How the scoreboard label meets ESPN's, and which flagged tries are not rows."""
-    espn = rows.filter(pl.col("two_point_conv_result").is_not_null())
-    made = espn["two_pt_made"] == 1
-    espn_made = espn["two_point_conv_result"] == "success"
+    """How the scoreboard label meets ``two_point_conv_result``, and which flagged tries are not rows.
+
+    Since sdv-py #1644 (locked here from a3047fcd) ``two_point_conv_result`` follows the scoreboard
+    where ESPN's tag disagrees, so this is not an independent ESPN-vs-scoreboard check: agreement is
+    near-total by construction and the mismatch counts are tries the scoreboard could not settle.
+    """
+    tagged = rows.filter(pl.col("two_point_conv_result").is_not_null())
+    made = tagged["two_pt_made"] == 1
+    conv_made = tagged["two_point_conv_result"] == "success"
     flagged = df.filter(pl.col("two_point_attempt").fill_null(False))
     return {
         "rows": rows.height,
-        "rows_with_espn_label": espn.height,
-        "agree": int((made == espn_made).sum()),
-        "scoreboard_failed_espn_success": int((~made & espn_made).sum()),
-        "scoreboard_made_espn_not_success": int((made & ~espn_made).sum()),
+        "rows_with_conv_result": tagged.height,
+        "agree": int((made == conv_made).sum()),
+        "scoreboard_failed_conv_success": int((~made & conv_made).sum()),
+        "scoreboard_made_conv_not_success": int((made & ~conv_made).sum()),
         "two_point_attempt_rows": flagged.height,
         "two_point_attempt_rows_not_used_by_season": {
             str(k): v

@@ -123,3 +123,24 @@ def test_record_path_is_beside_the_model():
     from cfb_model_build.model_training.refit_checks import record_path
 
     assert record_path(Path("artifacts") / "fg.ubj") == Path("artifacts") / "fg.refit_checks.json"
+
+
+def test_the_narratives_cite_the_committed_record():
+    """The 2026-12-01 fit's rises and the two-point non-touchdown rows are read from the record."""
+    from cfb_model_build.cfb_model_reports.narratives import NARRATIVES
+
+    root = Path(__file__).resolve().parents[2] / "models" / "refit_checks"
+    rec = json.loads(max(root.glob("*.json")).read_text(encoding="utf-8"))
+    rises_by_era = rec["fg"]["previous_booster"]["rises_by_era"]
+    text = " ".join(NARRATIVES["fg"].model.split())
+    groups = {}
+    for era, r in rises_by_era.items():
+        groups.setdefault(tuple(r), []).append(era)
+    for r, eras in groups.items():
+        listed = ", ".join(map(str, r[:-1])) + " and " + str(r[-1])
+        assert f"{listed} yards in {' and '.join(eras)}" in text or f"{listed} in {' and '.join(eras)}" in text
+    other = rec["two_pt_same_folds"]["other_rows"]["every_row"]
+    lim = NARRATIVES["two_pt"].limitations
+    assert f"The {other['n']} tries" in lim
+    for v in (other["mean_pred"], other["observed"], other["ece"]):
+        assert f"**{v:.3f}**" in lim

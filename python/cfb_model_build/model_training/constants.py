@@ -97,7 +97,8 @@ def with_era_onehot(feats: list[str]) -> list[str]:
 # --- FG model (fg_model.ubj) — single-feature make-probability surface ---------
 FG_FEATURES: list[str] = ["yards_to_goal"]  # <- start.yardsToEndzone, attempts in [1,55]
 # A longer kick is never likelier to be made (sdv-py #1632): unconstrained, the 2026-12-01 fit rose
-# at 33 and 44 yards in every era. The 2026-12-01 fit was flat from 58 yards (149 of 44,835 attempts);
+# at 33, 39, 44 and 49 yards in eras 0-1, 33, 39 and 44 in era 2, and 33, 44, 46, 49 and 56 in era 3
+# (models/refit_checks/2026-12-12.json `previous_booster`), and was flat from 58 yards (149 of 44,835 attempts);
 # min_child_weight 5 (was 30; owner pick 2026-12-12) lets the last split sit deeper, flat from 61.
 # LOSO Brier 0.17389 vs 0.17395 (model_training/refit_checks.py, models/refit_checks/2026-12-12.json).
 # In the current era the tail reads below what kickers made (LOSO 58-60 yards 0.35 vs 0.39

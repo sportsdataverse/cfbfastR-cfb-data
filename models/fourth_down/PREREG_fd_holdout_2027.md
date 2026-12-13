@@ -20,8 +20,8 @@ gates publishes, and each record discloses that. It cannot become clean again, a
 - **Games:** every 2027 regular-season game (`season` 2027, `season_type` 2 in cfb-raw's
   `cfb_schedule_master.parquet`) that has a final.json in cfb-raw's finals directory at the freeze.
 - **Freeze:** `python -m cfb_model_build.model_training.fourth_down.rebuild_gate freeze --season 2027
-  --final-dir <cfb-raw>/cfb/json/final`. It runs once, after the last scheduled 2027 regular-season
-  game: the code refuses an earlier freeze, a freeze below the 500-game floor, and an edited copy of this
+  --final-dir <cfb-raw>/cfb/json/final`. It runs once, at least 7 days after the last scheduled 2027
+  regular-season game, so the finals have landed: the code refuses an earlier freeze, a freeze below the 500-game floor, and an edited copy of this
   file. It writes `fd_holdout_2027.json` and refuses to overwrite it. Until then nothing scores on 2027:
   no fit may train on it (section 3).
 - **Rows:** `fd_features` rows with the first-down-by-penalty flag dropped. These are the same rows as the

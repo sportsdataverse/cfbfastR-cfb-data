@@ -348,18 +348,51 @@ def test_2027_preregistration_is_committed_and_pinned() -> None:
     assert b"Committed 2026-12-13, before any 2027 game is played" in body
 
 
-def _schedule(tmp_path, last_date: str):
+def _schedule(tmp_path, last_date: str, monkeypatch=None):
+    if monkeypatch is not None:  # freeze compares against today: pin it to just after the 2027 season
+
+        class _Now(g.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return g.datetime(2027, 12, 20, tzinfo=tz)
+
+        monkeypatch.setattr(g, "datetime", _Now)
     final = tmp_path / "cfb" / "json" / "final"
     final.mkdir(parents=True)
-    pl.DataFrame({"id": [7, 8], "season": [2027, 2027], "season_type": [2, 2], "date": ["2026-09-01T23:00Z", last_date]}).write_parquet(
+    pl.DataFrame({"id": [7, 8], "season": [2027, 2027], "season_type": [2, 2], "date": ["2027-09-01T23:00Z", last_date]}).write_parquet(
         tmp_path / "cfb" / "cfb_schedule_master.parquet"
     )
     return final
 
 
+def test_freeze_refuses_an_edited_preregistration(tmp_path, monkeypatch, capsys) -> None:
+    final = _schedule(tmp_path, "2027-11-30T20:00Z", monkeypatch)
+    monkeypatch.setattr(g, "holdout_games", lambda final_dir, season: [7, 8])
+    monkeypatch.setattr(g, "MIN_GAMES", 2)
+    monkeypatch.setitem(g.NEXT_HOLDOUTS, 2027, (g.NEXT_HOLDOUTS[2027][0], "0" * 64))
+    assert g.freeze(final, tmp_path, 2027) == 2 and not (tmp_path / "fd_holdout_2027.json").exists()
+    assert "not the pinned pre-registration" in capsys.readouterr().out
+
+
+def test_freeze_refuses_an_unposted_or_partial_schedule(tmp_path, monkeypatch, capsys) -> None:
+    """No 2027 rows (today), a schedule ending before mid-November, or a last kickoff inside the buffer."""
+    monkeypatch.setattr(g, "holdout_games", lambda final_dir, season: [7, 8])
+    monkeypatch.setattr(g, "MIN_GAMES", 2)
+    for i, last in enumerate(("2027-10-01T20:00Z", "2027-12-18T20:00Z")):  # partial; inside the 7-day buffer
+        final = _schedule(tmp_path / str(i), last, monkeypatch)
+        assert g.freeze(final, tmp_path, 2027) == 2 and "is not over" in capsys.readouterr().out
+    final = tmp_path / "none" / "cfb" / "json" / "final"
+    final.mkdir(parents=True)
+    pl.DataFrame({"id": [1], "season": [2026], "season_type": [2], "date": ["2026-11-30T20:00Z"]}).write_parquet(
+        tmp_path / "none" / "cfb" / "cfb_schedule_master.parquet"
+    )
+    assert g.freeze(final, tmp_path, 2027) == 2 and "is not over" in capsys.readouterr().out
+    assert not (tmp_path / "fd_holdout_2027.json").exists()
+
+
 def test_freeze_refuses_2027_before_the_regular_season_ends(tmp_path, monkeypatch, capsys) -> None:
     """Freezing mid-season would spend H27 on a partial season, and a holdout is frozen once."""
-    final = _schedule(tmp_path, "2099-12-01T20:00Z")
+    final = _schedule(tmp_path, "2099-12-01T20:00Z", monkeypatch)
     monkeypatch.setattr(g, "holdout_games", lambda final_dir, season: [7, 8])
     monkeypatch.setattr(g, "MIN_GAMES", 2)
     assert g.freeze(final, tmp_path, 2027) == 2 and not (tmp_path / "fd_holdout_2027.json").exists()
@@ -367,7 +400,7 @@ def test_freeze_refuses_2027_before_the_regular_season_ends(tmp_path, monkeypatc
 
 
 def test_freeze_refuses_a_holdout_below_the_game_floor(tmp_path, monkeypatch, capsys) -> None:
-    final = _schedule(tmp_path, "2026-11-30T20:00Z")  # a schedule already over
+    final = _schedule(tmp_path, "2027-11-30T20:00Z", monkeypatch)  # a schedule already over
     monkeypatch.setattr(g, "holdout_games", lambda final_dir, season: [7])
     monkeypatch.setattr(g, "MIN_GAMES", 2)
     assert g.freeze(final, tmp_path, 2027) == 2 and not (tmp_path / "fd_holdout_2027.json").exists()
@@ -375,7 +408,7 @@ def test_freeze_refuses_a_holdout_below_the_game_floor(tmp_path, monkeypatch, ca
 
 
 def test_freeze_writes_a_registered_holdout_once(tmp_path, monkeypatch) -> None:
-    final = _schedule(tmp_path, "2026-11-30T20:00Z")  # a schedule already over
+    final = _schedule(tmp_path, "2027-11-30T20:00Z", monkeypatch)  # a schedule already over
     monkeypatch.setattr(g, "holdout_games", lambda final_dir, season: [7, 8])
     monkeypatch.setattr(g, "MIN_GAMES", 2)
     assert g.freeze(final, tmp_path, 2027) == 0

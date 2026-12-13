@@ -36,7 +36,7 @@ import argparse
 import hashlib
 import json
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -228,18 +228,24 @@ def freeze(final_dir: Path, out_dir: Path, season: int = HOLDOUT_SEASON) -> int:
         return 2
     if season in NEXT_HOLDOUTS:
         doc, pinned = NEXT_HOLDOUTS[season]
-        body_ = (Path(__file__).parents[4] / doc).read_bytes().replace(b"\r\n", b"\n")
+        path_ = Path(__file__).parents[4] / doc
+        body_ = path_.read_bytes().replace(b"\r\n", b"\n") if path_.exists() else b""
         if hashlib.sha256(body_).hexdigest() != pinned:
             print(f"{doc} is not the pinned pre-registration")
             return 2
-        # once-only: a freeze before the last regular-season game would spend the holdout on a partial season
+        # Frozen once, so wait until finals have landed: FREEZE_BUFFER_DAYS past the last scheduled kickoff, on a
+        # schedule that already runs to mid-November (the full regular season, not only the games posted so far).
         master = Path(final_dir).parents[1] / "cfb_schedule_master.parquet"
         sched = pl.read_parquet(master, columns=["season", "season_type", "date"]).filter(
             (pl.col("season") == season) & (pl.col("season_type") == HOLDOUT_SEASON_TYPE)
         )
-        last = sched["date"].max()
-        if not sched.height or last >= datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ"):
-            print(f"the {season} regular season is not over (last game {last}): freeze after it")
+        last = sched["date"].cast(pl.Utf8).max()
+        cutoff = (datetime.now(UTC) - timedelta(days=FREEZE_BUFFER_DAYS)).strftime("%Y-%m-%dT%H:%MZ")
+        if last is None or last < f"{season}-11-15" or last >= cutoff:
+            print(
+                f"the {season} regular season is not over (last game {last}): freeze at least "
+                f"{FREEZE_BUFFER_DAYS} days after its last game"
+            )
             return 2
     ids = holdout_games(final_dir, season)
     if len(ids) < MIN_GAMES:
@@ -439,7 +445,7 @@ def refit_r3(final_dir: Path, pbp: Path, shipped: Path, out_dir: Path) -> int:
 
 # Registered later holdouts (models/fourth_down/PREREG_fd_holdout_<season>.md, sha pinned): no fit may train on
 # them while they are registered, even before they gate anything.
-NEXT_HOLDOUTS = {2027: ("models/fourth_down/PREREG_fd_holdout_2027.md", "5f4c2d34d7f940369c66b1ac91de67bf4dbbc25d8508b043d3be8b89a2bd07b0")}
+NEXT_HOLDOUTS = {2027: ("models/fourth_down/PREREG_fd_holdout_2027.md", "c00bdd8b7b0f3fcb1385324b5205c57dcf05f52c8d2d20e9ae671f7bb2cf3722")}
 HOLDOUT_2027_PREREG_SHA256 = NEXT_HOLDOUTS[2027][1]
 RESERVED_SEASONS = (HOLDOUT_SEASON, *NEXT_HOLDOUTS)
 PUBLISH_RULE = (
@@ -456,6 +462,7 @@ PUBLISH_PAIR = "candidate-live"
 R1_BASELINE_ASSET = "fd_model.r1_baseline.ubj"
 R1_BASELINE_SHA256 = PREREG_SHA256["shipped"]
 R1_PAIR = "candidate-r1"
+FREEZE_BUFFER_DAYS = 7  # a registered holdout freezes this long after its last kickoff, once finals land
 
 
 def _trains_on_reserved(seasons) -> bool:

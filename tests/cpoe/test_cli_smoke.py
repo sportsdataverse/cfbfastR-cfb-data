@@ -7,7 +7,6 @@ import pathlib
 import numpy as np
 import pytest
 
-from cfb_model_build.cpoe.constants import FEATURE_COLS, TARGET_COL
 
 
 def _make_plays(n: int, game_id: str, rng: np.random.Generator) -> list[dict]:
@@ -53,6 +52,9 @@ def test_cli_smoke_no_loso(synthetic_raw_dir, tmp_path):
     assert rc == 0
     assert (tmp_path / "out" / "cfb_cp_model.ubj").exists()
     assert not (tmp_path / "out" / "loso_cv.json").exists()
+    card = json.loads((tmp_path / "out" / "cfb_cp_model.json").read_text(encoding="utf-8"))
+    assert card["in_sample"] is True and "holdout_seasons" not in card
+    assert "seasons 2021-2023): the shipped booster is the full-data fit" in card["in_sample_reason"]
 
 
 def test_cli_smoke_with_loso(synthetic_raw_dir, tmp_path):

@@ -187,7 +187,18 @@ def main(argv: list[str] | None = None) -> int:
             df[feats], df[TARGET_COL], nrounds=nrounds, features=list(feats)
         )
         model_path = out_dir / fname
-        save_cp_model(booster, model_path, features=list(feats), model_type=mtype)
+        span = (
+            f", seasons {df['season'].min()}-{df['season'].max()}" if "season" in df.columns else ""
+        )
+        reason = (
+            f"Fit by cfbfastR-cfb-data python -m cfb_model_build.cpoe ({variant} variant) on every "
+            f"pass play this variant keeps ({len(df):,} plays{span}): the shipped booster is the "
+            "full-data fit, and --loso only evaluates. No season was withheld, so every score "
+            "this booster produces on those seasons is in-sample."
+        )
+        save_cp_model(
+            booster, model_path, features=list(feats), model_type=mtype, in_sample_reason=reason
+        )
         print(f"  Model saved -> {model_path}")
         trained += 1
 

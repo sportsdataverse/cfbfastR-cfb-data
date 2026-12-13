@@ -71,6 +71,7 @@ def save_cp_model(
     *,
     features: list[str] | None = None,
     model_type: str = "cpoe",
+    in_sample_reason: str,
 ) -> None:
     """Save a trained Booster to an UBJ file (+ a model_card.json sidecar).
 
@@ -82,6 +83,8 @@ def save_cp_model(
             air-yards variant.
         model_type: Card ``model_type``, which is what distinguishes the two CP
             variants in the published artifacts.
+        in_sample_reason: What the booster was fit on, for the card's
+            ``in_sample_reason``: the full-data fit holds out no season.
 
     Raises:
         RuntimeError: If the model card could not be written. The card is NOT
@@ -93,6 +96,7 @@ def save_cp_model(
     """
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
+    p.with_suffix(".json").unlink(missing_ok=True)  # a run that dies after the save must not leave the last fit's card beside it
     booster.save_model(str(p))
     try:
         from cfb_model_build.model_training.model_card import write_xgb_model_card
@@ -105,6 +109,7 @@ def save_cp_model(
             features=list(features) if features is not None else list(FEATURE_COLS),
             hyperparams=dict(XGB_PARAMS),
             device=effective_device(),
+            extra={"in_sample": True, "in_sample_reason": in_sample_reason},
         )
     except Exception as e:  # noqa: BLE001 - re-raised; see the docstring
         raise RuntimeError(

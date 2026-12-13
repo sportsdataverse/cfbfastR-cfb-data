@@ -85,6 +85,8 @@ PREREG_SHA256 = {
 # frozen holdout, gated on NON-INFERIORITY: the refit is a refresh with logged provenance, not an
 # improvement claim. One candidate vs one baseline, so the one-sided limit is the 97.5th percentile.
 R3_GATE = "fd_refit_r3.gate.json"
+#: holdout plays R1 scored (fd_rebuild.gate.json n_plays); a reprocessed holdout scores a different count
+FIRST_LOOK_N_PLAYS = 25326
 R3_MODEL = "fd_refit_r3.ubj"
 R3_PREREG = "models/fourth_down/PREREG_fd_refit_r3.md"
 R3_UPPER_PCT = 97.5
@@ -365,7 +367,7 @@ def refit_r3(final_dir: Path, pbp: Path, shipped: Path, out_dir: Path) -> int:
         "train_seasons": [seasons[0], seasons[-1]],
         "n_plays": len(yh),
         "n_games": n_games,
-        "first_look_n_plays": 25326,
+        "first_look_n_plays": FIRST_LOOK_N_PLAYS,
         "arms": {},
         "run_utc": datetime.now(UTC).isoformat(),
     }
@@ -406,6 +408,144 @@ def refit_r3(final_dir: Path, pbp: Path, shipped: Path, out_dir: Path) -> int:
     return 0 if passed else 3
 
 
+# --- The publish gate (owner, 2026-12-13): an fd model publishes only with a passing record for exactly
+# its bytes, scored against the live booster. No new bars: R3's non-inferiority rule, floors and
+# bootstrap on the same frozen holdout. That holdout was already seen by R1 and R3, and the record says so.
+PUBLISH_RULE = (
+    f"non-inferiority vs the live booster on the frozen {HOLDOUT_SEASON} holdout ({MANIFEST}): upper "
+    f"{R3_UPPER_PCT} pct of mean(Brier_candidate - Brier_live) < {R3_BRIER_MARGIN} and of "
+    f"(cal_err_candidate - cal_err_live) < {CAL_MARGIN}; game-clustered bootstrap B={N_BOOT}, seed {SEED}; "
+    f"at least {MIN_PLAYS} plays and {MIN_GAMES} games; the candidate's training_seasons end before "
+    f"{HOLDOUT_SEASON}"
+)
+PUBLISH_PAIR = "candidate-live"
+
+
+def bundled_fd_model() -> Path:
+    """The model serving uses today: the installed sdv-py bundle, i.e. the incumbent."""
+    import sportsdataverse
+
+    return Path(sportsdataverse.__file__).parent / "cfb" / "models" / "fd_model.ubj"
+
+
+def publish_passed(rec: dict) -> bool:
+    """Re-derive the publish gate from the record's numbers; its own ``passed`` flag is not trusted."""
+    seasons = rec.get("training_seasons") or [None, None]
+    return (
+        rec.get("holdout_manifest_sha256") == PREREG_SHA256["holdout_manifest"]
+        and seasons[-1] is not None
+        and seasons[-1] < HOLDOUT_SEASON
+        and rec.get("rule") == PUBLISH_RULE
+        and rec.get("holdout_excluded_manifest_sha256") == PREREG_SHA256["holdout_manifest"]
+        and rec.get("n_plays", 0) >= MIN_PLAYS
+        and rec.get("n_games", 0) >= MIN_GAMES
+        and PUBLISH_PAIR in rec.get("paired", {})
+        and decide_r3(rec["paired"][PUBLISH_PAIR])
+    )
+
+
+def _first_down_probs(booster: xgb.Booster, frames: dict, dist: np.ndarray) -> np.ndarray:
+    """P(first down) from a booster in either era encoding: its own feature names pick the frame."""
+    cols = booster.feature_names
+    X = frames[True] if set(cols) <= set(frames[True].columns) else frames[False]
+    return p_first_down(booster.predict(xgb.DMatrix(X[cols])).reshape(-1, FD_NUM_CLASS), dist)
+
+
+def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir: Path, out: Path | None = None) -> int:
+    """Score a fit fd model against the live booster on the frozen holdout; 0 = publishable, 3 = not.
+
+    Writes ``<candidate stem>.gate.json`` beside it (or ``out``), passing or not. The candidate's card
+    (``<stem>.json``, as train-fd writes it) must say its training seasons end before the holdout season.
+    """
+    candidate, final_dir, manifest = Path(candidate), Path(final_dir), Path(manifest_dir) / MANIFEST
+    out = Path(out) if out else candidate.with_suffix(".gate.json")
+    card_path = candidate.with_suffix(".json")
+    card = json.loads(card_path.read_text(encoding="utf-8")) if card_path.exists() else {}
+    record: dict = {
+        "rule": PUBLISH_RULE,
+        "candidate_sha256": sha256(candidate),
+        "incumbent_sha256": sha256(incumbent),
+        "holdout_manifest_sha256": sha256(manifest),
+        "holdout_already_seen_by": [GATE, R3_GATE],
+        "holdout_note": (
+            "the live booster was itself chosen on this holdout (R3), which flatters it in one look; each "
+            "dispatch that names fd is another look at the same games, and this record cannot count them"
+        ),
+        "training_seasons": card.get("training_seasons"),
+        "holdout_excluded_manifest_sha256": card.get("holdout_excluded_manifest_sha256"),
+        "card_sha256": sha256(card_path) if card_path.exists() else None,
+        "first_look_n_plays": FIRST_LOOK_N_PLAYS,
+        "n_plays": 0,
+        "n_games": 0,
+        "run_utc": datetime.now(UTC).isoformat(),
+    }
+
+    def finish() -> int:
+        record["passed"] = publish_passed(record)
+        out.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+        print(json.dumps({k: record.get(k) for k in ("n_plays", "n_games", "arms", "paired", "passed", "refused")}, indent=2))
+        return 0 if record["passed"] else 3
+
+    seasons = record["training_seasons"]
+    if record["holdout_manifest_sha256"] != PREREG_SHA256["holdout_manifest"]:
+        record["refused"] = f"{MANIFEST} is not the frozen holdout"
+        return finish()
+    if not seasons or seasons[-1] >= HOLDOUT_SEASON:
+        record["refused"] = f"the card's training_seasons {seasons} do not end before {HOLDOUT_SEASON}"
+        return finish()
+    if record["holdout_excluded_manifest_sha256"] != record["holdout_manifest_sha256"]:
+        record["refused"] = "the card does not say train-fd --exclude-holdout dropped these holdout games"
+        return finish()
+    boosters = {name: xgb.Booster(model_file=str(path)) for name, path in (("candidate", candidate), ("live", incumbent))}
+    names = {name: b.feature_names for name, b in boosters.items()}
+    if not names["candidate"] or names["candidate"] != names["live"]:
+        # sdv-py builds the live booster's features for fd_model, so another encoding cannot be served
+        record["refused"] = f"the candidate's features {names['candidate']} are not the live booster's {names['live']}"
+        return finish()
+    ids = json.loads(manifest.read_text(encoding="utf-8"))["game_ids"]
+    missing = [g for g in ids if not (final_dir / f"{g}.json").exists()]
+    if missing:
+        record["refused"] = f"{len(missing)} of the {len(ids)} frozen holdout games are not in {final_dir}"
+        return finish()
+    plays = holdout_plays(final_dir, ids)
+    (Xo, yo, go), (Xh, yh, gh) = (holdout_frame(plays, one_hot=h) for h in (False, True))
+    assert np.array_equal(yo, yh) and np.array_equal(go, gh), "the two encodings kept different rows"
+    record.update(n_plays=len(yh), n_games=len(np.unique(gh)))
+    if len(yh) < MIN_PLAYS or record["n_games"] < MIN_GAMES:
+        record["refused"] = "below the floor"
+        return finish()
+    dist = Xh["distance"].to_numpy()
+    event = first_down_event(yh, dist)
+    frames = {False: Xo, True: Xh}
+    preds = {name: _first_down_probs(b, frames, dist) for name, b in boosters.items()}
+    record["event_rate"] = float(event.mean())
+    record["arms"] = {
+        name: {"brier": float(np.mean((p - event) ** 2)), "cal_err": cal_err(p, event), "mean_p": float(p.mean())}
+        for name, p in preds.items()
+    }
+    record["paired"] = {PUBLISH_PAIR: paired(event, preds["candidate"], preds["live"], gh, upper_pct=R3_UPPER_PCT)}
+    return finish()
+
+
+def check_publish_gate(model_path, incumbent_path=None) -> dict:
+    """Refuse an fd model without a passing publish-gate record (``<stem>.gate.json``) for exactly these bytes."""
+    model_path = Path(model_path)
+    rec_path = model_path.with_suffix(".gate.json")
+    if not rec_path.exists():
+        raise RuntimeError(f"{model_path.name}: no gate record {rec_path.name}; refusing to publish")
+    rec = json.loads(rec_path.read_text(encoding="utf-8"))
+    if not publish_passed(rec):
+        raise RuntimeError(f"{model_path.name}: the gate record does not pass; refusing")
+    if rec.get("candidate_sha256") != sha256(model_path):
+        raise RuntimeError(f"{model_path.name}: not the model the gate record passed; refusing")
+    if incumbent_path is not None and rec.get("incumbent_sha256") != sha256(incumbent_path):
+        raise RuntimeError(f"{model_path.name}: the gate record beat another model than the live one; refusing")
+    card_path = model_path.with_suffix(".json")
+    if rec.get("card_sha256") != (sha256(card_path) if card_path.exists() else None):
+        raise RuntimeError(f"{model_path.name}: its card is not the one the gate read; refusing")
+    return rec
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="fd_rebuild_gate")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -422,7 +562,15 @@ def main(argv=None) -> int:
     r3.add_argument("--pbp", type=Path, required=True)
     r3.add_argument("--shipped", type=Path, required=True)
     r3.add_argument("--out-dir", type=Path, default=Path("../models/fourth_down"))
+    pg = sub.add_parser("gate", help="publish gate: a fit fd model vs the live booster on the frozen holdout")
+    pg.add_argument("--candidate", type=Path, required=True)
+    pg.add_argument("--final-dir", type=Path, required=True)
+    pg.add_argument("--incumbent", type=Path, default=None, help="default: the installed sdv-py fd_model.ubj")
+    pg.add_argument("--manifest-dir", type=Path, default=Path("../models/fourth_down"))
+    pg.add_argument("--out", type=Path, default=None, help="default: <candidate stem>.gate.json")
     a = ap.parse_args(argv)
+    if a.cmd == "gate":
+        return gate_publish(a.candidate, a.final_dir, a.incumbent or bundled_fd_model(), a.manifest_dir, a.out)
     if a.cmd == "freeze":
         return freeze(a.final_dir, a.out_dir)
     if a.cmd == "refit-r3":

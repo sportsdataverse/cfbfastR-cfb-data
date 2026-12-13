@@ -6,6 +6,10 @@ import pytest
 from cfb_model_build.cfb_model_publish.artifacts import plan_uploads, upload_artifacts
 
 
+#: what every bundled card must say when it names no holdout (the publisher checks it)
+_IN = {"in_sample": True, "in_sample_reason": "x" * 41}
+
+
 #: release metadata sidecars -- asserted separately, not a data asset
 SIDECARS = ("timestamp.", "package_function.")
 
@@ -21,7 +25,7 @@ def _data_calls(calls):
 
 def _seed(tmp_path):
     (tmp_path / "ep.ubj").write_bytes(b"x")
-    (tmp_path / "ep.json").write_text(json.dumps({"model_type": "ep"}))
+    (tmp_path / "ep.json").write_text(json.dumps({"model_type": "ep", **_IN}))
     (tmp_path / "xrepa_final.pkl").write_bytes(b"y")
     (tmp_path / "xrepa_final.json").write_text(json.dumps({"target": "x"}))
     return tmp_path
@@ -39,7 +43,7 @@ def test_plan_uploads_refuses_a_qbr_model_without_a_passing_gate(tmp_path):
     from cfb_model_build.model_training.train_qbr import sha256
 
     (tmp_path / "qbr.ubj").write_bytes(b"model bytes")
-    (tmp_path / "qbr.json").write_text(json.dumps({"model_type": "qbr"}))
+    (tmp_path / "qbr.json").write_text(json.dumps({"model_type": "qbr", **_IN}))
     with pytest.raises(RuntimeError, match="no gate record"):
         plan_uploads(tmp_path)
     from cfb_model_build.model_training import train_qbr as T
@@ -233,7 +237,7 @@ def test_stage_bundle_renames_and_rebuilds_the_manifest(tmp_path):
     art.mkdir()
     d = xgb.DMatrix(np.array([[0.0, 1.0], [1.0, 0.0]]), label=[0, 1], feature_names=["a", "b"])
     xgb.train({"objective": "binary:logistic"}, d, num_boost_round=1).save_model(str(art / "ep.ubj"))
-    (art / "ep.json").write_text(json.dumps({"model_type": "ep"}))
+    (art / "ep.json").write_text(json.dumps({"model_type": "ep", **_IN}))
     manifest = tmp_path / "MANIFEST.json"
     manifest.write_text(json.dumps({"bundle": "cfb_model_artifacts", "assets": {
         "ep_model.ubj": {"sha256": "old", "bytes": 1}, "wp_ot_reach.ubj": {"sha256": "keep", "bytes": 2}}}))
@@ -298,7 +302,7 @@ def test_plan_uploads_refuses_a_two_pt_model_without_a_passing_gate(tmp_path):
     from cfb_model_build.model_training.two_pt_gate import _sha, bundled_two_pt_model
 
     (tmp_path / "two_pt_model.ubj").write_bytes(b"model bytes")
-    (tmp_path / "two_pt_model.json").write_text(json.dumps({"model_type": "two_pt"}))
+    (tmp_path / "two_pt_model.json").write_text(json.dumps({"model_type": "two_pt", **_IN}))
     with pytest.raises(RuntimeError, match="no gate record"):
         plan_uploads(tmp_path)
     rec = {
@@ -332,7 +336,7 @@ def test_plan_uploads_refuses_an_fg_model_without_a_passing_record(tmp_path):
     from cfb_model_build.model_training.two_pt_gate import _sha
 
     (tmp_path / "fg.ubj").write_bytes(b"model bytes")
-    (tmp_path / "fg.json").write_text(json.dumps({"model_type": "fg"}))
+    (tmp_path / "fg.json").write_text(json.dumps({"model_type": "fg", **_IN}))
     with pytest.raises(RuntimeError, match="no refit_checks record"):
         plan_uploads(tmp_path)
     rec = {
@@ -375,3 +379,87 @@ def test_plan_uploads_refuses_an_fg_model_without_a_passing_record(tmp_path):
     staged = tmp_path / "out" / "fg_model.refit_checks.json"
     assert assets["fg_model.refit_checks.json"] == {"sha256": _sha(staged), "bytes": staged.stat().st_size}
     assert assets["fg_model.ubj"]["card"] == "fg_model.card.json"
+
+
+def test_plan_uploads_refuses_a_card_without_its_holdout_status(tmp_path):
+    """sdv-py fails a bundled card with no holdout unless it says in_sample and why; refuse it here first."""
+    (tmp_path / "ep.ubj").write_bytes(b"x")
+    card = tmp_path / "ep.json"
+    reason = {"in_sample_reason": "x" * 41}
+    for bad, match in (
+        ({}, "neither holdout_seasons nor in_sample"),
+        ({"in_sample": True, "holdout_seasons": [2026, 2026], **reason}, "both holdout_seasons and in_sample"),
+        ({"holdout_seasons": [2026, 2026], "training_seasons": [2004, 2026]}, "must follow training_seasons"),
+        ({"holdout_seasons": [2026, 2026]}, "must follow training_seasons"),  # no training range: no evidence
+        (
+            {"holdout_seasons": [2026, 2026], "training_seasons": [2004, 2025], "holdout_weeks": [1, 4],
+             "holdout_scope": "weeks 5-14"},
+            "does not name weeks 1-4",
+        ),
+        ({"in_sample": True, "in_sample_reason": "x" * 40}, "over 40 characters"),
+    ):
+        card.write_text(json.dumps({"model_type": "ep", **bad}))
+        with pytest.raises(RuntimeError, match=match):
+            plan_uploads(tmp_path)
+    for good in ({"in_sample": True, **reason}, {"holdout_seasons": [2026, 2026], "training_seasons": [2004, 2025]}):
+        card.write_text(json.dumps({"model_type": "ep", **good}))
+        assert {p.name for p in plan_uploads(tmp_path)} == {"ep.ubj", "ep.json"}
+    # pgwp is not in sdv-py's bundle, so its card is not held to the contract
+    card.write_text(json.dumps({"model_type": "pregame_wp"}))
+    assert {p.name for p in plan_uploads(tmp_path)} == {"ep.ubj", "ep.json"}
+
+
+def test_plan_uploads_refuses_an_fd_model_without_a_passing_gate(tmp_path):
+    """Owner 2026-12-13: an fd model publishes only beside a passing publish-gate record for its bytes."""
+    from cfb_model_build.model_training.fourth_down import rebuild_gate as g
+
+    (tmp_path / "fd_model.ubj").write_bytes(b"model bytes")
+    (tmp_path / "fd_model.json").write_text(json.dumps({"model_type": "fourth_down", **_IN}))
+    with pytest.raises(RuntimeError, match="no gate record"):
+        plan_uploads(tmp_path)
+    rec = {
+        "rule": g.PUBLISH_RULE,
+        "holdout_excluded_manifest_sha256": g.PREREG_SHA256["holdout_manifest"],
+        "card_sha256": g.sha256(tmp_path / "fd_model.json"),
+        "candidate_sha256": g.sha256(tmp_path / "fd_model.ubj"),
+        "incumbent_sha256": g.sha256(g.bundled_fd_model()),
+        "holdout_manifest_sha256": g.PREREG_SHA256["holdout_manifest"],
+        "training_seasons": [2004, 2025],
+        "n_plays": g.MIN_PLAYS,
+        "n_games": g.MIN_GAMES,
+        "paired": {g.PUBLISH_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004}},
+    }
+    (tmp_path / "fd_model.gate.json").write_text(json.dumps(rec))
+    assert {p.name for p in plan_uploads(tmp_path)} == {"fd_model.ubj", "fd_model.json", "fd_model.gate.json"}
+    rec["paired"][g.PUBLISH_PAIR]["brier_diff_hi"] = 0.0006  # its own "passed" flag is never read
+    (tmp_path / "fd_model.gate.json").write_text(json.dumps({**rec, "passed": True}))
+    with pytest.raises(RuntimeError, match="does not pass"):
+        plan_uploads(tmp_path)
+    rec["paired"][g.PUBLISH_PAIR]["brier_diff_hi"] = 0.0004
+    (tmp_path / "fd_model.gate.json").write_text(json.dumps({**rec, "incumbent_sha256": "0" * 64}))
+    with pytest.raises(RuntimeError, match="than the live one"):
+        plan_uploads(tmp_path)
+    (tmp_path / "fd_model.gate.json").write_text(json.dumps(rec))
+    (tmp_path / "fd_model.json").write_text(json.dumps({"model_type": "fourth_down", "note": "edited", **_IN}))
+    with pytest.raises(RuntimeError, match="not the one the gate read"):
+        plan_uploads(tmp_path)
+    (tmp_path / "fd_model.ubj").write_bytes(b"a different model")
+    with pytest.raises(RuntimeError, match="not the model"):
+        plan_uploads(tmp_path)
+    for p in tmp_path.iterdir():
+        p.unlink()
+    (tmp_path / "fourth_down_era.ubj").write_bytes(b"era model")  # routed by model_type alone, no fd stem
+    (tmp_path / "fourth_down_era.json").write_text(json.dumps({"model_type": "fourth_down_era", **_IN}))
+    with pytest.raises(RuntimeError, match="no gate record"):
+        plan_uploads(tmp_path)
+
+
+def test_plan_uploads_refuses_a_model_named_for_another_family(tmp_path):
+    """An FG booster saved as fd_model.ubj must not take the FG branch and ship as the fourth-down asset."""
+    (tmp_path / "fd_model.ubj").write_bytes(b"fg booster")
+    (tmp_path / "fd_model.json").write_text(json.dumps({"model_type": "fg", **_IN}))
+    with pytest.raises(RuntimeError, match="model_type 'fg' on a fourth_down file name"):
+        plan_uploads(tmp_path)
+    (tmp_path / "fd_model.json").write_text(json.dumps({"model_type": "ep", **_IN}))
+    with pytest.raises(RuntimeError, match="model_type 'ep' on a fourth_down file name"):
+        plan_uploads(tmp_path)

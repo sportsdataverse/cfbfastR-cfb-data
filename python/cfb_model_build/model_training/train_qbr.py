@@ -421,6 +421,15 @@ def train_qbr(data_dir, labels_path, incumbent_path, out) -> int:
                 "num_boost_round": C.QBR_NROUNDS,
                 "arm": chosen,
                 "gate_record": out.with_suffix(".gate.json").name,
+                "holdout_seasons": [HOLDOUT["season"], HOLDOUT["season"]],
+                "holdout_weeks": [min(HOLDOUT["weeks"]), max(HOLDOUT["weeks"])],
+                "holdout_scope": (
+                    f"season {HOLDOUT['season']}, season_type {HOLDOUT['season_type']}, "
+                    f"weeks {min(HOLDOUT['weeks'])}-{max(HOLDOUT['weeks'])} (HOLDOUT in "
+                    "train_qbr.py, frozen by the R1 pre-registration and already used to choose "
+                    "the arm of an earlier model, R1 section 7); disjoint from training_seasons. "
+                    "Record in gate_record."
+                ),
             },
         )
         frame.filter(pl.col("split") != "unused").select(

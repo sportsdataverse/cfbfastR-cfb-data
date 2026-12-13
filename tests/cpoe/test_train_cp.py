@@ -62,7 +62,7 @@ def test_save_and_load_round_trip(tiny_df, tmp_path: pathlib.Path):
     y = tiny_df[TARGET_COL]
     booster = train_cp_model(X, y)
     model_path = tmp_path / "test_cp.ubj"
-    save_cp_model(booster, model_path)
+    save_cp_model(booster, model_path, in_sample_reason="x" * 41)
     assert model_path.exists()
     loaded = load_cp_model(model_path)
     assert isinstance(loaded, xgb.Booster)

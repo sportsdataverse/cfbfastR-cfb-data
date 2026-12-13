@@ -94,6 +94,55 @@ PKG_FUNCTION: dict[str, str] = {
 _PRODUCER = "python/cfb_model_build/cfb_model_publish/artifacts.py"
 
 
+#: Cards sdv-py does not bundle, so its holdout-status test never reads them.
+_NOT_BUNDLED = frozenset({"pregame_wp", "rb_eval"})
+
+
+def _check_holdout_status(m) -> None:
+    """Raise unless the card names a holdout or says in_sample and why: never both, never neither.
+
+    The same holdout-status checks sdv-py tests/cfb/test_model_cards.py runs, but only after the
+    card has shipped: a holdout after the training seasons, and holdout_weeks named in holdout_scope.
+    """
+    if m.model_type in _NOT_BUNDLED:
+        return
+    card, where = m.card, f"{m.card_path} (model_type {m.model_type})"
+    has_holdout, in_sample = "holdout_seasons" in card, card.get("in_sample") is True
+    if has_holdout == in_sample:
+        what = "both holdout_seasons and" if has_holdout else "neither holdout_seasons nor"
+        raise RuntimeError(f"{where}: {what} in_sample: true (sdv-py tests/cfb/test_model_cards.py)")
+    if in_sample:
+        if len(card.get("in_sample_reason") or "") <= 40:
+            raise RuntimeError(f"{where}: in_sample needs an in_sample_reason over 40 characters")
+        return
+    lo, hi = card["holdout_seasons"]
+    trained = card.get("training_seasons") or [None, None]
+    if not (lo <= hi and trained[-1] is not None and trained[-1] < lo):
+        raise RuntimeError(f"{where}: holdout_seasons {[lo, hi]} must follow training_seasons")
+    if "holdout_weeks" in card:
+        wlo, whi = card["holdout_weeks"]
+        if f"weeks {wlo}-{whi}" not in (card.get("holdout_scope") or ""):
+            raise RuntimeError(f"{where}: holdout_scope does not name weeks {wlo}-{whi}")
+
+
+#: gated family -> (model_type prefix, file stem prefix)
+_GATED = {"qbr": ("qbr", "qbr"), "two_pt": ("two_pt", "two_pt"), "fg": ("fg", "fg"), "fourth_down": ("fourth_down", "fd")}
+
+
+def _gated_family(m) -> str | None:
+    """The gate a model must pass, by its card's model_type or its file stem; refuse when they disagree.
+
+    A booster saved under another family's name (train-fg --out fd_model.ubj) would otherwise take its
+    card's gate and ship under the other family's bundle name.
+    """
+    declared = m.card.get("model_type")
+    by_type = next((f for f, (t, _) in _GATED.items() if declared and declared.startswith(t)), None)
+    by_stem = next((f for f, (_, s) in _GATED.items() if m.model_path.stem.startswith(s)), None)
+    if declared and by_stem is not None and by_type != by_stem:
+        raise RuntimeError(f"{m.card_path}: model_type {declared!r} on a {by_stem} file name {m.model_path.name}")
+    return by_type or by_stem
+
+
 def plan_uploads(artifacts_dir) -> list:
     """Every discovered model + card; QBR, two-point and FG models also need, and ship, their record.
 
@@ -103,24 +152,30 @@ def plan_uploads(artifacts_dir) -> list:
     ``<stem>.refit_checks.json`` passes the refit rule for these exact bytes.
     """
     from cfb_model_build.model_training import refit_checks, two_pt_gate
+    from cfb_model_build.model_training.fourth_down import rebuild_gate
     from cfb_model_build.model_training.train_qbr import bundled_qbr_model, check_gate
 
     files: list = []
     for m in discover_models(artifacts_dir):
         files.append(m.model_path)
         files.append(m.card_path)
-        # the stem too: a card with no model_type falls back to the stem ("qbr_model")
-        if m.model_type == "qbr" or m.model_path.stem.startswith("qbr"):
+        family = _gated_family(m)
+        if family == "qbr":
             check_gate(m.model_path, bundled_qbr_model())
             files.append(m.model_path.with_suffix(".gate.json"))
-        elif m.model_type == "two_pt" or m.model_path.stem.startswith("two_pt"):
+        elif family == "two_pt":
             two_pt_gate.check_gate(m.model_path, two_pt_gate.bundled_two_pt_model())
             files.append(m.model_path.with_suffix(".gate.json"))
-        elif m.model_type == "fg" or m.model_path.stem.startswith("fg"):
+        elif family == "fg":
             # no gate for FG: its refit_checks record must pass for these bytes, and ships beside it
             rec = refit_checks.record_path(m.model_path)
             refit_checks.check_record(m.model_path, rec)
             files.append(rec)
+        elif family == "fourth_down":
+            # the owner's gate (2026-12-13): beat-or-match the live booster on the frozen holdout
+            rebuild_gate.check_publish_gate(m.model_path, rebuild_gate.bundled_fd_model())
+            files.append(m.model_path.with_suffix(".gate.json"))
+        _check_holdout_status(m)  # after the gates, so a refused gate reports itself
     # de-dup, stable order
     seen, out = set(), []
     for p in files:

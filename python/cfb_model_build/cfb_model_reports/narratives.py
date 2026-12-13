@@ -566,13 +566,14 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "**44,835 attempts** (~73% make rate), **60 trees**, constrained so a longer kick is "
             "never likelier to be made (sdv-py #1632). Distance carries the model; the era dummies "
             "shift the curve's level. Leave-one-season-out Brier **0.17389** (logloss **0.5224**), "
-            "calibration slope **0.98**, and binned predicted make probability within about 0.003 "
-            "of the empirical rate."
+            "calibration slope **0.98**, and a pooled, count-weighted 10-bin calibration error of "
+            "**0.003** (the long-kick tail is off by more; see Limitations)."
         ),
         discussion=(
             "Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over "
-            "2004-2026. The predicted make probabilities track the empirical rate across the "
-            "distance range (10-bin calibration error **0.003**). On the same folds the constrained "
+            "2004-2026. Pooled over 10 equal-count bins, the predicted make probabilities track "
+            "the empirical rate (count-weighted calibration error **0.003**); the thin long-kick "
+            "tail is the exception (Limitations). On the same folds the constrained "
             "recipe is no worse than the unconstrained one it replaced (Brier **0.17389** vs "
             "**0.17395**). "
             "The calibration figure bins the predicted make probability into 0.05 buckets and "

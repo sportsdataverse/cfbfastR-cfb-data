@@ -173,6 +173,11 @@ jobs:
         if: ${{ inputs.train_extras }}
         run: |
           uv run python -m cfb_model_build.model_training train-fg --pbp artifacts/pbp_full.parquet --out artifacts/fg.ubj
+          # FG has no gate record: the committed leave-one-season-out check (sdv-py #1632) drops a failed fit
+          if ! uv run python -m cfb_model_build.model_training.refit_checks --pbp artifacts/pbp_full.parquet --fg-model artifacts/fg.ubj --out artifacts/fg_refit_checks.json; then
+            echo "::warning::FG model failed refit_checks (artifacts/fg_refit_checks.json); not published"
+            rm -f artifacts/fg.ubj
+          fi
           uv run python -m cfb_model_build.model_training train-xpass --pbp artifacts/pbp_full.parquet --out artifacts/xpass.ubj
           # two-point: retrained and gated against the model sdv-py bundles (sdv-py #457); the publisher
           # refuses a two_pt_model without a passing gate record for its bytes, so a failed gate drops it

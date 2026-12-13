@@ -79,6 +79,9 @@ def _fit_predict(params, X, y, train, test, feats, rounds):
 def fg_check(pbp: str, model_path: str) -> dict:
     import xgboost as xgb
 
+    # hashed before reading and checked again after, so the record names the bytes it checked
+    shas = (_sha(model_path), _sha(pbp))
+
     df = (
         pl.scan_parquet(pbp)
         .select("fg_attempt", "fg_made", "start.yardsToEndzone", "season")
@@ -107,6 +110,12 @@ def fg_check(pbp: str, model_path: str) -> dict:
 
     booster = xgb.Booster()
     booster.load_model(model_path)
+    # the LOSO arms refit C.FG_PARAMS, so the candidate must be that recipe on these rows:
+    # train_fg's own fit (deterministic at TRAIN_NTHREAD=1) must reproduce it on every row
+    full = _fit_predict(C.FG_PARAMS, X, y, np.ones(len(y), bool), np.ones(len(y), bool), feats, C.FG_NROUNDS)
+    cand = booster.predict(xgb.DMatrix(X, feature_names=booster.feature_names))
+    if not np.allclose(full, cand, atol=1e-6):
+        raise ValueError(f"{model_path} is not C.FG_PARAMS fit on {pbp}; the LOSO arms would not describe it")
     ytg = np.arange(1, 56, dtype=float)
     era = X[:, 1:].argmax(axis=1)
     kick = X[:, 0] + 17
@@ -131,8 +140,8 @@ def fg_check(pbp: str, model_path: str) -> dict:
             if (m := (era == e) & (kick >= lo) & (kick <= hi)).any()
         }
     rec = {
-        "candidate_sha256": _sha(model_path),
-        "pbp_sha256": _sha(pbp),
+        "candidate_sha256": shas[0],
+        "pbp_sha256": shas[1],
         "params": {k: v for k, v in C.FG_PARAMS.items()},
         "previous_params": PREVIOUS_FG_PARAMS,
         "n": int(len(y)),
@@ -145,6 +154,8 @@ def fg_check(pbp: str, model_path: str) -> dict:
         "p_make_by_kick_distance": curve,
         "by_band": band,
     }
+    if (_sha(model_path), _sha(pbp)) != shas:
+        raise RuntimeError("the candidate or the training frame changed during the check")
     rec["fg_passed"] = fg_passed(rec)
     return rec
 

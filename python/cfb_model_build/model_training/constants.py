@@ -102,8 +102,8 @@ FG_FEATURES: list[str] = ["yards_to_goal"]  # <- start.yardsToEndzone, attempts 
 # min_child_weight 5 (was 30; owner pick 2026-12-12) lets the last split sit deeper, flat from 61.
 # LOSO Brier 0.17389 vs 0.17395 (model_training/refit_checks.py, models/refit_checks/2026-12-12.json).
 # In the current era the tail reads below what kickers made (LOSO 58-60 yards 0.35 vs 0.39
-# observed, n=66; 61+ 0.31 vs 0.39, n=18; the min_child_weight 30 recipe read 0.37/0.37), and
-# closer in the eras before (models/refit_checks/2026-12-12.json `by_band`).
+# observed, n=66; 61+ 0.31 vs 0.39, n=18; the min_child_weight 30 recipe read 0.37/0.37;
+# models/refit_checks/2026-12-12.json `by_band`). Before 2021 each 58+ band holds 4-24 kicks, too few to judge.
 FG_PARAMS = dict(objective="binary:logistic", eval_metric="logloss", max_depth=3,
                  eta=0.1, subsample=0.8, min_child_weight=5,
                  monotone_constraints={"yards_to_goal": -1})

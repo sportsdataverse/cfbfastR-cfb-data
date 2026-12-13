@@ -338,8 +338,9 @@ def test_plan_uploads_refuses_an_fg_model_without_a_passing_record(tmp_path):
     rec = {
         "candidate_sha256": _sha(tmp_path / "fg.ubj"),
         "rises_by_era": {f"era{e}": [] for e in range(4)},
-        "paired": {"new-previous_recipe": {"hi": -0.00002}, "new-base": {"hi": -0.02}},
+        "paired": {"new-previous_recipe": {"hi": -0.00002}, "new-base": {"hi": -0.02, "seasons": 23}},
         "arms": {"new": {"slope": 0.98, "mean_pred": 0.734, "observed": 0.735}},
+        "n": 44835,
         "fg_passed": True,
     }
     (tmp_path / "fg.refit_checks.json").write_text(json.dumps({"fg": rec}))
@@ -354,3 +355,22 @@ def test_plan_uploads_refuses_an_fg_model_without_a_passing_record(tmp_path):
     (tmp_path / "fg.ubj").write_bytes(b"a different model")
     with pytest.raises(RuntimeError, match="checked other bytes"):
         plan_uploads(tmp_path)
+
+    # staged: the record ships as fg_model.refit_checks.json with a plain sha/bytes MANIFEST entry
+    import numpy as np
+    import xgboost as xgb
+
+    from cfb_model_build.cfb_model_publish.artifacts import stage_bundle
+
+    d = xgb.DMatrix(np.array([[0.0], [1.0]]), label=[0, 1], feature_names=["yards_to_goal"])
+    xgb.train({"objective": "binary:logistic"}, d, num_boost_round=1).save_model(str(tmp_path / "fg.ubj"))
+    rec["candidate_sha256"] = _sha(tmp_path / "fg.ubj")
+    (tmp_path / "fg.refit_checks.json").write_text(json.dumps({"fg": rec}))
+    manifest = tmp_path / "MANIFEST.json"
+    manifest.write_text(json.dumps({"assets": {}}))
+    files = stage_bundle(tmp_path, tmp_path / "out", manifest)
+    assert {f.name for f in files} == {"fg_model.ubj", "fg_model.card.json", "fg_model.refit_checks.json", "MANIFEST.json"}
+    assets = json.loads(files[-1].read_text())["assets"]
+    staged = tmp_path / "out" / "fg_model.refit_checks.json"
+    assert assets["fg_model.refit_checks.json"] == {"sha256": _sha(staged), "bytes": staged.stat().st_size}
+    assert assets["fg_model.ubj"]["card"] == "fg_model.card.json"

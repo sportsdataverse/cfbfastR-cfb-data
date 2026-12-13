@@ -9,24 +9,34 @@ refit is checked here and the record is committed beside the registry:
 
 The publisher reads the record beside the model as ``<stem>.refit_checks.json`` (``fg.ubj`` ->
 ``fg.refit_checks.json``) and ships it with the model, as QBR and two-point ship their gate records.
+It also writes ``loso_fg_oof.parquet`` (``season``, ``yards_to_goal``, ``made``, ``fg_pred``) beside
+the record: the out-of-fold predictions the report's metrics table and calibration figure read.
+Exit 0 when the rule passes, 3 when it fails (the record is still written); any other code is a crash.
 
 FG rule (``fg_passed``):
   1. the fitted booster never rises with distance on a 1..55 yards_to_goal grid, in any era;
   2. LOSO Brier, current recipe minus the 2026-12-01 recipe (``min_child_weight`` 30, no
      constraint) on the same season folds: season-clustered bootstrap upper bound < +0.0005
-     (set with the rule: 1/40 of the FG model's 0.021 Brier gain over the base rate);
+     (committed with the rule without a stated derivation; it is about 1/40 of the 0.021 Brier
+     gain over the base rate that the first record then measured);
   3. LOSO Brier, current recipe minus the base rate: upper bound < 0;
-  4. LOSO calibration slope in [0.9, 1.1] and |mean prediction - observed| <= 0.01.
+  4. LOSO calibration slope in [0.9, 1.1] and |mean prediction - observed| <= 0.01;
+  5. the record covers era0..era3, at least 40,000 attempts and at least 20 held-out seasons
+     (the 2026-12-12 record: 44,835 and 23), so a short slice such as a dry run's 2023-25
+     cannot pass. Added after the first record, in PR #210; it only raises the bar.
 Clause 4 is ``two_pt_gate``'s calibration clause (``RULE``, sdv-py #457), copied unchanged; it and
-clauses 1-3 were committed in 297451dd8 before the first record applying them was written. Never
+clauses 1-3 were committed in 297451dd8 (PR #210) before the first record applying them was written. Never
 lower a clause to pass a fit: a fit that fails is dropped (``cfb_model_pipeline.yml``), and a
 looser rule needs its own commit, stated reason and a new record.
 ``min_child_weight`` 5 was picked (owner, 2026-12-12) from a 30/10/5 comparison on these same
 folds, so clause 2 is a non-inferiority check of a recipe chosen on them, not an out-of-sample
-selection test; clauses 1 and 4 are the ones a bad fit would fail. ``by_band`` reports LOSO
+selection test; clause 4 is the one a bad fit would fail. Clause 1 cannot fail while
+``C.FG_PARAMS`` carries the monotone constraint (the candidate must reproduce that recipe); it
+guards against the constraint being dropped. ``by_band`` reports LOSO
 observed vs predicted make rate by era and kick distance, where pooled Brier cannot see the tail.
 ``previous_booster`` (with ``--previous-fg-model``) reports the replaced booster's rises and curve,
-so a claim about the old fit cites the record instead of being typed by hand.
+so a claim about the old fit cites the record instead of being typed by hand; when the booster's
+``<stem>.card.json`` sits beside it, its ``trained_date`` and ``hyperparameters`` are recorded too.
 
 The two-point section fits the shipped recipe per held-out season on the other seasons' rows
 (every try ``two_pt_rows`` keeps) and on their touchdown rows only, and scores both on the
@@ -69,7 +79,10 @@ def fg_passed(rec: dict) -> bool:
     """The FG rule above, applied to a written record."""
     new = rec["arms"]["new"]
     return bool(
-        not any(rec["rises_by_era"].values())
+        set(rec["rises_by_era"]) == {f"era{e}" for e in range(4)}
+        and rec["n"] >= 40_000
+        and rec["paired"]["new-base"]["seasons"] >= 20
+        and not any(rec["rises_by_era"].values())
         and rec["paired"]["new-previous_recipe"]["hi"] < 0.0005
         and rec["paired"]["new-base"]["hi"] < 0
         and new["slope"] is not None
@@ -110,7 +123,9 @@ def _curve(booster) -> tuple[dict, dict]:
     return rise, curve
 
 
-def fg_check(pbp: str, model_path: str, previous_model: str | None = None) -> dict:
+def fg_check(
+    pbp: str, model_path: str, previous_model: str | None = None, oof_out: str | None = None
+) -> dict:
     import xgboost as xgb
 
     # hashed before reading and checked again after, so the record names the bytes it checked
@@ -189,9 +204,17 @@ def fg_check(pbp: str, model_path: str, previous_model: str | None = None) -> di
             "rises_by_era": prev_rise,
             "p_make_by_kick_distance": prev_curve,
         }
+        card = Path(previous_model).with_suffix(".card.json")
+        if card.exists():
+            c = json.loads(card.read_text(encoding="utf-8"))
+            rec["previous_booster"]["card"] = {k: c.get(k) for k in ("trained_date", "hyperparameters")}
     if (_sha(model_path), _sha(pbp), _sha(previous_model) if previous_model else None) != shas:
         raise RuntimeError("the candidate or the training frame changed during the check")
     rec["fg_passed"] = fg_passed(rec)
+    if oof_out:
+        pl.DataFrame(
+            {"season": season, "yards_to_goal": X[:, 0], "made": y.astype(int), "fg_pred": oof["new"]}
+        ).write_parquet(oof_out)
     return rec
 
 
@@ -248,21 +271,26 @@ def main(argv=None) -> int:
     )
     ap.add_argument("--out", required=True, help="record path (.json)")
     args = ap.parse_args(argv)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     rec = {
         "rule": __doc__.split("FG rule")[1].split("The two-point section")[0].strip(),
-        "fg": fg_check(args.pbp, args.fg_model, args.previous_fg_model),
+        "fg": fg_check(
+            args.pbp,
+            args.fg_model,
+            args.previous_fg_model,
+            oof_out=str(Path(args.out).with_name("loso_fg_oof.parquet")),
+        ),
         "two_pt_same_folds": two_pt_same_folds(args.pbp),
         "lineage": _lineage(),
         "run_utc": datetime.now(timezone.utc).isoformat(),
     }
-    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
     print(
         json.dumps(
             {"fg_passed": rec["fg"]["fg_passed"], "rises": rec["fg"]["rises_by_era"]}
         )
     )
-    return 0 if rec["fg"]["fg_passed"] else 1
+    return 0 if rec["fg"]["fg_passed"] else 3
 
 
 if __name__ == "__main__":

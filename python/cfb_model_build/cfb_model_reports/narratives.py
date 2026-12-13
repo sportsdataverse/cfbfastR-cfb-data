@@ -611,12 +611,15 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "**Evaluation.** Leave-one-season-out over 2004-2026 (44,835 attempts): train on the "
             "other seasons, predict the held-out one, pool the out-of-fold make probabilities. The "
             "pooled Brier is **0.17389** against **0.19503** for the base rate.\n\n"
-            "**Rule-era variant (June 2026 study).** Adding the one-hot era dummies "
-            "(`era0..era3`) gave a small but consistent out-of-fold gain — pooled LOSO logloss "
-            "**0.5258 → 0.5240** — and has been the shipped model since."
+            "**Rule-era variant (June 2026 study, PR #10).** Adding the one-hot era dummies "
+            "(`era0..era3`) gave a small but consistent out-of-fold gain: pooled LOSO logloss "
+            "**0.5258 → 0.5240** (`model_training/era_artifacts.py`; the retrain on the "
+            "reprocessed corpus in `docs/models/era_model_refresh.md` read 0.5265 → 0.5247). "
+            "Every FG fit shipped since carries the era dummies."
         ),
         importance=(
-            "`yards_to_goal` carries nearly all the gain; the era dummies shift the level. The "
+            "`yards_to_goal` carries **95.4%** of the published booster's total gain and "
+            "`era3` 3.2% (xgboost `total_gain`); the era dummies shift the level. The "
             "interpretable view is the make-probability curve, which by constraint never rises "
             "as distance grows."
         ),
@@ -698,7 +701,7 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "A **3-feature** XGBoost **binary:logistic** success-probability model over "
             "**3,560 tries**, **25 trees**, a **42.5% base rate**. The rows are 3,560 of the 3,603 "
             "tries sdv-py flags `two_point_attempt` (3,349 folded into an offensive touchdown row, 99 on their "
-            "own row, 112 after a return touchdown, seen from the trying team; sdv-py #1634), "
+            "own row, 112 after a defensive touchdown, seen from the trying team; sdv-py #1634), "
             "labelled from the scoreboard (touchdown and two = made). Features are game-context "
             "only: `posteam_spread`, `posteam_total` and `pos_score_diff`, the margin after the "
             "touchdown. Leave-one-season-out its Brier is **0.2437** against the base rate's "
@@ -714,8 +717,9 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "**0.50** and scored a Brier of **0.2506**, worse than a coin flip. Game context "
             "explains little of a try's outcome (LOSO AUC **0.53**), so the surface stays close "
             "to the base rate: its 5th-95th percentile spread is **0.36-0.47**. On the same "
-            "season folds, fitting on all 3,560 rows ties fitting on the 3,349 touchdown rows "
-            "alone, on the touchdown rows the decision is scored on."
+            "season folds, fitting on all 3,560 rows ties fitting on the 3,349 offensive "
+            "touchdown rows alone, scored on those offensive touchdown rows, the ones the "
+            "decision is scored on."
         ),
         limitations=(
             "Conversion rates move from season to season (**36%** in 2015, **46%** in 2026) "
@@ -726,11 +730,11 @@ NARRATIVES: dict[str, ModelNarrative] = {
             "2004-13 touchdown rows rarely carry the try, so 3,448 of the 3,560 rows are 2014-26 "
             "(98 more are 2004's own-row tries) and 2005-13 are scored by extrapolation. The "
             "go-for-2 vs. XP decision it feeds is driven mostly by the ~43% level against the "
-            "0.9851 XP make rate. Overtime tries are in the rows. The 211 tries that are not on a "
-            "touchdown row (own-row tries and tries after a return touchdown) are overpredicted: "
+            "0.9851 XP make rate. Overtime tries are in the rows. The 211 tries on an own row (99) "
+            "or after a defensive touchdown (112) are overpredicted: "
             "leave-one-season-out they average **0.429** against **0.360** made, a calibration "
             "error of **0.099** (`two_pt_same_folds.other_rows` in "
-            "`models/refit_checks/2026-12-12.json`). The decision is scored on touchdown rows."
+            "`models/refit_checks/2026-12-12.json`). The decision is scored on offensive touchdown rows."
         ),
         features=(
             "**3 features**; one row per two-point try. The binary "

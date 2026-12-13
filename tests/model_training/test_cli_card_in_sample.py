@@ -1,6 +1,7 @@
-"""Every train-* card states it is in-sample and why: sdv-py tests/cfb/test_model_cards.py fails a
-bundled CFB card that has neither a holdout nor ``in_sample: true`` with a reason over 40 characters."""
+"""Every trained card states its holdout status: sdv-py tests/cfb/test_model_cards.py fails a bundled
+CFB card that has neither a holdout nor ``in_sample: true`` with a reason over 40 characters."""
 
+import importlib
 import json
 
 import numpy as np
@@ -20,67 +21,140 @@ def _booster(features):
     )
 
 
+def _assert_in_sample(card):
+    assert card["in_sample"] is True and "holdout_seasons" not in card
+    assert len(card["in_sample_reason"]) > 40
+
+
+def _fg_matrix(df):
+    return None, np.zeros(3), None
+
+
+def _xpass_matrix(df):
+    return None, np.zeros(4), None
+
+
+_fg_matrix.__name__, _xpass_matrix.__name__ = (
+    "fg_matrix",
+    "xpass_matrix",
+)  # the card names the filter
+
+
 @pytest.mark.parametrize(
-    ("cmd", "module", "fn", "features", "kept", "oos"),
+    ("argv", "module", "features", "cmd", "kept", "rows", "oos", "rounds"),
     [
         (
-            "train-fg",
-            "train_fg",
+            ["train-fg"],
             "train_fg",
             C.FG_FEATURES,
+            "train-fg",
             "fg_matrix",
+            3,
             "fg_model.refit_checks.json",
+            C.FG_NROUNDS,
         ),
-        ("train-ep", "train_ep", "train_ep", ["down", "distance"], None, None),
+        (
+            ["train-ep"],
+            "train_ep",
+            ["down", "distance"],
+            "train-ep",
+            None,
+            5,
+            "loso --model ep",
+            C.EP_NROUNDS,
+        ),
+        (
+            ["train-xpass"],
+            "train_xpass",
+            ["down", "distance"],
+            "train-xpass",
+            "xpass_matrix",
+            4,
+            "loso --model xpass",
+            C.XPASS_NROUNDS,
+        ),
+        (
+            ["train-wp", "--variant", "naive"],
+            "train_wp",
+            ["down", "distance"],
+            "train-wp --variant naive",
+            None,
+            5,
+            "loso --model wp",
+            C.WP_NAIVE_NROUNDS,
+        ),
+        (
+            ["--stage", "1", "train-wp", "--variant", "spread"],
+            "train_wp",
+            ["down", "distance"],
+            "--stage 1 train-wp --variant spread",
+            None,
+            5,
+            "loso --model wp",
+            C.WP_SPREAD_NROUNDS_STAGE1,
+        ),
     ],
 )
 def test_train_card_says_in_sample_and_why(
-    tmp_path, monkeypatch, cmd, module, fn, features, kept, oos
+    tmp_path, monkeypatch, argv, module, features, cmd, kept, rows, oos, rounds
 ):
-    import importlib
-
     pbp = tmp_path / "pbp_full.parquet"
     pl.DataFrame({"season": [2004, 2015, 2026, 2026, 2026]}).write_parquet(pbp)
     monkeypatch.setattr(cli, "add_winner", lambda df: df)
-    monkeypatch.setattr(
-        importlib.import_module(f"cfb_model_build.model_training.{module}"),
-        fn,
-        lambda df: _booster(features),
-    )
+    mod = importlib.import_module(f"cfb_model_build.model_training.{module}")
+    monkeypatch.setattr(mod, module, lambda df, **kw: _booster(features))
     feats = importlib.import_module("cfb_model_build.model_training.features")
-
-    def fg_matrix(df):  # named: the card names the filter by __name__
-        return None, np.zeros(3), None
-
-    monkeypatch.setattr(feats, "fg_matrix", fg_matrix)
+    monkeypatch.setattr(feats, "fg_matrix", _fg_matrix)
+    monkeypatch.setattr(feats, "xpass_matrix", _xpass_matrix)
     out = tmp_path / "m.ubj"
 
-    assert cli.main([cmd, "--pbp", str(pbp), "--out", str(out)]) == 0
+    assert cli.main([*argv, "--pbp", str(pbp), "--out", str(out)]) == 0
 
     card = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
-    assert card["in_sample"] is True and "holdout_seasons" not in card
+    _assert_in_sample(card)
     reason = card["in_sample_reason"]
-    assert len(reason) > 40
-    assert (
-        f"model_training {cmd} on " in reason
-        and "pbp_full.parquet: 5 rows, 2004-2026" in reason
-    )
-    assert f"n_training_rows = {card['n_training_rows']:,}." in reason
-    assert card["n_training_rows"] == (3 if kept else 5)
+    assert f"model_training {cmd} on " in reason
+    assert "pbp_full.parquet: 5 rows, 2004-2026" in reason
+    assert card["n_training_rows"] == rows and f"n_training_rows = {rows:,}." in reason
     assert (
         (f"that {kept} keeps" in reason)
         if kept
         else ("the whole training_frame" in reason)
     )
-    assert (oos in reason) if oos else ("Out-of-season" not in reason)
+    assert f"Out-of-season error is {oos}" in reason or oos in reason
+    assert card["num_boost_round"] == rounds
 
 
-def test_wp_reason_names_its_variant():
-    r = cli._in_sample_reason(
-        "train-wp --variant naive", "f.parquet", 10, [2004, 2026], 10, None
+def test_two_point_trains_only_through_its_gate():
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["train-two-pt", "--out", "x.ubj"])
+
+
+def test_cp_card_says_in_sample_and_why(tmp_path):
+    from cfb_model_build.cpoe.train_cp import save_cp_model
+
+    out = tmp_path / "cfb_cp_model.ubj"
+    save_cp_model(
+        _booster(["a", "b"]), out, features=["a", "b"], in_sample_reason="x" * 41
     )
-    assert (
-        "model_training train-wp --variant naive on the whole training_frame (f.parquet: 10 rows, 2004-2026)"
-        in r
+    card = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    _assert_in_sample(card)
+
+
+def test_fd_card_says_in_sample_and_why(tmp_path, monkeypatch):
+    from cfb_model_build.model_training.fourth_down import cli as fd_cli
+    from cfb_model_build.model_training.fourth_down import train
+    from cfb_model_build.model_training.fourth_down.constants import FD_FEATURES
+
+    pbp = tmp_path / "plays.parquet"
+    pl.DataFrame({"season": [2014, 2025, 2025]}).write_parquet(pbp)
+    monkeypatch.setattr(
+        train, "train_from_plays", lambda plays, nrounds: _booster(FD_FEATURES)
     )
-    assert "Out-of-season" not in r
+    out = tmp_path / "fd_model.ubj"
+
+    assert fd_cli.main(["train-fd", "--pbp", str(pbp), "--out", str(out)]) == 0
+
+    card = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    _assert_in_sample(card)
+    assert "keeps of 3 loaded plays, 2014-2025" in card["in_sample_reason"]

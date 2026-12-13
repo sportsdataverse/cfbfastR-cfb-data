@@ -146,7 +146,7 @@ def test_save_raises_when_the_model_card_cannot_be_written(tmp_path, monkeypatch
 
     monkeypatch.setattr(mc, "write_xgb_model_card", boom)
     with pytest.raises(RuntimeError, match="model card"):
-        save_cp_model(_fit(FEATURE_COLS), tmp_path / "m.ubj", features=FEATURE_COLS)
+        save_cp_model(_fit(FEATURE_COLS), tmp_path / "m.ubj", features=FEATURE_COLS, in_sample_reason="x" * 41)
 
 
 def test_save_writes_a_card_the_publisher_can_discover(tmp_path):
@@ -157,6 +157,7 @@ def test_save_writes_a_card_the_publisher_can_discover(tmp_path):
         tmp_path / "cfb_cp_model_air_yards.ubj",
         features=AIR_YARDS_FEATURE_COLS,
         model_type="cpoe_air_yards",
+        in_sample_reason="x" * 41,
     )
     found = discover_models(tmp_path)
     assert [m.model_type for m in found] == ["cpoe_air_yards"]

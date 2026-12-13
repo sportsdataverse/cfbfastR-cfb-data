@@ -11,18 +11,19 @@ from .ingest import add_winner, build_training_frame, write_training_frame  # no
 
 #: Where a model's out-of-season error lives when the card itself has no holdout.
 _OUT_OF_SEASON = {
+    "train-ep": "leave-one-season-out CV (python -m cfb_model_build.model_training loso --model ep)",
+    "train-wp": "leave-one-season-out CV (python -m cfb_model_build.model_training loso --model wp)",
     "train-fg": "the leave-one-season-out record in fg_model.refit_checks.json",
-    "train-two-pt": "the leave-one-season-out record in two_pt_model.gate.json",
+    "train-xpass": "leave-one-season-out CV (python -m cfb_model_build.model_training loso --model xpass)",
 }
 
 
-def _in_sample_reason(cmd, frame, frame_rows, seasons, n_rows, kept_by):
+def _in_sample_reason(cmd, frame, frame_rows, seasons, n_rows, kept_by, oos):
     """The card's ``in_sample_reason``: what the booster was fit on and why no score of it is validation."""
     span = f", {seasons[0]}-{seasons[-1]}" if seasons else ""
     rows = f"training_frame ({frame}: {frame_rows:,} rows{span})"
     rows = f"the rows of the {rows} that {kept_by} keeps" if kept_by else f"the whole {rows}"
     on = f" on {seasons[0]}-{seasons[-1]}" if seasons else ""
-    oos = _OUT_OF_SEASON.get(cmd.split()[0])
     return (
         f"Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training {cmd} on {rows}. "
         f"No season was withheld, so every score this booster produces{on} is in-sample. "
@@ -49,8 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         "train-wp",
         "train-fg",
         "train-xpass",
-        "train-two-pt",
-    ):
+    ):  # two-point trains only through two_pt_gate, which writes the gate record publishing needs
         s = sub.add_parser(name)
         s.add_argument("--pbp", default="pbp_full.parquet")
         s.add_argument("--out", required=True)
@@ -176,7 +176,6 @@ def main(argv=None) -> int:
         "train-wp",
         "train-fg",
         "train-xpass",
-        "train-two-pt",
     ):
         import polars as pl
 
@@ -197,13 +196,6 @@ def main(argv=None) -> int:
             from .train_xpass import train_xpass
 
             model = train_xpass(df)
-        elif args.cmd == "train-two-pt":
-            from .features import _with_two_point_attempt
-            from .train_two_pt import train_two_pt
-
-            df = _with_two_point_attempt(df)  # once, for the fit and the row count below
-
-            model = train_two_pt(df)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         model.save_model(args.out)
         from .model_card import write_xgb_model_card
@@ -216,15 +208,13 @@ def main(argv=None) -> int:
             _mtype, _label = f"wp_{args.variant}", "label"
         elif args.cmd == "train-fg":
             _mtype, _label = "fg", "fg_made"
-        elif args.cmd == "train-xpass":
-            _mtype, _label = "xpass", "is_pass"
         else:
-            _mtype, _label = "two_pt", "two_point_success"
-        # the card counts the rows the model was fit on, not the frame: fg, xpass and the
-        # two-point matrix filter it (sdv-py #457: a two-point card once said 2,219,971)
-        from .features import fg_matrix, two_pt_matrix, xpass_matrix
+            _mtype, _label = "xpass", "is_pass"
+        # the card counts the rows the model was fit on, not the frame: fg and xpass filter
+        # it (sdv-py #457: a two-point card once said 2,219,971)
+        from .features import fg_matrix, xpass_matrix
 
-        _matrix = {"train-fg": fg_matrix, "train-xpass": xpass_matrix, "train-two-pt": two_pt_matrix}.get(args.cmd)
+        _matrix = {"train-fg": fg_matrix, "train-xpass": xpass_matrix}.get(args.cmd)
         _n_rows = len(_matrix(df)[1]) if _matrix else df.height
         # Hyperparameters and training seasons were being dropped, leaving cards
         # with `hyperparameters: None` / `training_seasons: None` -- i.e. no way to
@@ -232,21 +222,23 @@ def main(argv=None) -> int:
         # recipe, the season span, and the corpus the frame came from.
         _params = {
             "ep": C.EP_PARAMS, "fg": C.FG_PARAMS, "xpass": C.XPASS_PARAMS,
-            "two_pt": C.TWO_PT_PARAMS,
             "wp_spread": C.WP_SPREAD_PARAMS, "wp_naive": C.WP_NAIVE_PARAMS,
         }.get(_mtype)
         _rounds = {
             "ep": C.EP_NROUNDS, "fg": C.FG_NROUNDS, "xpass": C.XPASS_NROUNDS,
-            "two_pt": C.TWO_PT_NROUNDS,
             "wp_spread": C.WP_SPREAD_NROUNDS, "wp_naive": C.WP_NAIVE_NROUNDS,
         }.get(_mtype)
+        _stage1 = _mtype == "wp_spread" and args.stage == 1  # train_wp._STAGE1: its own recipe
+        if _stage1:
+            _params, _rounds = C.WP_SPREAD_PARAMS_STAGE1, C.WP_SPREAD_NROUNDS_STAGE1
         _seasons = (
             sorted(int(s) for s in df["season"].unique().to_list())
             if "season" in df.columns else None
         )
         from cfb_model_build._xgb import effective_device
 
-        _cmd = args.cmd + (f" --variant {args.variant}" if args.cmd == "train-wp" else "")
+        _cmd = ("--stage 1 " if _stage1 else "") + args.cmd
+        _cmd += f" --variant {args.variant}" if args.cmd == "train-wp" else ""
         write_xgb_model_card(
             args.out, model_type=_mtype, label=_label, model=model, n_rows=_n_rows,
             hyperparams=dict(_params or {}),
@@ -259,7 +251,7 @@ def main(argv=None) -> int:
                 "in_sample": True,
                 "in_sample_reason": _in_sample_reason(
                     _cmd, Path(args.pbp).name, df.height, _seasons, _n_rows,
-                    _matrix.__name__ if _matrix else None,
+                    _matrix.__name__ if _matrix else None, _OUT_OF_SEASON[args.cmd],
                 ),
             },
         )

@@ -14,6 +14,9 @@ from cfb_model_build.cfb_model_publish.artifacts import (
     upload_artifacts,
 )
 
+#: what every bundled card must say when it names no holdout (the publisher checks it)
+_IN = {"in_sample": True, "in_sample_reason": "x" * 41}
+
 SIDECAR_NAMES = [
     "timestamp.txt",
     "timestamp.json",
@@ -25,7 +28,7 @@ TAG = "cfb_ratings"
 
 def _seed(tmp_path):
     (tmp_path / "ep.ubj").write_bytes(b"x")
-    (tmp_path / "ep.json").write_text(json.dumps({"model_type": "ep"}))
+    (tmp_path / "ep.json").write_text(json.dumps({"model_type": "ep", **_IN}))
     return tmp_path
 
 

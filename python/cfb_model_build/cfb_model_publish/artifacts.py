@@ -94,6 +94,25 @@ PKG_FUNCTION: dict[str, str] = {
 _PRODUCER = "python/cfb_model_build/cfb_model_publish/artifacts.py"
 
 
+#: Cards sdv-py does not bundle, so its holdout-status test never reads them.
+_NOT_BUNDLED = frozenset({"pregame_wp", "rb_eval"})
+
+
+def _check_holdout_status(m) -> None:
+    """Raise unless the card names a holdout or says in_sample and why: never both, never neither.
+
+    sdv-py tests/cfb/test_model_cards.py::test_every_card_states_its_holdout_status_truthfully
+    checks the same thing, but only after the card has shipped.
+    """
+    if m.model_type in _NOT_BUNDLED:
+        return
+    card = m.card
+    if ("holdout_seasons" in card) == (card.get("in_sample") is True):
+        raise RuntimeError(f"{m.card_path}: needs holdout_seasons or in_sample: true, not both or neither")
+    if "holdout_seasons" not in card and len(card.get("in_sample_reason") or "") <= 40:
+        raise RuntimeError(f"{m.card_path}: in_sample without an in_sample_reason over 40 characters")
+
+
 def plan_uploads(artifacts_dir) -> list:
     """Every discovered model + card; QBR, two-point and FG models also need, and ship, their record.
 
@@ -121,6 +140,7 @@ def plan_uploads(artifacts_dir) -> list:
             rec = refit_checks.record_path(m.model_path)
             refit_checks.check_record(m.model_path, rec)
             files.append(rec)
+        _check_holdout_status(m)  # after the gates, so a refused gate reports itself
     # de-dup, stable order
     seen, out = set(), []
     for p in files:

@@ -66,6 +66,10 @@ def main(argv=None) -> int:
 
         from cfb_model_build._xgb import effective_device
 
+        seasons = args.seasons or (
+            sorted(all_plays["season"].unique().to_list()) if "season" in all_plays.columns else None
+        )
+        span = f", {min(seasons)}-{max(seasons)}" if seasons else ""
         write_xgb_model_card(
             out,
             model_type="fourth_down",
@@ -75,6 +79,17 @@ def main(argv=None) -> int:
             features=FD_FEATURES,
             hyperparams=FD_PARAMS,
             seasons=args.seasons,
+            extra={
+                "in_sample": True,
+                "in_sample_reason": (
+                    "Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training.fourth_down.cli "
+                    f"train-fd on the rows train_from_plays keeps of {all_plays.height:,} loaded plays"
+                    f"{span}. No season was withheld, so every score this booster produces on those "
+                    "seasons is in-sample. train-fd is a structural fit, not a gate: a shipped "
+                    "fd_model is refit through fourth_down/rebuild_gate.py, whose card names its "
+                    "frozen holdout."
+                ),
+            },
         )
         print(
             f"Saved fd_model -> {out} ({model.num_boosted_rounds()} rounds, "

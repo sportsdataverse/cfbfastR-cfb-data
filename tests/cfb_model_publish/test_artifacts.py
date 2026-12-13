@@ -427,7 +427,11 @@ def test_plan_uploads_refuses_an_fd_model_without_a_passing_gate(tmp_path):
         "training_seasons": [2004, 2025],
         "n_plays": g.MIN_PLAYS,
         "n_games": g.MIN_GAMES,
-        "paired": {g.PUBLISH_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004}},
+        "r1_baseline_sha256": g.R1_BASELINE_SHA256,
+        "paired": {
+            g.PUBLISH_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004},
+            g.R1_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004},
+        },
     }
     (tmp_path / "fd_model.gate.json").write_text(json.dumps(rec))
     assert {p.name for p in plan_uploads(tmp_path)} == {"fd_model.ubj", "fd_model.json", "fd_model.gate.json"}

@@ -101,7 +101,7 @@ def main(argv=None) -> int:
                     f"{span}. Every score this booster produces on those seasons is in-sample. "
                     "Out-of-season error is its publish-gate record (fd_model.gate.json from "
                     "fourth_down/rebuild_gate.py gate: the frozen 2026 holdout against the live "
-                    "booster), which the publisher requires."
+                    "booster and the pinned R1 baseline), which the publisher requires."
                 ),
             },
         )

@@ -1,5 +1,6 @@
 """The fd rebuild gate's rule, metrics and row bookkeeping (the gate itself runs once, on real data)."""
 
+import hashlib
 import json
 import pathlib
 
@@ -166,7 +167,8 @@ def _publish_record(**over) -> dict:
         "training_seasons": [2004, 2025],
         "n_plays": g.MIN_PLAYS,
         "n_games": g.MIN_GAMES,
-        "paired": {g.PUBLISH_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004}},
+        "r1_baseline_sha256": g.R1_BASELINE_SHA256,
+        "paired": {g.PUBLISH_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004}, g.R1_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004}},
     }
     return {**rec, **over}
 
@@ -174,11 +176,16 @@ def _publish_record(**over) -> dict:
 def test_publish_gate_uses_r3_bars_and_its_holdout_only() -> None:
     """The publish rule is R3's non-inferiority on the frozen holdout, re-derived from the numbers."""
     assert g.publish_passed(_publish_record())
-    worse = {g.PUBLISH_PAIR: {"brier_diff_hi": g.R3_BRIER_MARGIN, "cal_err_diff_hi": 0.0}}
-    miscal = {g.PUBLISH_PAIR: {"brier_diff_hi": 0.0, "cal_err_diff_hi": g.CAL_MARGIN}}
+    ok = {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004}
+    worse = {"brier_diff_hi": g.R3_BRIER_MARGIN, "cal_err_diff_hi": 0.0}
+    miscal = {"brier_diff_hi": 0.0, "cal_err_diff_hi": g.CAL_MARGIN}
     for bad in (
-        _publish_record(paired=worse),
-        _publish_record(paired=miscal),
+        _publish_record(paired={g.PUBLISH_PAIR: worse, g.R1_PAIR: ok}),
+        _publish_record(paired={g.PUBLISH_PAIR: miscal, g.R1_PAIR: ok}),
+        _publish_record(paired={g.PUBLISH_PAIR: ok, g.R1_PAIR: worse}),  # the drift guard
+        _publish_record(paired={g.PUBLISH_PAIR: ok, g.R1_PAIR: miscal}),
+        _publish_record(paired={g.PUBLISH_PAIR: ok}),
+        _publish_record(r1_baseline_sha256="0" * 64),
         _publish_record(paired={}),
         _publish_record(training_seasons=[2004, 2026]),
         _publish_record(training_seasons=None),
@@ -201,8 +208,9 @@ def _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2025)):
     monkeypatch.setitem(g.PREREG_SHA256, "holdout_manifest", g.sha256(tmp_path / g.MANIFEST))
     for gid in (1, 2):
         (tmp_path / f"{gid}.json").write_text("{}")
-    for name in ("cand.ubj", "live.ubj"):
+    for name in ("cand.ubj", "live.ubj", "r1.ubj"):
         (tmp_path / name).write_bytes(name.encode())
+    monkeypatch.setattr(g, "R1_BASELINE_SHA256", g.sha256(tmp_path / "r1.ubj"))
     card = {"training_seasons": list(seasons), "holdout_excluded_manifest_sha256": g.sha256(tmp_path / g.MANIFEST)}
     (tmp_path / "cand.json").write_text(json.dumps(card))
     monkeypatch.setattr(g, "MIN_PLAYS", 4)
@@ -219,7 +227,7 @@ def _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2025)):
 def test_gate_publish_passes_a_candidate_no_worse_than_live(tmp_path, monkeypatch) -> None:
     _gate_inputs(tmp_path, monkeypatch)
     monkeypatch.setattr(g, "_first_down_probs", lambda booster, frames, dist: np.full(len(dist), 0.5))
-    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 0
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 0
     rec = json.loads((tmp_path / "cand.gate.json").read_text())
     assert rec["passed"] and rec["candidate_sha256"] == g.sha256(tmp_path / "cand.ubj")
     assert rec["incumbent_sha256"] == g.sha256(tmp_path / "live.ubj") and rec["n_games"] == 40
@@ -232,22 +240,22 @@ def test_gate_publish_refuses_a_worse_candidate(tmp_path, monkeypatch) -> None:
         g, "_first_down_probs",
         lambda booster, frames, dist: np.full(len(dist), 0.9 if booster.path.endswith("cand.ubj") else 0.5),
     )
-    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 3
     assert not json.loads((tmp_path / "cand.gate.json").read_text())["passed"]
 
 
 def test_gate_publish_refuses_a_fit_on_the_holdout_season_or_a_partial_holdout(tmp_path, monkeypatch) -> None:
     _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2026))
-    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 3
     assert "do not end before 2026" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
     card = {"training_seasons": [2004, 2025]}
     (tmp_path / "cand.json").write_text(json.dumps(card))  # not fit with --exclude-holdout
-    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 3
     assert "--exclude-holdout" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
     card["holdout_excluded_manifest_sha256"] = g.sha256(tmp_path / g.MANIFEST)
     (tmp_path / "cand.json").write_text(json.dumps(card))
     (tmp_path / "2.json").unlink()
-    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 3
     assert "1 of the 2 frozen holdout games" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
 
 
@@ -275,10 +283,105 @@ def test_gate_publish_refuses_a_candidate_in_another_era_encoding(tmp_path, monk
     real = xgb.Booster
     _gate_inputs(tmp_path, monkeypatch)
     monkeypatch.setattr(g.xgb, "Booster", real)
-    for name, cols in (("cand.ubj", ["era", "distance"]), ("live.ubj", ["era0", "distance"])):
+    for name, cols in (("cand.ubj", ["era", "distance"]), ("live.ubj", ["era0", "distance"]),
+                       ("r1.ubj", ["era0", "distance"])):
         X = pl.DataFrame({c: [0.0, 1.0] for c in cols}).to_pandas()
         xgb.train({"objective": "reg:squarederror"}, xgb.DMatrix(X, label=[0.0, 1.0]), 1).save_model(
             str(tmp_path / name)
         )
-    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    monkeypatch.setattr(g, "R1_BASELINE_SHA256", g.sha256(tmp_path / "r1.ubj"))
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 3
     assert "are not the live booster's" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
+
+
+def test_gate_publish_refuses_a_candidate_that_beats_live_but_drifted_from_r1(tmp_path, monkeypatch) -> None:
+    """Owner 2026-12-13, "Pin R1 too": non-inferior to the live booster is not enough."""
+    _gate_inputs(tmp_path, monkeypatch)
+    p = {"cand.ubj": 0.7, "live.ubj": 0.9, "r1.ubj": 0.5}  # half the plays convert: 0.5 is calibrated
+    monkeypatch.setattr(g, "_first_down_probs", lambda b, frames, dist: np.full(len(dist), p[pathlib.Path(b.path).name]))
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 3
+    rec = json.loads((tmp_path / "cand.gate.json").read_text())
+    assert g.decide_r3(rec["paired"][g.PUBLISH_PAIR]) and not g.decide_r3(rec["paired"][g.R1_PAIR])
+    assert not rec["passed"]
+
+
+def test_pipeline_downloads_the_asset_the_gate_pins() -> None:
+    wf = pathlib.Path(__file__).parents[3] / ".github" / "workflows" / "cfb_model_pipeline.yml"
+    assert f"releases/download/cfb_model_artifacts/{g.R1_BASELINE_ASSET}" in wf.read_text(encoding="utf-8")
+
+
+def test_gate_publish_refuses_a_missing_baseline_with_a_record(tmp_path, monkeypatch) -> None:
+    _gate_inputs(tmp_path, monkeypatch)
+    (tmp_path / "r1.ubj").unlink()
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 3
+    assert "not the pinned R1 baseline" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
+
+
+def test_gate_publish_refuses_a_baseline_that_is_not_the_pinned_r1(tmp_path, monkeypatch) -> None:
+    _gate_inputs(tmp_path, monkeypatch)
+    (tmp_path / "r1.ubj").write_bytes(b"some other booster")
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path, baseline=tmp_path / "r1.ubj") == 3
+    assert "not the pinned R1 baseline" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
+
+
+def test_r1_baseline_is_the_booster_r1_kept() -> None:
+    """Against the committed R1 and R3 records, not the constant it is defined from."""
+    fd = pathlib.Path(__file__).parents[3] / "models" / "fourth_down"
+    for rec in ("fd_rebuild.gate.json", "fd_refit_r3.gate.json"):
+        assert json.loads((fd / rec).read_text(encoding="utf-8"))["shipped_sha256"] == g.R1_BASELINE_SHA256
+
+
+def test_registered_2027_holdout_is_refused_as_training_data(monkeypatch) -> None:
+    """While 2027 is a registered holdout no fit may train on it, also after 2026 stops being the active one."""
+    assert 2027 in g.RESERVED_SEASONS and not g._trains_on_reserved([2004, 2025])
+    for bad in ([2004, 2026], [2027, 2027], [2027, 2025], None, [None, 2025]):
+        assert g._trains_on_reserved(bad)
+    monkeypatch.setattr(g, "HOLDOUT_SEASON", 2030)  # a later active holdout: 2027 is still reserved
+    monkeypatch.setattr(g, "RESERVED_SEASONS", (2030, *g.NEXT_HOLDOUTS))
+    assert g._trains_on_reserved([2025, 2028]) and not g._trains_on_reserved([2028, 2029])
+
+
+def test_2027_preregistration_is_committed_and_pinned() -> None:
+    doc, pinned = g.NEXT_HOLDOUTS[2027]
+    body = (pathlib.Path(__file__).parents[3] / doc).read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(body).hexdigest() == pinned == g.HOLDOUT_2027_PREREG_SHA256
+    assert b"Committed 2026-12-13, before any 2027 game is played" in body
+
+
+def _schedule(tmp_path, last_date: str):
+    final = tmp_path / "cfb" / "json" / "final"
+    final.mkdir(parents=True)
+    pl.DataFrame({"id": [7, 8], "season": [2027, 2027], "season_type": [2, 2], "date": ["2026-09-01T23:00Z", last_date]}).write_parquet(
+        tmp_path / "cfb" / "cfb_schedule_master.parquet"
+    )
+    return final
+
+
+def test_freeze_refuses_2027_before_the_regular_season_ends(tmp_path, monkeypatch, capsys) -> None:
+    """Freezing mid-season would spend H27 on a partial season, and a holdout is frozen once."""
+    final = _schedule(tmp_path, "2099-12-01T20:00Z")
+    monkeypatch.setattr(g, "holdout_games", lambda final_dir, season: [7, 8])
+    monkeypatch.setattr(g, "MIN_GAMES", 2)
+    assert g.freeze(final, tmp_path, 2027) == 2 and not (tmp_path / "fd_holdout_2027.json").exists()
+    assert "is not over" in capsys.readouterr().out
+
+
+def test_freeze_refuses_a_holdout_below_the_game_floor(tmp_path, monkeypatch, capsys) -> None:
+    final = _schedule(tmp_path, "2026-11-30T20:00Z")  # a schedule already over
+    monkeypatch.setattr(g, "holdout_games", lambda final_dir, season: [7])
+    monkeypatch.setattr(g, "MIN_GAMES", 2)
+    assert g.freeze(final, tmp_path, 2027) == 2 and not (tmp_path / "fd_holdout_2027.json").exists()
+    assert "below the 2-game floor" in capsys.readouterr().out
+
+
+def test_freeze_writes_a_registered_holdout_once(tmp_path, monkeypatch) -> None:
+    final = _schedule(tmp_path, "2026-11-30T20:00Z")  # a schedule already over
+    monkeypatch.setattr(g, "holdout_games", lambda final_dir, season: [7, 8])
+    monkeypatch.setattr(g, "MIN_GAMES", 2)
+    assert g.freeze(final, tmp_path, 2027) == 0
+    body = json.loads((tmp_path / "fd_holdout_2027.json").read_text())
+    assert body["season"] == 2027 and body["game_ids"] == [7, 8]
+    assert g.freeze(final, tmp_path, 2027) == 2  # frozen once
+    assert g.freeze(final, tmp_path, 2031) == 2  # not registered
+    (tmp_path / g.MANIFEST).write_text("{}")
+    assert g.freeze(final, tmp_path) == 2  # the 2026 manifest is never rewritten

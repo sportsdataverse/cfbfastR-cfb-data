@@ -433,6 +433,8 @@ def publish_passed(rec: dict) -> bool:
         rec.get("holdout_manifest_sha256") == PREREG_SHA256["holdout_manifest"]
         and seasons[-1] is not None
         and seasons[-1] < HOLDOUT_SEASON
+        and rec.get("rule") == PUBLISH_RULE
+        and rec.get("holdout_excluded_manifest_sha256") == PREREG_SHA256["holdout_manifest"]
         and rec.get("n_plays", 0) >= MIN_PLAYS
         and rec.get("n_games", 0) >= MIN_GAMES
         and PUBLISH_PAIR in rec.get("paired", {})
@@ -463,7 +465,14 @@ def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir
         "incumbent_sha256": sha256(incumbent),
         "holdout_manifest_sha256": sha256(manifest),
         "holdout_already_seen_by": [GATE, R3_GATE],
+        "holdout_note": (
+            "the live booster was itself chosen on this holdout (R3), which flatters it in one look; each "
+            "dispatch that names fd is another look at the same games, and this record cannot count them"
+        ),
         "training_seasons": card.get("training_seasons"),
+        "holdout_excluded_manifest_sha256": card.get("holdout_excluded_manifest_sha256"),
+        "card_sha256": sha256(card_path) if card_path.exists() else None,
+        "first_look_n_plays": 25326,
         "n_plays": 0,
         "n_games": 0,
         "run_utc": datetime.now(UTC).isoformat(),
@@ -482,6 +491,15 @@ def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir
     if not seasons or seasons[-1] >= HOLDOUT_SEASON:
         record["refused"] = f"the card's training_seasons {seasons} do not end before {HOLDOUT_SEASON}"
         return finish()
+    if record["holdout_excluded_manifest_sha256"] != record["holdout_manifest_sha256"]:
+        record["refused"] = "the card does not say train-fd --exclude-holdout dropped these holdout games"
+        return finish()
+    boosters = {name: xgb.Booster(model_file=str(path)) for name, path in (("candidate", candidate), ("live", incumbent))}
+    names = {name: b.feature_names for name, b in boosters.items()}
+    if not names["candidate"] or names["candidate"] != names["live"]:
+        # sdv-py builds the live booster's features for fd_model, so another encoding cannot be served
+        record["refused"] = f"the candidate's features {names['candidate']} are not the live booster's {names['live']}"
+        return finish()
     ids = json.loads(manifest.read_text(encoding="utf-8"))["game_ids"]
     missing = [g for g in ids if not (final_dir / f"{g}.json").exists()]
     if missing:
@@ -497,10 +515,7 @@ def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir
     dist = Xh["distance"].to_numpy()
     event = first_down_event(yh, dist)
     frames = {False: Xo, True: Xh}
-    preds = {
-        name: _first_down_probs(xgb.Booster(model_file=str(path)), frames, dist)
-        for name, path in (("candidate", candidate), ("live", incumbent))
-    }
+    preds = {name: _first_down_probs(b, frames, dist) for name, b in boosters.items()}
     record["event_rate"] = float(event.mean())
     record["arms"] = {
         name: {"brier": float(np.mean((p - event) ** 2)), "cal_err": cal_err(p, event), "mean_p": float(p.mean())}
@@ -523,6 +538,9 @@ def check_publish_gate(model_path, incumbent_path=None) -> dict:
         raise RuntimeError(f"{model_path.name}: not the model the gate record passed; refusing")
     if incumbent_path is not None and rec.get("incumbent_sha256") != sha256(incumbent_path):
         raise RuntimeError(f"{model_path.name}: the gate record beat another model than the live one; refusing")
+    card_path = model_path.with_suffix(".json")
+    if rec.get("card_sha256") != (sha256(card_path) if card_path.exists() else None):
+        raise RuntimeError(f"{model_path.name}: its card is not the one the gate read; refusing")
     return rec
 
 

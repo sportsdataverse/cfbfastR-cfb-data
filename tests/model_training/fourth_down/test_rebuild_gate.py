@@ -160,7 +160,9 @@ def test_refit_r3_claims_the_look_before_reading_the_holdout(tmp_path, monkeypat
 
 def _publish_record(**over) -> dict:
     rec = {
+        "rule": g.PUBLISH_RULE,
         "holdout_manifest_sha256": g.PREREG_SHA256["holdout_manifest"],
+        "holdout_excluded_manifest_sha256": g.PREREG_SHA256["holdout_manifest"],
         "training_seasons": [2004, 2025],
         "n_plays": g.MIN_PLAYS,
         "n_games": g.MIN_GAMES,
@@ -181,10 +183,17 @@ def test_publish_gate_uses_r3_bars_and_its_holdout_only() -> None:
         _publish_record(training_seasons=[2004, 2026]),
         _publish_record(training_seasons=None),
         _publish_record(holdout_manifest_sha256="0" * 64),
+        _publish_record(holdout_excluded_manifest_sha256=None),
+        _publish_record(rule="a looser rule"),
         _publish_record(n_plays=g.MIN_PLAYS - 1),
         _publish_record(n_games=g.MIN_GAMES - 1),
     ):
         assert not g.publish_passed({**bad, "passed": True})
+
+
+class _Booster:
+    def __init__(self, model_file):
+        self.path, self.feature_names = model_file, ["era0", "distance"]
 
 
 def _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2025)):
@@ -194,7 +203,8 @@ def _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2025)):
         (tmp_path / f"{gid}.json").write_text("{}")
     for name in ("cand.ubj", "live.ubj"):
         (tmp_path / name).write_bytes(name.encode())
-    (tmp_path / "cand.json").write_text(json.dumps({"training_seasons": list(seasons)}))
+    card = {"training_seasons": list(seasons), "holdout_excluded_manifest_sha256": g.sha256(tmp_path / g.MANIFEST)}
+    (tmp_path / "cand.json").write_text(json.dumps(card))
     monkeypatch.setattr(g, "MIN_PLAYS", 4)
     monkeypatch.setattr(g, "MIN_GAMES", 2)
     n = 400
@@ -203,7 +213,7 @@ def _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2025)):
     games = np.repeat(np.arange(40), 10)
     monkeypatch.setattr(g, "holdout_plays", lambda final_dir, ids: pl.DataFrame({"x": [0]}))
     monkeypatch.setattr(g, "holdout_frame", lambda plays, one_hot: (X, y, games))
-    monkeypatch.setattr(g.xgb, "Booster", lambda model_file: model_file)
+    monkeypatch.setattr(g.xgb, "Booster", _Booster)
 
 
 def test_gate_publish_passes_a_candidate_no_worse_than_live(tmp_path, monkeypatch) -> None:
@@ -220,7 +230,7 @@ def test_gate_publish_refuses_a_worse_candidate(tmp_path, monkeypatch) -> None:
     _gate_inputs(tmp_path, monkeypatch)
     monkeypatch.setattr(
         g, "_first_down_probs",
-        lambda booster, frames, dist: np.full(len(dist), 0.9 if str(booster).endswith("cand.ubj") else 0.5),
+        lambda booster, frames, dist: np.full(len(dist), 0.9 if booster.path.endswith("cand.ubj") else 0.5),
     )
     assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
     assert not json.loads((tmp_path / "cand.gate.json").read_text())["passed"]
@@ -230,7 +240,12 @@ def test_gate_publish_refuses_a_fit_on_the_holdout_season_or_a_partial_holdout(t
     _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2026))
     assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
     assert "do not end before 2026" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
-    (tmp_path / "cand.json").write_text(json.dumps({"training_seasons": [2004, 2025]}))
+    card = {"training_seasons": [2004, 2025]}
+    (tmp_path / "cand.json").write_text(json.dumps(card))  # not fit with --exclude-holdout
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert "--exclude-holdout" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
+    card["holdout_excluded_manifest_sha256"] = g.sha256(tmp_path / g.MANIFEST)
+    (tmp_path / "cand.json").write_text(json.dumps(card))
     (tmp_path / "2.json").unlink()
     assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
     assert "1 of the 2 frozen holdout games" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
@@ -251,3 +266,19 @@ def test_first_down_probs_scores_each_booster_in_its_own_era_encoding() -> None:
         b = Fake(cols)
         g._first_down_probs(b, frames, np.array([5.0]))
         assert b.seen == cols
+
+
+def test_gate_publish_refuses_a_candidate_in_another_era_encoding(tmp_path, monkeypatch) -> None:
+    """Real boosters: sdv-py serves fd_model with the live booster's one-hot era, so an ordinal fit is refused."""
+    import xgboost as xgb
+
+    real = xgb.Booster
+    _gate_inputs(tmp_path, monkeypatch)
+    monkeypatch.setattr(g.xgb, "Booster", real)
+    for name, cols in (("cand.ubj", ["era", "distance"]), ("live.ubj", ["era0", "distance"])):
+        X = pl.DataFrame({c: [0.0, 1.0] for c in cols}).to_pandas()
+        xgb.train({"objective": "reg:squarederror"}, xgb.DMatrix(X, label=[0.0, 1.0]), 1).save_model(
+            str(tmp_path / name)
+        )
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert "are not the live booster's" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]

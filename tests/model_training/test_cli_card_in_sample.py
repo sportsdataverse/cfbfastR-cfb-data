@@ -1,6 +1,7 @@
 """Every trained card states its holdout status: sdv-py tests/cfb/test_model_cards.py fails a bundled
 CFB card that has neither a holdout nor ``in_sample: true`` with a reason over 40 characters."""
 
+import hashlib
 import importlib
 import json
 
@@ -144,17 +145,27 @@ def test_cp_card_says_in_sample_and_why(tmp_path):
 def test_fd_card_says_in_sample_and_why(tmp_path, monkeypatch):
     from cfb_model_build.model_training.fourth_down import cli as fd_cli
     from cfb_model_build.model_training.fourth_down import train
-    from cfb_model_build.model_training.fourth_down.constants import FD_FEATURES
+    from cfb_model_build.model_training.fourth_down.constants import FD_FEATURES_ERA_ONEHOT
 
     pbp = tmp_path / "plays.parquet"
-    pl.DataFrame({"season": [2014, 2025, 2025]}).write_parquet(pbp)
-    monkeypatch.setattr(
-        train, "train_from_plays", lambda plays, nrounds: _booster(FD_FEATURES)
-    )
+    pl.DataFrame({"season": [2014, 2025, 2025, 2025], "game_id": [1, 2, 3, 9]}).write_parquet(pbp)
+    manifest = tmp_path / "holdout.json"
+    manifest.write_text(json.dumps({"game_ids": [9]}))
+    fit = {}
+
+    def fake_fit(plays, nrounds, era_onehot):
+        fit.update(game_ids=plays["game_id"].to_list(), era_onehot=era_onehot)
+        return _booster(FD_FEATURES_ERA_ONEHOT)
+
+    monkeypatch.setattr(train, "train_from_plays", fake_fit)
     out = tmp_path / "fd_model.ubj"
 
-    assert fd_cli.main(["train-fd", "--pbp", str(pbp), "--out", str(out)]) == 0
+    argv = ["train-fd", "--pbp", str(pbp), "--out", str(out), "--exclude-holdout", str(manifest)]
+    assert fd_cli.main(argv) == 0
 
+    assert fit == {"game_ids": [1, 2, 3], "era_onehot": True}  # the holdout game never reaches the fit
     card = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
     _assert_in_sample(card)
     assert "keeps of 3 loaded plays, 2014-2025" in card["in_sample_reason"]
+    assert card["training_seasons"] == [2014, 2025]
+    assert card["holdout_excluded_manifest_sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()

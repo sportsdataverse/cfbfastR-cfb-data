@@ -152,7 +152,7 @@ def plan_uploads(artifacts_dir) -> list:
             rec = refit_checks.record_path(m.model_path)
             refit_checks.check_record(m.model_path, rec)
             files.append(rec)
-        elif m.model_type == "fourth_down" or m.model_path.stem == "fd_model":
+        elif m.model_type.startswith("fourth_down") or m.model_path.stem.startswith("fd"):
             # the owner's gate (2026-12-13): beat-or-match the live booster on the frozen holdout
             rebuild_gate.check_publish_gate(m.model_path, rebuild_gate.bundled_fd_model())
             files.append(m.model_path.with_suffix(".gate.json"))

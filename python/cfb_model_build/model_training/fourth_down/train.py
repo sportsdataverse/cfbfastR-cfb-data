@@ -38,6 +38,8 @@ def train_fourth_down(
 def train_from_plays(
     plays: pl.DataFrame,
     nrounds: int = FD_NROUNDS,
+    *,
+    era_onehot: bool = False,
 ) -> xgb.Booster:
     """Filter plays, build features, and train in one step.
 
@@ -53,7 +55,7 @@ def train_from_plays(
     """
     from .features import fd_features
 
-    X, y = fd_features(plays)
+    X, y = fd_features(plays, era_onehot=era_onehot)
     if len(X) == 0:
         raise ValueError(
             "No training rows survived the fourth-down feature filter. "

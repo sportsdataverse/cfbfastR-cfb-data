@@ -416,6 +416,9 @@ def test_plan_uploads_refuses_an_fd_model_without_a_passing_gate(tmp_path):
     with pytest.raises(RuntimeError, match="no gate record"):
         plan_uploads(tmp_path)
     rec = {
+        "rule": g.PUBLISH_RULE,
+        "holdout_excluded_manifest_sha256": g.PREREG_SHA256["holdout_manifest"],
+        "card_sha256": g.sha256(tmp_path / "fd_model.json"),
         "candidate_sha256": g.sha256(tmp_path / "fd_model.ubj"),
         "incumbent_sha256": g.sha256(g.bundled_fd_model()),
         "holdout_manifest_sha256": g.PREREG_SHA256["holdout_manifest"],
@@ -435,6 +438,15 @@ def test_plan_uploads_refuses_an_fd_model_without_a_passing_gate(tmp_path):
     with pytest.raises(RuntimeError, match="than the live one"):
         plan_uploads(tmp_path)
     (tmp_path / "fd_model.gate.json").write_text(json.dumps(rec))
+    (tmp_path / "fd_model.json").write_text(json.dumps({"model_type": "fourth_down", "note": "edited", **_IN}))
+    with pytest.raises(RuntimeError, match="not the one the gate read"):
+        plan_uploads(tmp_path)
     (tmp_path / "fd_model.ubj").write_bytes(b"a different model")
     with pytest.raises(RuntimeError, match="not the model"):
+        plan_uploads(tmp_path)
+    for p in tmp_path.iterdir():
+        p.unlink()
+    (tmp_path / "fd_model_era.ubj").write_bytes(b"era model")  # era_artifacts.py: no way around the gate
+    (tmp_path / "fd_model_era.json").write_text(json.dumps({"model_type": "fourth_down_era", **_IN}))
+    with pytest.raises(RuntimeError, match="no gate record"):
         plan_uploads(tmp_path)

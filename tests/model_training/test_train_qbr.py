@@ -275,6 +275,10 @@ def test_train_qbr_ships_a_passing_arm_with_its_record(tmp_path, monkeypatch):
     m.load_model(str(out))
     assert "spread" not in m.feature_names and "rush_epa" in m.feature_names
     assert (out.parent / "loso_qbr_oof.parquet").exists()
+    card = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert card["holdout_seasons"] == [2026, 2026] and card["holdout_weeks"] == [1, 4]
+    assert "weeks 1-4" in card["holdout_scope"] and "in_sample" not in card
+    assert card["training_seasons"][1] < 2026
 
 
 def test_train_qbr_writes_no_model_when_nothing_beats_the_incumbent(tmp_path, monkeypatch):

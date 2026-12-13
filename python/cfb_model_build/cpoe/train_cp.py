@@ -84,8 +84,7 @@ def save_cp_model(
         model_type: Card ``model_type``, which is what distinguishes the two CP
             variants in the published artifacts.
         in_sample_reason: What the booster was fit on, for the card's
-            ``in_sample_reason`` (the booster sees every loaded play, so no
-            season is held out).
+            ``in_sample_reason``: the full-data fit holds out no season.
 
     Raises:
         RuntimeError: If the model card could not be written. The card is NOT

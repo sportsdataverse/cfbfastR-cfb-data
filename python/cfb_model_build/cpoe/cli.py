@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         reason = (
             f"Fit by cfbfastR-cfb-data python -m cfb_model_build.cpoe ({variant} variant) on every "
-            f"loaded pass play it keeps ({len(df):,} plays{span}): the shipped booster is the "
+            f"pass play this variant keeps ({len(df):,} plays{span}): the shipped booster is the "
             "full-data fit, and --loso only evaluates. No season was withheld, so every score "
             "this booster produces on those seasons is in-sample."
         )

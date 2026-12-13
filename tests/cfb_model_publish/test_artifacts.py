@@ -387,8 +387,13 @@ def test_plan_uploads_refuses_a_card_without_its_holdout_status(tmp_path):
     card = tmp_path / "ep.json"
     reason = {"in_sample_reason": "x" * 41}
     for bad, match in (
-        ({}, "not both or neither"),
-        ({"in_sample": True, "holdout_seasons": [2026, 2026], **reason}, "not both or neither"),
+        ({}, "neither holdout_seasons nor in_sample"),
+        ({"in_sample": True, "holdout_seasons": [2026, 2026], **reason}, "both holdout_seasons and in_sample"),
+        ({"holdout_seasons": [2026, 2026], "training_seasons": [2004, 2026]}, "must follow training_seasons"),
+        (
+            {"holdout_seasons": [2026, 2026], "holdout_weeks": [1, 4], "holdout_scope": "weeks 5-14"},
+            "does not name weeks 1-4",
+        ),
         ({"in_sample": True, "in_sample_reason": "x" * 40}, "over 40 characters"),
     ):
         card.write_text(json.dumps({"model_type": "ep", **bad}))

@@ -80,7 +80,7 @@ _fg_matrix.__name__, _xpass_matrix.__name__ = (
             "train-wp --variant naive",
             None,
             5,
-            "loso --model wp",
+            None,
             C.WP_NAIVE_NROUNDS,
         ),
         (
@@ -90,7 +90,7 @@ _fg_matrix.__name__, _xpass_matrix.__name__ = (
             "--stage 1 train-wp --variant spread",
             None,
             5,
-            "loso --model wp",
+            None,
             C.WP_SPREAD_NROUNDS_STAGE1,
         ),
     ],
@@ -121,7 +121,7 @@ def test_train_card_says_in_sample_and_why(
         if kept
         else ("the whole training_frame" in reason)
     )
-    assert f"Out-of-season error is {oos}" in reason or oos in reason
+    assert ("Out-of-season error is " in reason and oos in reason) if oos else ("Out-of-season" not in reason)
     assert card["num_boost_round"] == rounds
 
 

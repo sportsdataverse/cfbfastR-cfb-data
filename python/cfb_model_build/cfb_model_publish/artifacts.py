@@ -101,16 +101,27 @@ _NOT_BUNDLED = frozenset({"pregame_wp", "rb_eval"})
 def _check_holdout_status(m) -> None:
     """Raise unless the card names a holdout or says in_sample and why: never both, never neither.
 
-    sdv-py tests/cfb/test_model_cards.py::test_every_card_states_its_holdout_status_truthfully
-    checks the same thing, but only after the card has shipped.
+    The same holdout-status checks sdv-py tests/cfb/test_model_cards.py runs, but only after the
+    card has shipped: a holdout after the training seasons, and holdout_weeks named in holdout_scope.
     """
     if m.model_type in _NOT_BUNDLED:
         return
-    card = m.card
-    if ("holdout_seasons" in card) == (card.get("in_sample") is True):
-        raise RuntimeError(f"{m.card_path}: needs holdout_seasons or in_sample: true, not both or neither")
-    if "holdout_seasons" not in card and len(card.get("in_sample_reason") or "") <= 40:
-        raise RuntimeError(f"{m.card_path}: in_sample without an in_sample_reason over 40 characters")
+    card, where = m.card, f"{m.card_path} (model_type {m.model_type})"
+    has_holdout, in_sample = "holdout_seasons" in card, card.get("in_sample") is True
+    if has_holdout == in_sample:
+        what = "both holdout_seasons and" if has_holdout else "neither holdout_seasons nor"
+        raise RuntimeError(f"{where}: {what} in_sample: true (sdv-py tests/cfb/test_model_cards.py)")
+    if in_sample:
+        if len(card.get("in_sample_reason") or "") <= 40:
+            raise RuntimeError(f"{where}: in_sample needs an in_sample_reason over 40 characters")
+        return
+    lo, hi = card["holdout_seasons"]
+    if not (lo <= hi and (card.get("training_seasons") or [None, lo - 1])[1] < lo):
+        raise RuntimeError(f"{where}: holdout_seasons {[lo, hi]} must follow training_seasons")
+    if "holdout_weeks" in card:
+        wlo, whi = card["holdout_weeks"]
+        if f"weeks {wlo}-{whi}" not in (card.get("holdout_scope") or ""):
+            raise RuntimeError(f"{where}: holdout_scope does not name weeks {wlo}-{whi}")
 
 
 def plan_uploads(artifacts_dir) -> list:

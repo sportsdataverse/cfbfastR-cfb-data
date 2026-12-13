@@ -18,10 +18,10 @@ _OUT_OF_SEASON = {
 }
 
 
-def _in_sample_reason(cmd, frame, frame_rows, seasons, n_rows, kept_by, oos):
+def _in_sample_reason(cmd, frame_name, frame_rows, seasons, n_rows, kept_by, oos):
     """The card's ``in_sample_reason``: what the booster was fit on and why no score of it is validation."""
     span = f", {seasons[0]}-{seasons[-1]}" if seasons else ""
-    rows = f"training_frame ({frame}: {frame_rows:,} rows{span})"
+    rows = f"training_frame ({frame_name}: {frame_rows:,} rows{span})"
     rows = f"the rows of the {rows} that {kept_by} keeps" if kept_by else f"the whole {rows}"
     on = f" on {seasons[0]}-{seasons[-1]}" if seasons else ""
     return (
@@ -251,7 +251,9 @@ def main(argv=None) -> int:
                 "in_sample": True,
                 "in_sample_reason": _in_sample_reason(
                     _cmd, Path(args.pbp).name, df.height, _seasons, _n_rows,
-                    _matrix.__name__ if _matrix else None, _OUT_OF_SEASON[args.cmd],
+                    _matrix.__name__ if _matrix else None,
+                    # loso --model wp fits only the spread stage-2 recipe (validate.loso_cv)
+                    None if _mtype == "wp_naive" or _stage1 else _OUT_OF_SEASON[args.cmd],
                 ),
             },
         )

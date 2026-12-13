@@ -85,9 +85,9 @@ def main(argv=None) -> int:
                     "Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training.fourth_down.cli "
                     f"train-fd on the rows train_from_plays keeps of {all_plays.height:,} loaded plays"
                     f"{span}. No season was withheld, so every score this booster produces on those "
-                    "seasons is in-sample. train-fd is a structural fit, not a gate: a shipped "
-                    "fd_model is refit through fourth_down/rebuild_gate.py, whose card names its "
-                    "frozen holdout."
+                    "seasons is in-sample. train-fd is a structural fit with no gate; the fd_model "
+                    "sdv-py bundles is the fourth_down/rebuild_gate.py refit-r3 booster, gated on "
+                    "the frozen holdout in its fd_refit_r3.gate.json record."
                 ),
             },
         )

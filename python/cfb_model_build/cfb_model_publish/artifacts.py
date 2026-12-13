@@ -125,6 +125,24 @@ def _check_holdout_status(m) -> None:
             raise RuntimeError(f"{where}: holdout_scope does not name weeks {wlo}-{whi}")
 
 
+#: gated family -> (model_type prefix, file stem prefix)
+_GATED = {"qbr": ("qbr", "qbr"), "two_pt": ("two_pt", "two_pt"), "fg": ("fg", "fg"), "fourth_down": ("fourth_down", "fd")}
+
+
+def _gated_family(m) -> str | None:
+    """The gate a model must pass, by its card's model_type or its file stem; refuse when they disagree.
+
+    A booster saved under another family's name (train-fg --out fd_model.ubj) would otherwise take its
+    card's gate and ship under the other family's bundle name.
+    """
+    declared = m.card.get("model_type")
+    by_type = next((f for f, (t, _) in _GATED.items() if declared and declared.startswith(t)), None)
+    by_stem = next((f for f, (_, s) in _GATED.items() if m.model_path.stem.startswith(s)), None)
+    if declared and by_stem is not None and by_type != by_stem:
+        raise RuntimeError(f"{m.card_path}: model_type {declared!r} on a {by_stem} file name {m.model_path.name}")
+    return by_type or by_stem
+
+
 def plan_uploads(artifacts_dir) -> list:
     """Every discovered model + card; QBR, two-point and FG models also need, and ship, their record.
 
@@ -141,19 +159,19 @@ def plan_uploads(artifacts_dir) -> list:
     for m in discover_models(artifacts_dir):
         files.append(m.model_path)
         files.append(m.card_path)
-        # the stem too: a card with no model_type falls back to the stem ("qbr_model")
-        if m.model_type == "qbr" or m.model_path.stem.startswith("qbr"):
+        family = _gated_family(m)
+        if family == "qbr":
             check_gate(m.model_path, bundled_qbr_model())
             files.append(m.model_path.with_suffix(".gate.json"))
-        elif m.model_type == "two_pt" or m.model_path.stem.startswith("two_pt"):
+        elif family == "two_pt":
             two_pt_gate.check_gate(m.model_path, two_pt_gate.bundled_two_pt_model())
             files.append(m.model_path.with_suffix(".gate.json"))
-        elif m.model_type == "fg" or m.model_path.stem.startswith("fg"):
+        elif family == "fg":
             # no gate for FG: its refit_checks record must pass for these bytes, and ships beside it
             rec = refit_checks.record_path(m.model_path)
             refit_checks.check_record(m.model_path, rec)
             files.append(rec)
-        elif m.model_type.startswith("fourth_down") or m.model_path.stem.startswith("fd"):
+        elif family == "fourth_down":
             # the owner's gate (2026-12-13): beat-or-match the live booster on the frozen holdout
             rebuild_gate.check_publish_gate(m.model_path, rebuild_gate.bundled_fd_model())
             files.append(m.model_path.with_suffix(".gate.json"))

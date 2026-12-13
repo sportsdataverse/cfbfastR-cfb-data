@@ -452,3 +452,14 @@ def test_plan_uploads_refuses_an_fd_model_without_a_passing_gate(tmp_path):
     (tmp_path / "fourth_down_era.json").write_text(json.dumps({"model_type": "fourth_down_era", **_IN}))
     with pytest.raises(RuntimeError, match="no gate record"):
         plan_uploads(tmp_path)
+
+
+def test_plan_uploads_refuses_a_model_named_for_another_family(tmp_path):
+    """An FG booster saved as fd_model.ubj must not take the FG branch and ship as the fourth-down asset."""
+    (tmp_path / "fd_model.ubj").write_bytes(b"fg booster")
+    (tmp_path / "fd_model.json").write_text(json.dumps({"model_type": "fg", **_IN}))
+    with pytest.raises(RuntimeError, match="model_type 'fg' on a fourth_down file name"):
+        plan_uploads(tmp_path)
+    (tmp_path / "fd_model.json").write_text(json.dumps({"model_type": "ep", **_IN}))
+    with pytest.raises(RuntimeError, match="model_type 'ep' on a fourth_down file name"):
+        plan_uploads(tmp_path)

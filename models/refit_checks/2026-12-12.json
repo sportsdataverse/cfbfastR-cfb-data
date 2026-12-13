@@ -1,5 +1,5 @@
 {
- "rule": "(``fg_passed``):\n  1. the fitted booster never rises with distance on a 1..55 yards_to_goal grid, in any era;\n  2. LOSO Brier, current recipe minus the 2026-12-01 recipe (``min_child_weight`` 30, no\n     constraint) on the same season folds: season-clustered bootstrap upper bound < +0.0005\n     (set with the rule: 1/40 of the FG model's 0.021 Brier gain over the base rate);\n  3. LOSO Brier, current recipe minus the base rate: upper bound < 0;\n  4. LOSO calibration slope in [0.9, 1.1] and |mean prediction - observed| <= 0.01.\nClause 4 is ``two_pt_gate``'s calibration clause (``RULE``, sdv-py #457), copied unchanged; it and\nclauses 1-3 were committed in 297451dd8 before the first record applying them was written. Never\nlower a clause to pass a fit: a fit that fails is dropped (``cfb_model_pipeline.yml``), and a\nlooser rule needs its own commit, stated reason and a new record.\n``min_child_weight`` 5 was picked (owner, 2026-12-12) from a 30/10/5 comparison on these same\nfolds, so clause 2 is a non-inferiority check of a recipe chosen on them, not an out-of-sample\nselection test; clauses 1 and 4 are the ones a bad fit would fail. ``by_band`` reports LOSO\nobserved vs predicted make rate by era and kick distance, where pooled Brier cannot see the tail.\n``previous_booster`` (with ``--previous-fg-model``) reports the replaced booster's rises and curve,\nso a claim about the old fit cites the record instead of being typed by hand.",
+ "rule": "(``fg_passed``):\n  1. the fitted booster never rises with distance on a 1..55 yards_to_goal grid, in any era;\n  2. LOSO Brier, current recipe minus the 2026-12-01 recipe (``min_child_weight`` 30, no\n     constraint) on the same season folds: season-clustered bootstrap upper bound < +0.0005\n     (committed with the rule without a stated derivation; it is about 1/40 of the 0.021 Brier\n     gain over the base rate that the first record then measured);\n  3. LOSO Brier, current recipe minus the base rate: upper bound < 0;\n  4. LOSO calibration slope in [0.9, 1.1] and |mean prediction - observed| <= 0.01;\n  5. the record covers era0..era3, at least 40,000 attempts and at least 20 held-out seasons\n     (the 2026-12-12 record: 44,835 and 23), so a short slice such as a dry run's 2023-25\n     cannot pass. Added after the first record, in PR #210; it only raises the bar.\nClause 4 is ``two_pt_gate``'s calibration clause (``RULE``, sdv-py #457), copied unchanged; it and\nclauses 1-3 were committed in 297451dd8 (PR #210) before the first record applying them was written. Never\nlower a clause to pass a fit: a fit that fails is dropped (``cfb_model_pipeline.yml``), and a\nlooser rule needs its own commit, stated reason and a new record.\n``min_child_weight`` 5 was picked (owner, 2026-12-12) from a 30/10/5 comparison on these same\nfolds, so clause 2 is a non-inferiority check of a recipe chosen on them, not an out-of-sample\nselection test; clause 4 is the one a bad fit would fail. Clause 1 cannot fail while\n``C.FG_PARAMS`` carries the monotone constraint (the candidate must reproduce that recipe); it\nguards against the constraint being dropped. ``by_band`` reports LOSO\nobserved vs predicted make rate by era and kick distance, where pooled Brier cannot see the tail.\n``previous_booster`` (with ``--previous-fg-model``) reports the replaced booster's rises and curve,\nso a claim about the old fit cites the record instead of being typed by hand; when the booster's\n``<stem>.card.json`` sits beside it, its ``trained_date`` and ``hyperparameters`` are recorded too.",
  "fg": {
   "candidate_sha256": "77518927703aafba116390e08ca79a5b436bfdf775730461082118fbff6ca463",
   "pbp_sha256": "2792b17e8a15c1d7d5dd02721e66a1a9bad2c7e19bcca0e0c9f436bcb6de2410",
@@ -355,6 +355,17 @@
      "65": 0.4047,
      "72": 0.4047
     }
+   },
+   "card": {
+    "trained_date": "2026-12-01",
+    "hyperparameters": {
+     "objective": "binary:logistic",
+     "eval_metric": "logloss",
+     "max_depth": 3,
+     "eta": 0.1,
+     "subsample": 0.8,
+     "min_child_weight": 30
+    }
    }
   },
   "fg_passed": true
@@ -475,11 +486,11 @@
   }
  },
  "lineage": {
-  "producer_commit": "e4169b219a8cac314ac0a45cf21e2b12e0c29f66",
+  "producer_commit": "10a4d14b517ed695457e61af11236b4cbb9ccca3",
   "producer_dirty": false,
   "sportsdataverse": "0.2.0",
   "xgboost": "3.2.0",
   "polars": "2.0.0"
  },
- "run_utc": "2026-12-13T02:43:21.083557+00:00"
+ "run_utc": "2026-12-13T03:15:00.816362+00:00"
 }

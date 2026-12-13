@@ -27,7 +27,7 @@ A **5-feature** XGBoost **binary:logistic** make-probability model over **44,835
 
 **Evaluation.** Leave-one-season-out over 2004-2026 (44,835 attempts): train on the other seasons, predict the held-out one, pool the out-of-fold make probabilities. The pooled Brier is **0.17389** against **0.19503** for the base rate.
 
-**Rule-era variant (June 2026 study).** Adding the one-hot era dummies (`era0..era3`) gave a small but consistent out-of-fold gain — pooled LOSO logloss **0.5258 → 0.5240** — and has been the shipped model since.
+**Rule-era variant (June 2026 study, PR #10).** Adding the one-hot era dummies (`era0..era3`) gave a small but consistent out-of-fold gain: pooled LOSO logloss **0.5258 → 0.5240** (`model_training/era_artifacts.py`; the retrain on the reprocessed corpus in `docs/models/era_model_refresh.md` read 0.5265 → 0.5247). Every FG fit shipped since carries the era dummies.
 
 
 ## Metrics
@@ -54,7 +54,7 @@ Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over 
 
 ## Feature importance
 
-`yards_to_goal` carries nearly all the gain; the era dummies shift the level. The interpretable view is the make-probability curve, which by constraint never rises as distance grows.
+`yards_to_goal` carries **95.4%** of the published booster's total gain and `era3` 3.2% (xgboost `total_gain`); the era dummies shift the level. The interpretable view is the make-probability curve, which by constraint never rises as distance grows.
 
 
 ## Limitations

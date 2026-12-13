@@ -87,7 +87,15 @@ def test_fg_check_refuses_a_candidate_its_loso_arms_do_not_describe(tmp_path):
     with pytest.raises(ValueError, match="is not C.FG_PARAMS"):
         fg_check(str(pbp), str(tmp_path / "bad.ubj"))
     train_fg(df).save_model(str(tmp_path / "good.ubj"))
-    assert fg_check(str(pbp), str(tmp_path / "good.ubj"))["candidate_sha256"]
+    assert "previous_booster" not in fg_check(str(pbp), str(tmp_path / "good.ubj"))
+    # the replaced booster's curve is computed into the record, not typed into prose
+    rec = fg_check(str(pbp), str(tmp_path / "good.ubj"), str(tmp_path / "bad.ubj"))
+    from cfb_model_build.model_training.two_pt_gate import _sha
+
+    prev = rec["previous_booster"]
+    assert prev["sha256"] == _sha(tmp_path / "bad.ubj") != rec["candidate_sha256"]
+    assert set(prev["rises_by_era"]) == set(prev["p_make_by_kick_distance"]) == {f"era{e}" for e in range(4)}
+    assert prev["p_make_by_kick_distance"] != rec["p_make_by_kick_distance"]
 
 
 def test_check_record_refuses_other_bytes_and_a_failed_record(tmp_path):
@@ -109,3 +117,9 @@ def test_check_record_refuses_other_bytes_and_a_failed_record(tmp_path):
     rec_path.write_text(json.dumps({"fg": {**rec, "candidate_sha256": _sha(model), "rises_by_era": {"era3": [56]}}}))
     with pytest.raises(RuntimeError, match="failed refit_checks"):
         check_record(model, rec_path)
+
+
+def test_record_path_is_beside_the_model():
+    from cfb_model_build.model_training.refit_checks import record_path
+
+    assert record_path(Path("artifacts") / "fg.ubj") == Path("artifacts") / "fg.refit_checks.json"

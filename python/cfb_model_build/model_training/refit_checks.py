@@ -4,7 +4,11 @@ The FG model has no registered gate (``two_pt_gate`` and ``train_qbr`` are the g
 refit is checked here and the record is committed beside the registry:
 
     python -m cfb_model_build.model_training.refit_checks --pbp pbp_full.parquet \
-        --fg-model fg_model.ubj --out ../models/refit_checks/<date>.json
+        --fg-model fg_model.ubj --previous-fg-model <the booster it replaces> \
+        --out ../models/refit_checks/<date>.json
+
+The publisher reads the record beside the model as ``<stem>.refit_checks.json`` (``fg.ubj`` ->
+``fg.refit_checks.json``) and ships it with the model, as QBR and two-point ship their gate records.
 
 FG rule (``fg_passed``):
   1. the fitted booster never rises with distance on a 1..55 yards_to_goal grid, in any era;
@@ -13,10 +17,16 @@ FG rule (``fg_passed``):
      (set with the rule: 1/40 of the FG model's 0.021 Brier gain over the base rate);
   3. LOSO Brier, current recipe minus the base rate: upper bound < 0;
   4. LOSO calibration slope in [0.9, 1.1] and |mean prediction - observed| <= 0.01.
+Clause 4 is ``two_pt_gate``'s calibration clause (``RULE``, sdv-py #457), copied unchanged; it and
+clauses 1-3 were committed in 297451dd8 before the first record applying them was written. Never
+lower a clause to pass a fit: a fit that fails is dropped (``cfb_model_pipeline.yml``), and a
+looser rule needs its own commit, stated reason and a new record.
 ``min_child_weight`` 5 was picked (owner, 2026-12-12) from a 30/10/5 comparison on these same
 folds, so clause 2 is a non-inferiority check of a recipe chosen on them, not an out-of-sample
 selection test; clauses 1 and 4 are the ones a bad fit would fail. ``by_band`` reports LOSO
 observed vs predicted make rate by era and kick distance, where pooled Brier cannot see the tail.
+``previous_booster`` (with ``--previous-fg-model``) reports the replaced booster's rises and curve,
+so a claim about the old fit cites the record instead of being typed by hand.
 
 The two-point section fits the shipped recipe per held-out season on the other seasons' rows
 (every try ``two_pt_rows`` keeps) and on their touchdown rows only, and scores both on the
@@ -43,6 +53,11 @@ PREVIOUS_FG_PARAMS = {
     "min_child_weight": 30,
 }
 _BANDS = ((17, 39), (40, 49), (50, 54), (55, 57), (58, 60), (61, 72))
+
+
+def record_path(model_path) -> Path:
+    """Where the publisher looks for a model's record: ``fg.ubj`` -> ``fg.refit_checks.json``."""
+    return Path(model_path).with_suffix(".refit_checks.json")
 
 
 def rises(p: np.ndarray, first_ytg: int = 1) -> list[int]:
@@ -76,11 +91,30 @@ def _fit_predict(params, X, y, train, test, feats, rounds):
     return b.predict(xgb.DMatrix(X[test], feature_names=feats))
 
 
-def fg_check(pbp: str, model_path: str) -> dict:
+_FEATS = ["yards_to_goal", *C.ERA_ONEHOT_COLS]
+_CURVE_YTG = (23, 33, 38, 41, 43, 44, 48, 55)
+
+
+def _curve(booster) -> tuple[dict, dict]:
+    """Per era: the kick distances where ``booster`` rises, and its make probability at a few."""
+    import xgboost as xgb
+
+    ytg = np.arange(1, 56, dtype=float)
+    rise, curve = {}, {}
+    for e in range(4):
+        grid = np.zeros((len(ytg), 5))
+        grid[:, 0], grid[:, 1 + e] = ytg, 1
+        p = booster.predict(xgb.DMatrix(grid, feature_names=_FEATS))
+        rise[f"era{e}"] = rises(p)
+        curve[f"era{e}"] = {int(k + 17): round(float(p[k - 1]), 4) for k in _CURVE_YTG}
+    return rise, curve
+
+
+def fg_check(pbp: str, model_path: str, previous_model: str | None = None) -> dict:
     import xgboost as xgb
 
     # hashed before reading and checked again after, so the record names the bytes it checked
-    shas = (_sha(model_path), _sha(pbp))
+    shas = (_sha(model_path), _sha(pbp), _sha(previous_model) if previous_model else None)
 
     df = (
         pl.scan_parquet(pbp)
@@ -93,7 +127,7 @@ def fg_check(pbp: str, model_path: str) -> dict:
         & pl.col("start.yardsToEndzone").is_between(1, 55)
     )["season"].to_numpy()
     assert len(season) == len(y), "fg_matrix rows are not the attempt filter's"
-    feats = ["yards_to_goal", *C.ERA_ONEHOT_COLS]
+    feats = _FEATS
     X = np.asarray(X, dtype=float)
     booster = xgb.Booster()
     booster.load_model(model_path)
@@ -116,19 +150,11 @@ def fg_check(pbp: str, model_path: str) -> dict:
             PREVIOUS_FG_PARAMS, X, y, tr, te, feats, C.FG_NROUNDS
         )
 
-    ytg = np.arange(1, 56, dtype=float)
     era = X[:, 1:].argmax(axis=1)
     kick = X[:, 0] + 17
-    rise, curve, band = {}, {}, {}
+    rise, curve = _curve(booster)
+    band = {}
     for e in range(4):
-        grid = np.zeros((len(ytg), 5))
-        grid[:, 0], grid[:, 1 + e] = ytg, 1
-        p = booster.predict(xgb.DMatrix(grid, feature_names=feats))
-        rise[f"era{e}"] = rises(p)
-        curve[f"era{e}"] = {
-            int(k + 17): round(float(p[int(k) - 1]), 4)
-            for k in (23, 33, 38, 41, 43, 44, 48, 55)
-        }
         band[f"era{e}"] = {
             f"{lo}-{hi}": {
                 "n": int(m.sum()),
@@ -154,7 +180,16 @@ def fg_check(pbp: str, model_path: str) -> dict:
         "p_make_by_kick_distance": curve,
         "by_band": band,
     }
-    if (_sha(model_path), _sha(pbp)) != shas:
+    if previous_model:
+        prev = xgb.Booster()
+        prev.load_model(previous_model)
+        prev_rise, prev_curve = _curve(prev)
+        rec["previous_booster"] = {
+            "sha256": shas[2],
+            "rises_by_era": prev_rise,
+            "p_make_by_kick_distance": prev_curve,
+        }
+    if (_sha(model_path), _sha(pbp), _sha(previous_model) if previous_model else None) != shas:
         raise RuntimeError("the candidate or the training frame changed during the check")
     rec["fg_passed"] = fg_passed(rec)
     return rec
@@ -208,11 +243,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--pbp", required=True, help="training frame (pbp_full.parquet)")
     ap.add_argument("--fg-model", required=True, help="the refit fg_model.ubj")
+    ap.add_argument(
+        "--previous-fg-model", default=None, help="the booster the refit replaces (its curve is recorded)"
+    )
     ap.add_argument("--out", required=True, help="record path (.json)")
     args = ap.parse_args(argv)
     rec = {
         "rule": __doc__.split("FG rule")[1].split("The two-point section")[0].strip(),
-        "fg": fg_check(args.pbp, args.fg_model),
+        "fg": fg_check(args.pbp, args.fg_model, args.previous_fg_model),
         "two_pt_same_folds": two_pt_same_folds(args.pbp),
         "lineage": _lineage(),
         "run_utc": datetime.now(timezone.utc).isoformat(),

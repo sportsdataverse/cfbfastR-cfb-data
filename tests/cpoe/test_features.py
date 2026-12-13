@@ -145,3 +145,14 @@ def test_extract_drops_pass_plays_with_an_unknown_outcome(raw_pass_plays):
     known = extract_pass_features(pd.DataFrame(raw_pass_plays))
     assert len(out) == len(known) == 2
     assert out["completion"].tolist() == known["completion"].tolist() == [1, 0]
+
+
+def test_extract_drops_pass_plays_with_a_known_outcome_but_no_flags(raw_pass_plays):
+    """A pass play with a completion but a null is_home / passing_down (2013) is dropped, not cast."""
+    from cfb_model_build.cpoe.features import extract_pass_features
+
+    no_home = dict(raw_pass_plays[0], **{"start.is_home": None})
+    no_down = dict(raw_pass_plays[1], passing_down=None)
+    out = extract_pass_features(pd.DataFrame([*raw_pass_plays, no_home, no_down]))
+    assert len(out) == 2
+    assert out["completion"].tolist() == [1, 0]

@@ -103,9 +103,12 @@ def extract_pass_features(df: pd.DataFrame) -> pd.DataFrame:
         plays["completion"] = plays["completion"].astype(int)
 
     # --- coerce boolean columns to int ---
-    for col in ("is_home", "passing_down"):
-        if col in plays.columns:
-            plays[col] = plays[col].astype(int)
+    # A pass play can carry a completion but no is_home / passing_down (2013 has some); int(None)
+    # crashed stage 9, so those rows are dropped here and get a null completion_prob via the left join.
+    bool_cols = [c for c in ("is_home", "passing_down") if c in plays.columns]
+    plays = plays.dropna(subset=bool_cols)
+    for col in bool_cols:
+        plays[col] = plays[col].astype(int)
 
     # --- air-yards features (Approach B), present only where ESPN's play text
     # carried a "caught at"/"thrown to" spot.  These stay NULLABLE on purpose:

@@ -9,6 +9,27 @@ from pathlib import Path
 from . import constants as C
 from .ingest import add_winner, build_training_frame, write_training_frame  # noqa: F401
 
+#: Where a model's out-of-season error lives when the card itself has no holdout.
+_OUT_OF_SEASON = {
+    "train-fg": "the leave-one-season-out record in fg_model.refit_checks.json",
+    "train-two-pt": "the leave-one-season-out record in two_pt_model.gate.json",
+}
+
+
+def _in_sample_reason(cmd, frame, frame_rows, seasons, n_rows, kept_by):
+    """The card's ``in_sample_reason``: what the booster was fit on and why no score of it is validation."""
+    span = f", {seasons[0]}-{seasons[-1]}" if seasons else ""
+    rows = f"training_frame ({frame}: {frame_rows:,} rows{span})"
+    rows = f"the rows of the {rows} that {kept_by} keeps" if kept_by else f"the whole {rows}"
+    on = f" on {seasons[0]}-{seasons[-1]}" if seasons else ""
+    oos = _OUT_OF_SEASON.get(cmd.split()[0])
+    return (
+        f"Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training {cmd} on {rows}. "
+        f"No season was withheld, so every score this booster produces{on} is in-sample. "
+        f"n_training_rows = {n_rows:,}."
+        + (f" Out-of-season error is {oos}, not a holdout of this artifact." if oos else "")
+    )
+
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="model_training")
@@ -225,12 +246,22 @@ def main(argv=None) -> int:
         )
         from cfb_model_build._xgb import effective_device
 
+        _cmd = args.cmd + (f" --variant {args.variant}" if args.cmd == "train-wp" else "")
         write_xgb_model_card(
             args.out, model_type=_mtype, label=_label, model=model, n_rows=_n_rows,
             hyperparams=dict(_params or {}),
             device=effective_device(),
             seasons=_seasons,
-            extra={"num_boost_round": _rounds, "training_frame": str(args.pbp)},
+            extra={
+                "num_boost_round": _rounds,
+                "training_frame": str(args.pbp),
+                # sdv-py tests/cfb/test_model_cards.py: a card with no holdout says in_sample and why
+                "in_sample": True,
+                "in_sample_reason": _in_sample_reason(
+                    _cmd, Path(args.pbp).name, df.height, _seasons, _n_rows,
+                    _matrix.__name__ if _matrix else None,
+                ),
+            },
         )
         print(f"saved -> {args.out} (+ model_card.json)")
     elif args.cmd == "hpo":

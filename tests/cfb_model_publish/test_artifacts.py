@@ -341,6 +341,7 @@ def test_plan_uploads_refuses_an_fg_model_without_a_passing_record(tmp_path):
         "paired": {"new-previous_recipe": {"hi": -0.00002}, "new-base": {"hi": -0.02, "seasons": 23}},
         "arms": {"new": {"slope": 0.98, "mean_pred": 0.734, "observed": 0.735}},
         "n": 44835,
+        "by_band": {f"era{e}": {"17-39": {"n": 100}} for e in range(4)},
         "fg_passed": True,
     }
     (tmp_path / "fg.refit_checks.json").write_text(json.dumps({"fg": rec}))

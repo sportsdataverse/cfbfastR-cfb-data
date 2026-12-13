@@ -80,6 +80,8 @@ def fg_passed(rec: dict) -> bool:
     new = rec["arms"]["new"]
     return bool(
         set(rec["rises_by_era"]) == {f"era{e}" for e in range(4)}
+        # attempts per era from by_band (_curve writes every era key whatever the rows hold)
+        and all(sum(b["n"] for b in rec["by_band"].get(f"era{e}", {}).values()) > 0 for e in range(4))
         and rec["n"] >= 40_000
         and rec["paired"]["new-base"]["seasons"] >= 20
         and not any(rec["rises_by_era"].values())

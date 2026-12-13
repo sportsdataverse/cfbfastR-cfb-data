@@ -14,6 +14,7 @@ def _rec(**over):
         "paired": {"new-previous_recipe": {"hi": -0.00002}, "new-base": {"hi": -0.02, "seasons": 23}},
         "arms": {"new": {"slope": 0.98, "mean_pred": 0.734, "observed": 0.735}},
         "n": 44835,
+        "by_band": {f"era{e}": {"17-39": {"n": 100}} for e in range(4)},
     }
     for k, v in over.items():
         rec[k] = v
@@ -50,6 +51,8 @@ def test_fg_rule_passes_a_clean_record_and_fails_each_clause():
     assert not fg_passed(_rec(rises_by_era={}))
     assert not fg_passed(_rec(rises_by_era={f"era{e}": [] for e in range(3)}))
     assert not fg_passed(_rec(n=3000))
+    assert not fg_passed(_rec(by_band={f"era{e}": {"17-39": {"n": 100}} for e in range(3)}))  # no era3 attempts
+    assert not fg_passed(_rec(by_band={**{f"era{e}": {"17-39": {"n": 100}} for e in range(3)}, "era3": {}}))
     assert not fg_passed(_rec(paired={"new-previous_recipe": {"hi": -0.00002}, "new-base": {"hi": -0.02, "seasons": 3}}))
 
 

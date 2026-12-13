@@ -137,7 +137,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: analysis-frames
-          path: artifacts/analysis/
+          # uses: steps ignore the job's working-directory (python)
+          path: python/artifacts/analysis/
 
       - name: Train EP / WP / QBR
         if: ${{ github.event_name == 'schedule' || !inputs.stages || contains(inputs.stages, 'core') }}
@@ -202,8 +203,8 @@ jobs:
         with:
           name: fg-refit-checks
           path: |
-            artifacts/fg.refit_checks.json
-            artifacts/loso_fg_oof.parquet
+            python/artifacts/fg.refit_checks.json
+            python/artifacts/loso_fg_oof.parquet
           if-no-files-found: ignore
 
       - name: Train CPOE (+ LOSO) and promote cp model

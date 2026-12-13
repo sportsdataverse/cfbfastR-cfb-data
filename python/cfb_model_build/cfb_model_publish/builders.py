@@ -15,8 +15,12 @@ counts so the CLI can print a one-line summary.
 from __future__ import annotations
 
 import json
+import os
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
+import polars as pl
 from sportsdataverse._rds import write_rds
 
 # One row per team per season, so a season that produces nothing is a real
@@ -204,6 +208,248 @@ def write_recruiting_card(results: list[dict], out_dir) -> Path:
         ],
     }
     path = out_dir / "cfb_recruiting_proj_card.json"
+    path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
+    print(f"card: {path}")
+    return path
+
+
+#: Drive-resample seed for ``cfb_player_war`` (sdv-py's default), fixed so a republish
+#: reproduces the intervals; sdv-py draws each season from ``(seed, season)``.
+PLAYER_WAR_SEED = 2018
+PBP_TAG = "espn_cfb_pbp"
+
+
+def player_war_season(season: int, *, n_boot: int) -> pl.DataFrame:
+    """One regular season's cfbWAR from the released pbp; sdv-py loads the rosters and schedule."""
+    from sportsdataverse.cfb import cfb_player_war, load_cfb_pbp
+    from sportsdataverse.cfb.cfb_player_war import PBP_COLUMNS
+
+    pbp = load_cfb_pbp([season])
+    # keep only what the model reads, so the ~370-column season frame is freed before the fits
+    pbp = pbp.select([c for c in (*PBP_COLUMNS, "fixed_drive") if c in pbp.columns])
+    return cfb_player_war(pbp, n_boot=n_boot, seed=PLAYER_WAR_SEED)
+
+
+def _below_normal_priority() -> None:
+    """Pool initializer: each season worker yields the CPU to Plex and the scheduled pull job."""
+    try:
+        import psutil
+    except (
+        ImportError
+    ):  # the CLI help documents the `start /belownormal` wrapper instead
+        return
+    psutil.Process().nice(
+        getattr(psutil, "BELOW_NORMAL_PRIORITY_CLASS", 10)
+    )  # Windows class, else nice 10
+
+
+#: Thread-pool variables capped per season worker so the pool does not oversubscribe the cores.
+THREAD_VARS = ("POLARS_MAX_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+
+
+def sdv_py_provenance() -> dict:
+    """The installed sportsdataverse-py: its git commit (``direct_url.json``) and version.
+
+    The version is ``sportsdataverse.__version__`` when the package defines one (c396b0a4 does
+    not), else the distribution metadata's.
+    """
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    import sportsdataverse
+
+    version = getattr(sportsdataverse, "__version__", None)
+    try:
+        dist = distribution("sportsdataverse")
+    except PackageNotFoundError:
+        raw, why = None, "no sportsdataverse distribution metadata"
+    else:
+        raw, why = dist.read_text("direct_url.json"), "no direct_url.json: not a direct (git) install"
+        version = version or dist.version
+    commit = (json.loads(raw).get("vcs_info") or {}).get("commit_id") if raw else None
+    if raw and not commit:
+        why = "direct_url.json has no vcs_info.commit_id: not a git install"
+    out = {"commit": commit or "unknown", "version": version or "unknown"}
+    return out if commit else {**out, "commit_reason": why}
+
+
+def _write_frame(df: pl.DataFrame, out_dir: Path, stem: str) -> Path:
+    """parquet + csv + rds, as every release ships (program plan P7)."""
+    path = out_dir / f"{stem}.parquet"
+    df.write_parquet(path)
+    df.write_csv(out_dir / f"{stem}.csv")
+    write_rds(df, out_dir / f"{stem}.rds")
+    return path
+
+
+def build_player_war(
+    seasons: list[int], out_dir, *, n_boot: int, workers: int, compute=None
+) -> list[dict]:
+    """Build per-season cfbWAR, write ``cfb_player_war_{season}`` and the combined ``cfb_player_war``.
+
+    Args:
+        seasons: Seasons to build (one file set per season).
+        out_dir: Output directory (created if absent).
+        n_boot: Drive-level resamples per season for the interval columns.
+        workers: Seasons fit in parallel. Above 1 they run in worker processes at
+            below-normal priority; ``compute`` must then be picklable (module level).
+        compute: Injectable ``(season, *, n_boot) -> pl.DataFrame``, for hermetic
+            tests. Defaults to :func:`player_war_season`.
+
+    Returns:
+        ``{"season", "rows", "model_set", "path"}`` per season, in input order.
+
+    Raises:
+        ValueError: A season below :data:`MIN_SEASON`, or one that yields zero rows.
+    """
+    too_old = [s for s in seasons if s < MIN_SEASON]
+    if too_old:
+        raise ValueError(
+            f"cfb_player_war: seasons {too_old} predate the {MIN_SEASON} pbp floor"
+        )
+    run = partial(compute or player_war_season, n_boot=n_boot)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results: list[dict] = []
+    parts: list[pl.DataFrame] = []
+
+    def collect(frames) -> None:
+        for season, df in zip(seasons, frames, strict=True):
+            if df.height == 0:
+                raise ValueError(
+                    f"cfb_player_war: season {season} produced 0 rows -- refusing to publish an empty tag"
+                )
+            path = _write_frame(df, out_dir, f"cfb_player_war_{season}")
+            model_set = df["model_set"][0]
+            results.append(
+                {
+                    "season": season,
+                    "rows": df.height,
+                    "model_set": model_set,
+                    "threads_per_worker": threads,
+                    "path": str(path),
+                }
+            )
+            parts.append(df)
+            print(
+                f"player_war: season={season} rows={df.height} model_set={model_set} -> {path} (+csv +rds)"
+            )
+
+    threads = None  # inline: the process's own thread pools, uncapped
+    if workers > 1 and len(seasons) > 1:
+        threads = max(1, (os.cpu_count() or 1) // workers)
+        saved = {v: os.environ.get(v) for v in THREAD_VARS}
+        # spawned workers (Windows) inherit the parent's environment at creation, before polars/BLAS start
+        os.environ.update(dict.fromkeys(THREAD_VARS, str(threads)))
+        try:
+            with ProcessPoolExecutor(
+                max_workers=min(workers, len(seasons)), initializer=_below_normal_priority
+            ) as pool:
+                try:
+                    collect(pool.map(run, seasons))
+                except BaseException:
+                    pool.shutdown(cancel_futures=True)  # fail now, not after every queued season fits
+                    raise
+        finally:
+            for v, old in saved.items():
+                if old is None:
+                    os.environ.pop(v, None)
+                else:
+                    os.environ[v] = old
+    else:
+        collect(map(run, seasons))
+    combined = _write_frame(pl.concat(parts, how="vertical"), out_dir, "cfb_player_war")
+    print(
+        f"player_war: combined rows={sum(r['rows'] for r in results)} -> {combined} (+csv +rds)"
+    )
+    return results
+
+
+def pbp_release_assets(
+    seasons: list[int], *, repo: str = "sportsdataverse/sportsdataverse-data", run=None
+) -> dict:
+    """The ``espn_cfb_pbp`` assets a build reads: each season's ``updated_at`` and size, and the tag's timestamp.
+
+    REST ``gh api`` (not ``gh release view``), so it spends core quota, not GraphQL. ``run`` is
+    injectable: ``(args) -> str`` of JSON.
+    """
+    import subprocess
+
+    def gh(args: list) -> str:
+        return subprocess.run(
+            ["gh", *args], check=True, capture_output=True, text=True, timeout=120
+        ).stdout
+
+    rel = json.loads((run or gh)(["api", f"repos/{repo}/releases/tags/{PBP_TAG}"]))
+    by_name = {a["name"]: a for a in rel.get("assets", [])}
+    stamp = by_name.get("timestamp.json")
+    return {
+        "tag": PBP_TAG,
+        "timestamp_json_updated_at": stamp["updated_at"] if stamp else None,
+        "assets": {
+            str(s): {
+                "name": n,
+                "updated_at": by_name[n]["updated_at"],
+                "size": by_name[n]["size"],
+            }
+            for s in seasons
+            if (n := f"play_by_play_{s}.parquet") in by_name
+        },
+    }
+
+
+def write_player_war_card(
+    results: list[dict], out_dir, *, n_boot: int, pbp_release: dict
+) -> Path:
+    """Write the ``cfb_player_war`` model card next to the season files.
+
+    The 2026 numbers are the measured ones in sdv-py's
+    ``tools/models/cfb_player_war/README.md`` model card (sdv-py #1657).
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    card = {
+        "tag": "cfb_player_war",
+        "grain": "one row per season and rated FBS offensive player, regular season only",
+        "source": (
+            "sdv-py sportsdataverse.cfb.cfb_player_war() (nflWAR, Yurko, Ventura and Horowitz 2019, "
+            "on naive chained WPA) over the released espn_cfb_pbp, rosters and schedule"
+        ),
+        "combined_asset": "cfb_player_war.parquet",
+        "seasons": [r["season"] for r in results],
+        "rows_by_season": {str(r["season"]): r["rows"] for r in results},
+        "model_set_by_season": {str(r["season"]): r["model_set"] for r in results},
+        "n_boot": n_boot,
+        "seed": PLAYER_WAR_SEED,
+        "threads_per_worker": results[0].get("threads_per_worker") if results else None,
+        "sdv_py": sdv_py_provenance(),
+        "pbp_release": pbp_release,
+        "model_sets": {
+            "split": "2026 on: air and yards-after-catch WPA models for receivers; QBs from the pass model",
+            "pass": "2014-2025: one pass model of the whole play's WPA (needs roster positions)",
+            "qb": "2004-2013: QBs only, inferred from usage (rosters carry no positions)",
+        },
+        "measured_2026_full_season": {
+            "note": "point estimates, sdv-py README model card; QBs come from the pass model in every season",
+            "split_ships": {"qb_war": 49.2, "skill_war": 256.4},
+            "pass": {"qb_war": 49.2, "skill_war": 268.1},
+            "split_qbs_from_air_yac_rejected": {"qb_war": -115.5, "skill_war": 262.8},
+            "rejected_vs_pass_qb_war": {"pearson": 0.43, "spearman": 0.17, "qbs": 424},
+            "shipped_split_qbs_equal_pass_run": {"qbs": 425, "max_war_difference": 0},
+            "cost": {"seconds": 136.1, "plays": 49661, "levels": 1836, "peak_mb": 1257},
+        },
+        "notes": [
+            "cfbWAR v1 trains on the rev-23 espn_cfb_pbp release. A later republish carrying sdv-py"
+            " #1655 (parser fixes) and #1659 (overtime EP) means a retrain.",
+            "pass_war is the column to compare across seasons; war = pass_war + rush_war.",
+            f"Intervals (war_sd, war_lower, war_upper) are nflWAR's drive-resample percentiles over"
+            f" n_boot={n_boot} draws; sdv-py advises 200 or more for a published interval, so the"
+            " 2.5th/97.5th percentiles here sit close to the draws' extremes.",
+            "2021-2024: ESPN names the target on fewer incompletions (68.6-81.9% of attempts carry"
+            " one, against 87.8-88.9% in 2014-2020), so receivers' WAR there leans on those that do.",
+            "A pass with no target is charged to its passer alone.",
+        ],
+    }
+    path = out_dir / "cfb_player_war_card.json"
     path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
     print(f"card: {path}")
     return path

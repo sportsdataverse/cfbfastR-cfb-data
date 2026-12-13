@@ -70,6 +70,13 @@ _RELEASE_BODY = {
         "regular-season games with `week <= W`; postseason games (whose "
         "week numbering restarts at 1) are in no snapshot."
     ),
+    "cfb_player_war": (
+        "College Football player wins above replacement (cfbWAR), one row per season and rated FBS "
+        "offensive player, regular season, 2004 on: the nflWAR method on naive chained WPA, with "
+        "drive-resample intervals. Built by sdv-py `cfb_player_war()` over the released "
+        "`espn_cfb_pbp`. One asset per season plus the combined `cfb_player_war`; see "
+        "`cfb_player_war_card.json`."
+    ),
     "cfb_recruiting_proj": (
         "College Football preseason team projections, one row per team per "
         "target season: predicted wins and scoring margin from an as-of ridge "

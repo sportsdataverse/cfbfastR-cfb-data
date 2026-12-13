@@ -4,12 +4,32 @@ import argparse
 
 from .artifacts import BUNDLE_TAG, stage_bundle, upload_artifacts, verify_bundle
 from .builders import (
+    build_player_war,
     build_ratings,
     build_recruiting,
+    pbp_release_assets,
     shard_rb_eval,
+    write_player_war_card,
     write_ratings_card,
     write_recruiting_card,
 )
+
+#: Stop before an upload when GitHub's core REST quota is under this.
+MIN_CORE_REMAINING = 1000
+
+
+def _require_core_quota(minimum: int = MIN_CORE_REMAINING, limits=None) -> int:
+    """Raise unless ``gh api rate_limit`` shows at least ``minimum`` core calls left; return the count."""
+    if limits is None:
+        from sportsdataverse.release import gh_cli_rate_limits
+
+        limits = gh_cli_rate_limits(verbose=False)
+    left = limits["resources"]["core"]["remaining"]
+    if left < minimum:
+        raise RuntimeError(
+            f"gh core quota {left} < {minimum}: not uploading; rerun after the reset"
+        )
+    return left
 
 
 def _seasons(spec: str) -> list[int]:
@@ -72,6 +92,23 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="write parquet + card, skip the upload",
     )
+
+    w = sub.add_parser(
+        "player-war",
+        help="build + publish cfbWAR (nflWAR for FBS offensive players), one file set per season",
+        description=(
+            "Season workers drop to below-normal CPU priority through psutil. Without psutil, wrap "
+            "the run: start /belownormal /wait uv run python -m cfb_model_build.cfb_model_publish player-war ..."
+        ),
+    )
+    w.add_argument("--seasons", required=True, help="a season (2024) or an inclusive range (2004:2026)")
+    w.add_argument("--n-boot", type=int, default=50, help="drive resamples per season (interval columns)")
+    w.add_argument("--workers", type=int, default=4, help="seasons fit in parallel")
+    w.add_argument("--out", default="out/cfb_player_war")
+    w.add_argument("--tag", default="cfb_player_war")
+    w.add_argument("--repo", default="sportsdataverse/sportsdataverse-data")
+    w.add_argument("--dry-run", action="store_true")
+    w.add_argument("--build-only", action="store_true", help="write the files + card, skip the upload")
 
     rb = sub.add_parser(
         "rb-eval",
@@ -157,6 +194,33 @@ def main(argv=None) -> int:
             f"-> {args.repo}:{res['tag']}"
             + created
             + (" (dry-run)" if args.dry_run else "")
+        )
+    elif args.cmd == "player-war":
+        seasons = _seasons(args.seasons)
+        pbp_before = pbp_release_assets(seasons)
+        results = build_player_war(seasons, args.out, n_boot=args.n_boot, workers=args.workers)
+        if pbp_release_assets(seasons) != pbp_before:
+            # the card would name assets the fits did not read
+            print(f"player_war: {pbp_before['tag']} changed during the build; rerun once it settles")
+            return 1
+        write_player_war_card(results, args.out, n_boot=args.n_boot, pbp_release=pbp_before)
+        total = sum(r["rows"] for r in results)
+        if args.build_only:
+            print(f"player_war: built seasons={len(results)} rows={total} -> {args.out} (build-only)")
+            return 0
+        if not args.dry_run:
+            print(f"gh core quota: {_require_core_quota()} remaining")
+        res = upload_artifacts(
+            args.out,
+            args.tag,
+            args.repo,
+            pattern="cfb_player_war*.*",
+            dry_run=args.dry_run,
+        )
+        created = " (created release)" if res.get("created_release") else ""
+        print(
+            f"publish: seasons={len(results)} rows={total} uploaded={res['uploaded']} "
+            f"-> {args.repo}:{res['tag']}" + created + (" (dry-run)" if args.dry_run else "")
         )
     elif args.cmd == "rb-eval":
         from pathlib import Path

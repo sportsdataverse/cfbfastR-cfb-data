@@ -237,7 +237,8 @@ def _lineage() -> dict:
         except (OSError, subprocess.CalledProcessError):
             return None
 
-    status = git("status", "--porcelain", "--", ".")
+    # the whole checkout's tracked files, not just this package (untracked run outputs are not lineage)
+    status = git("status", "--porcelain", "--untracked-files=no")
     return {
         "producer_commit": git("rev-parse", "HEAD"),
         "producer_dirty": None if status is None else bool(status),

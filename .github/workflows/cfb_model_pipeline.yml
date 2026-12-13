@@ -137,7 +137,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: analysis-frames
-          path: artifacts/analysis/
+          # uses: steps ignore the job's working-directory (python)
+          path: python/artifacts/analysis/
 
       - name: Train EP / WP / QBR
         if: ${{ github.event_name == 'schedule' || !inputs.stages || contains(inputs.stages, 'core') }}
@@ -173,6 +174,17 @@ jobs:
         if: ${{ inputs.train_extras }}
         run: |
           uv run python -m cfb_model_build.model_training train-fg --pbp artifacts/pbp_full.parquet --out artifacts/fg.ubj
+          # FG has no gate record: the committed leave-one-season-out check (sdv-py #1632) drops a failed fit;
+          # the record ships beside the model, and records the curve of the booster sdv-py bundles now
+          fg_prev=$(uv run python -c "import pathlib, sportsdataverse; print(pathlib.Path(sportsdataverse.__file__).parent / 'cfb' / 'models' / 'fg_model.ubj')")
+          # exit 3 = the rule failed (drop the fit); any other non-zero exit is a crash and fails the step
+          rc=0; uv run python -m cfb_model_build.model_training.refit_checks --pbp artifacts/pbp_full.parquet --fg-model artifacts/fg.ubj --previous-fg-model "$fg_prev" --out artifacts/fg.refit_checks.json || rc=$?
+          if [ "$rc" -eq 3 ]; then
+            echo "::warning::FG model failed refit_checks (the fg-refit-checks workflow artifact); not published"
+            rm -f artifacts/fg.ubj
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
           uv run python -m cfb_model_build.model_training train-xpass --pbp artifacts/pbp_full.parquet --out artifacts/xpass.ubj
           # two-point: retrained and gated against the model sdv-py bundles (sdv-py #457); the publisher
           # refuses a two_pt_model without a passing gate record for its bytes, so a failed gate drops it
@@ -183,6 +195,17 @@ jobs:
           fi
           mv artifacts/two_pt_gate/two_pt_model.* artifacts/ 2>/dev/null || true
           uv run python -m cfb_model_build.model_training train-wp --pbp artifacts/pbp_full.parquet --variant naive --out artifacts/wp_naive.ubj
+
+      # a failed refit record dies with the runner unless it is uploaded
+      - name: Upload the FG refit record
+        if: ${{ always() && inputs.train_extras }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fg-refit-checks
+          path: |
+            python/artifacts/fg.refit_checks.json
+            python/artifacts/loso_fg_oof.parquet
+          if-no-files-found: ignore
 
       - name: Train CPOE (+ LOSO) and promote cp model
         if: ${{ github.event_name == 'schedule' || !inputs.stages || contains(inputs.stages, 'cpoe') }}

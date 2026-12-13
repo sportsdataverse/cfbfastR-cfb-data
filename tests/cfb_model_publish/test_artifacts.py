@@ -249,6 +249,10 @@ def test_stage_bundle_renames_and_rebuilds_the_manifest(tmp_path):
     assert m["assets"]["wp_ot_reach.ubj"] == {"sha256": "keep", "bytes": 2}
     assert bundle_name("qbr.gate.json") == "qbr_model.gate.json"
     assert bundle_name("wp_spread.json") == "wp_spread.card.json"
+    # the names cfbfastR and sdv-py read, not the trainers' output names
+    assert bundle_name("fg.ubj") == "fg_model.ubj" and bundle_name("xpass.json") == "xpass_model.card.json"
+    # the FG refit record keeps its suffix, as a gate record does
+    assert bundle_name("fg.refit_checks.json") == "fg_model.refit_checks.json"
 
 
 def test_artifacts_cli_defaults_to_the_bundle_tag():
@@ -321,3 +325,53 @@ def test_plan_uploads_refuses_a_two_pt_model_without_a_passing_gate(tmp_path):
     (tmp_path / "two_pt_model.ubj").write_bytes(b"a different model")
     with pytest.raises(RuntimeError, match="not the model"):
         plan_uploads(tmp_path)
+
+
+def test_plan_uploads_refuses_an_fg_model_without_a_passing_record(tmp_path):
+    """sdv-py #1632: an FG model publishes only beside a passing refit_checks record for its bytes."""
+    from cfb_model_build.model_training.two_pt_gate import _sha
+
+    (tmp_path / "fg.ubj").write_bytes(b"model bytes")
+    (tmp_path / "fg.json").write_text(json.dumps({"model_type": "fg"}))
+    with pytest.raises(RuntimeError, match="no refit_checks record"):
+        plan_uploads(tmp_path)
+    rec = {
+        "candidate_sha256": _sha(tmp_path / "fg.ubj"),
+        "rises_by_era": {f"era{e}": [] for e in range(4)},
+        "paired": {"new-previous_recipe": {"hi": -0.00002}, "new-base": {"hi": -0.02, "seasons": 23}},
+        "arms": {"new": {"slope": 0.98, "mean_pred": 0.734, "observed": 0.735}},
+        "n": 44835,
+        "by_band": {f"era{e}": {"17-39": {"n": 100}} for e in range(4)},
+        "fg_passed": True,
+    }
+    (tmp_path / "fg.refit_checks.json").write_text(json.dumps({"fg": rec}))
+    assert {p.name for p in plan_uploads(tmp_path)} == {"fg.ubj", "fg.json", "fg.refit_checks.json"}
+    # a failed record: the rule is re-derived, its own fg_passed flag is not trusted
+    failed = {**rec, "rises_by_era": {**rec["rises_by_era"], "era3": [56]}}
+    (tmp_path / "fg.refit_checks.json").write_text(json.dumps({"fg": failed}))
+    with pytest.raises(RuntimeError, match="failed refit_checks"):
+        plan_uploads(tmp_path)
+    # a passing record for other bytes
+    (tmp_path / "fg.refit_checks.json").write_text(json.dumps({"fg": rec}))
+    (tmp_path / "fg.ubj").write_bytes(b"a different model")
+    with pytest.raises(RuntimeError, match="checked other bytes"):
+        plan_uploads(tmp_path)
+
+    # staged: the record ships as fg_model.refit_checks.json with a plain sha/bytes MANIFEST entry
+    import numpy as np
+    import xgboost as xgb
+
+    from cfb_model_build.cfb_model_publish.artifacts import stage_bundle
+
+    d = xgb.DMatrix(np.array([[0.0], [1.0]]), label=[0, 1], feature_names=["yards_to_goal"])
+    xgb.train({"objective": "binary:logistic"}, d, num_boost_round=1).save_model(str(tmp_path / "fg.ubj"))
+    rec["candidate_sha256"] = _sha(tmp_path / "fg.ubj")
+    (tmp_path / "fg.refit_checks.json").write_text(json.dumps({"fg": rec}))
+    manifest = tmp_path / "MANIFEST.json"
+    manifest.write_text(json.dumps({"assets": {}}))
+    files = stage_bundle(tmp_path, tmp_path / "out", manifest)
+    assert {f.name for f in files} == {"fg_model.ubj", "fg_model.card.json", "fg_model.refit_checks.json", "MANIFEST.json"}
+    assets = json.loads(files[-1].read_text())["assets"]
+    staged = tmp_path / "out" / "fg_model.refit_checks.json"
+    assert assets["fg_model.refit_checks.json"] == {"sha256": _sha(staged), "bytes": staged.stat().st_size}
+    assert assets["fg_model.ubj"]["card"] == "fg_model.card.json"

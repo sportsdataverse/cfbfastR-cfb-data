@@ -159,15 +159,17 @@ jobs:
           fi
 
       # fd ships only through its publish gate (fourth_down/rebuild_gate.py gate: R3's non-inferiority rule
-      # against the live booster on the frozen 2026 holdout), so it trains on 2004-2025 only; fitting 2026+
-      # needs a new pre-registered holdout. train-fd
+      # against the live booster and the pinned R1 baseline on the frozen 2026 holdout), so it trains on
+      # 2004-2025 only; 2027 is pre-registered as the next holdout (models/fourth_down/PREREG_fd_holdout_2027.md). train-fd
       # --validate is a structural check, and the annual cron and a blanket dispatch do not refit fd:
       # train it only when a dispatch names `fd`.
       - name: Train fourth-down
         if: ${{ github.event_name == 'workflow_dispatch' && contains(inputs.stages, 'fd') }}
         run: |
           uv run python -m cfb_model_build.model_training.fourth_down.cli train-fd --final-dir "$FINAL_DIR" --out artifacts/fd_model.ubj --seasons $(seq 2004 2025) --exclude-holdout ../models/fourth_down/fd_rebuild_holdout.json --validate
-          rc=0; uv run python -m cfb_model_build.model_training.fourth_down.rebuild_gate gate --candidate artifacts/fd_model.ubj --final-dir "$FINAL_DIR" || rc=$?
+          # the pinned R1 baseline (the gate checks its sha256 against the one in code)
+          curl -fsSL --retry 3 -o artifacts/fd_model.r1_baseline.ubj "https://github.com/$PUBLISH_REPO/releases/download/cfb_model_artifacts/fd_model.r1_baseline.ubj"
+          rc=0; uv run python -m cfb_model_build.model_training.fourth_down.rebuild_gate gate --candidate artifacts/fd_model.ubj --final-dir "$FINAL_DIR" --baseline artifacts/fd_model.r1_baseline.ubj || rc=$?
           if [ "$rc" -eq 3 ]; then
             echo "::warning::fd model did not pass its publish gate (fd_model.gate.json in the fg-refit-checks workflow artifact); not published"
             rm -f artifacts/fd_model.ubj

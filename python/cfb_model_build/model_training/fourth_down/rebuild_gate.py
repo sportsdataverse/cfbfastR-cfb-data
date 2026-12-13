@@ -36,7 +36,7 @@ import argparse
 import hashlib
 import json
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -102,11 +102,11 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def holdout_games(final_dir: Path) -> list[int]:
-    """2026 regular-season game ids with a final.json, from cfb-raw's schedule master beside the directory."""
+def holdout_games(final_dir: Path, season: int = HOLDOUT_SEASON) -> list[int]:
+    """The season's regular-season game ids with a final.json, from cfb-raw's schedule master beside the directory."""
     master = Path(final_dir).parents[1] / "cfb_schedule_master.parquet"
     sched = pl.read_parquet(master, columns=["id", "season", "season_type"]).filter(
-        (pl.col("season") == HOLDOUT_SEASON)
+        (pl.col("season") == season)
         & (pl.col("season_type") == HOLDOUT_SEASON_TYPE)
     )
     have = {int(f.stem) for f in Path(final_dir).glob("*.json") if f.stem.isdigit()}
@@ -217,16 +217,47 @@ def decide(results: dict) -> str | None:
     return min(passing, key=lambda c: results["arms"][c]["brier"]) if passing else None
 
 
-def freeze(final_dir: Path, out_dir: Path) -> int:
-    ids = holdout_games(final_dir)
+def freeze(final_dir: Path, out_dir: Path, season: int = HOLDOUT_SEASON) -> int:
+    """Write a holdout's game list once: the 2026 one is MANIFEST, a registered later one fd_holdout_<season>.json."""
+    if season not in (HOLDOUT_SEASON, *NEXT_HOLDOUTS):
+        print(f"{season} is not a registered fd holdout season")
+        return 2
+    path = out_dir / (MANIFEST if season == HOLDOUT_SEASON else f"fd_holdout_{season}.json")
+    if path.exists():
+        print(f"{path} exists: a holdout is frozen once")
+        return 2
+    if season in NEXT_HOLDOUTS:
+        doc, pinned = NEXT_HOLDOUTS[season]
+        path_ = Path(__file__).parents[4] / doc
+        body_ = path_.read_bytes().replace(b"\r\n", b"\n") if path_.exists() else b""
+        if hashlib.sha256(body_).hexdigest() != pinned:
+            print(f"{doc} is not the pinned pre-registration")
+            return 2
+        # Frozen once, so wait until finals have landed: FREEZE_BUFFER_DAYS past the last scheduled kickoff, on a
+        # schedule that already runs to mid-November (the full regular season, not only the games posted so far).
+        master = Path(final_dir).parents[1] / "cfb_schedule_master.parquet"
+        sched = pl.read_parquet(master, columns=["season", "season_type", "date"]).filter(
+            (pl.col("season") == season) & (pl.col("season_type") == HOLDOUT_SEASON_TYPE)
+        )
+        last = sched["date"].cast(pl.Utf8).max()
+        cutoff = (datetime.now(UTC) - timedelta(days=FREEZE_BUFFER_DAYS)).strftime("%Y-%m-%dT%H:%MZ")
+        if last is None or last < f"{season}-11-15" or last >= cutoff:
+            print(
+                f"the {season} regular season is not over (last game {last}): freeze at least "
+                f"{FREEZE_BUFFER_DAYS} days after its last game"
+            )
+            return 2
+    ids = holdout_games(final_dir, season)
+    if len(ids) < MIN_GAMES:
+        print(f"{len(ids)} {season} games have a final.json, below the {MIN_GAMES}-game floor: not frozen")
+        return 2
     out_dir.mkdir(parents=True, exist_ok=True)
     body = {
-        "season": HOLDOUT_SEASON,
+        "season": season,
         "season_type": HOLDOUT_SEASON_TYPE,
         "frozen_utc": datetime.now(UTC).isoformat(),
         "game_ids": ids,
     }
-    path = out_dir / MANIFEST
     path.write_text(json.dumps(body, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"froze {len(ids)} games -> {path} sha256 {sha256(path)}")
     return 0
@@ -411,14 +442,35 @@ def refit_r3(final_dir: Path, pbp: Path, shipped: Path, out_dir: Path) -> int:
 # --- The publish gate (owner, 2026-12-13): an fd model publishes only with a passing record for exactly
 # its bytes, scored against the live booster. No new bars: R3's non-inferiority rule, floors and
 # bootstrap on the same frozen holdout. That holdout was already seen by R1 and R3, and the record says so.
+
+# Registered later holdouts (models/fourth_down/PREREG_fd_holdout_<season>.md, sha pinned): no fit may train on
+# them while they are registered, even before they gate anything.
+NEXT_HOLDOUTS = {2027: ("models/fourth_down/PREREG_fd_holdout_2027.md", "c00bdd8b7b0f3fcb1385324b5205c57dcf05f52c8d2d20e9ae671f7bb2cf3722")}
+HOLDOUT_2027_PREREG_SHA256 = NEXT_HOLDOUTS[2027][1]
+RESERVED_SEASONS = (HOLDOUT_SEASON, *NEXT_HOLDOUTS)
 PUBLISH_RULE = (
     f"non-inferiority vs the live booster on the frozen {HOLDOUT_SEASON} holdout ({MANIFEST}): upper "
     f"{R3_UPPER_PCT} pct of mean(Brier_candidate - Brier_live) < {R3_BRIER_MARGIN} and of "
-    f"(cal_err_candidate - cal_err_live) < {CAL_MARGIN}; game-clustered bootstrap B={N_BOOT}, seed {SEED}; "
+    f"(cal_err_candidate - cal_err_live) < {CAL_MARGIN}, and the same against the pinned R1 baseline "
+    f"(sha256 {PREREG_SHA256['shipped'][:12]}); game-clustered bootstrap B={N_BOOT}, seed {SEED}; "
     f"at least {MIN_PLAYS} plays and {MIN_GAMES} games; the candidate's training_seasons end before "
-    f"{HOLDOUT_SEASON}"
+    f"{HOLDOUT_SEASON} and include no registered holdout season ({sorted(NEXT_HOLDOUTS)})"
 )
 PUBLISH_PAIR = "candidate-live"
+# Drift guard (owner, 2026-12-13, "Pin R1 too"): each publish must also be non-inferior to the booster R1 kept
+# (arm A, PREREG_SHA256["shipped"]), released as this asset, so losses cannot compound across refreshes.
+R1_BASELINE_ASSET = "fd_model.r1_baseline.ubj"
+R1_BASELINE_SHA256 = PREREG_SHA256["shipped"]
+R1_PAIR = "candidate-r1"
+FREEZE_BUFFER_DAYS = 7  # a registered holdout freezes this long after its last kickoff, once finals land
+
+
+def _trains_on_reserved(seasons) -> bool:
+    """True when a [lo, hi] training range is missing or reaches a holdout season, active or registered."""
+    if not seasons or None in (seasons[0], seasons[-1]):
+        return True
+    lo, hi = min(seasons[0], seasons[-1]), max(seasons[0], seasons[-1])
+    return any(lo <= s <= hi for s in RESERVED_SEASONS) or hi >= HOLDOUT_SEASON
 
 
 def bundled_fd_model() -> Path:
@@ -430,17 +482,19 @@ def bundled_fd_model() -> Path:
 
 def publish_passed(rec: dict) -> bool:
     """Re-derive the publish gate from the record's numbers; its own ``passed`` flag is not trusted."""
-    seasons = rec.get("training_seasons") or [None, None]
+    paired_ = rec.get("paired") or {}
     return (
         rec.get("holdout_manifest_sha256") == PREREG_SHA256["holdout_manifest"]
-        and seasons[-1] is not None
-        and seasons[-1] < HOLDOUT_SEASON
+        and not _trains_on_reserved(rec.get("training_seasons"))
         and rec.get("rule") == PUBLISH_RULE
+        and rec.get("r1_baseline_sha256") == R1_BASELINE_SHA256
+        and R1_PAIR in paired_
+        and decide_r3(paired_[R1_PAIR])
         and rec.get("holdout_excluded_manifest_sha256") == PREREG_SHA256["holdout_manifest"]
         and rec.get("n_plays", 0) >= MIN_PLAYS
         and rec.get("n_games", 0) >= MIN_GAMES
-        and PUBLISH_PAIR in rec.get("paired", {})
-        and decide_r3(rec["paired"][PUBLISH_PAIR])
+        and PUBLISH_PAIR in paired_
+        and decide_r3(paired_[PUBLISH_PAIR])
     )
 
 
@@ -451,8 +505,12 @@ def _first_down_probs(booster: xgb.Booster, frames: dict, dist: np.ndarray) -> n
     return p_first_down(booster.predict(xgb.DMatrix(X[cols])).reshape(-1, FD_NUM_CLASS), dist)
 
 
-def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir: Path, out: Path | None = None) -> int:
-    """Score a fit fd model against the live booster on the frozen holdout; 0 = publishable, 3 = not.
+def gate_publish(
+    candidate: Path, final_dir: Path, incumbent: Path, manifest_dir: Path, out: Path | None = None, *, baseline: Path
+) -> int:
+    """Score a fit fd model against the live booster and the pinned R1 baseline on the frozen holdout.
+
+    Returns 0 = publishable, 3 = not.
 
     Writes ``<candidate stem>.gate.json`` beside it (or ``out``), passing or not. The candidate's card
     (``<stem>.json``, as train-fd writes it) must say its training seasons end before the holdout season.
@@ -465,6 +523,7 @@ def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir
         "rule": PUBLISH_RULE,
         "candidate_sha256": sha256(candidate),
         "incumbent_sha256": sha256(incumbent),
+        "r1_baseline_sha256": sha256(baseline) if Path(baseline).exists() else None,
         "holdout_manifest_sha256": sha256(manifest),
         "holdout_already_seen_by": [GATE, R3_GATE],
         "holdout_note": (
@@ -490,13 +549,22 @@ def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir
     if record["holdout_manifest_sha256"] != PREREG_SHA256["holdout_manifest"]:
         record["refused"] = f"{MANIFEST} is not the frozen holdout"
         return finish()
-    if not seasons or seasons[-1] >= HOLDOUT_SEASON:
-        record["refused"] = f"the card's training_seasons {seasons} do not end before {HOLDOUT_SEASON}"
+    if _trains_on_reserved(seasons):
+        record["refused"] = (
+            f"the card's training_seasons {seasons} do not end before {HOLDOUT_SEASON} "
+            f"or reach a registered holdout season {sorted(NEXT_HOLDOUTS)}"
+        )
+        return finish()
+    if record["r1_baseline_sha256"] != R1_BASELINE_SHA256:
+        record["refused"] = f"{Path(baseline).name} is not the pinned R1 baseline ({R1_BASELINE_SHA256[:12]})"
         return finish()
     if record["holdout_excluded_manifest_sha256"] != record["holdout_manifest_sha256"]:
         record["refused"] = "the card does not say train-fd --exclude-holdout dropped these holdout games"
         return finish()
-    boosters = {name: xgb.Booster(model_file=str(path)) for name, path in (("candidate", candidate), ("live", incumbent))}
+    boosters = {
+        name: xgb.Booster(model_file=str(path))
+        for name, path in (("candidate", candidate), ("live", incumbent), ("r1", baseline))
+    }
     names = {name: b.feature_names for name, b in boosters.items()}
     if not names["candidate"] or names["candidate"] != names["live"]:
         # sdv-py builds the live booster's features for fd_model, so another encoding cannot be served
@@ -523,7 +591,10 @@ def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir
         name: {"brier": float(np.mean((p - event) ** 2)), "cal_err": cal_err(p, event), "mean_p": float(p.mean())}
         for name, p in preds.items()
     }
-    record["paired"] = {PUBLISH_PAIR: paired(event, preds["candidate"], preds["live"], gh, upper_pct=R3_UPPER_PCT)}
+    record["paired"] = {
+        pair: paired(event, preds["candidate"], preds[base], gh, upper_pct=R3_UPPER_PCT)
+        for pair, base in ((PUBLISH_PAIR, "live"), (R1_PAIR, "r1"))
+    }
     return finish()
 
 
@@ -552,6 +623,7 @@ def main(argv=None) -> int:
     f = sub.add_parser("freeze")
     f.add_argument("--final-dir", type=Path, required=True)
     f.add_argument("--out-dir", type=Path, default=Path("../models/fourth_down"))
+    f.add_argument("--season", type=int, default=HOLDOUT_SEASON, help="a registered holdout season")
     r = sub.add_parser("run")
     r.add_argument("--final-dir", type=Path, required=True)
     r.add_argument("--pbp", type=Path, required=True)
@@ -568,11 +640,15 @@ def main(argv=None) -> int:
     pg.add_argument("--incumbent", type=Path, default=None, help="default: the installed sdv-py fd_model.ubj")
     pg.add_argument("--manifest-dir", type=Path, default=Path("../models/fourth_down"))
     pg.add_argument("--out", type=Path, default=None, help="default: <candidate stem>.gate.json")
+    pg.add_argument("--baseline", type=Path, required=True,
+                    help=f"the pinned R1 baseline ({R1_BASELINE_ASSET} from the cfb_model_artifacts release)")
     a = ap.parse_args(argv)
     if a.cmd == "gate":
-        return gate_publish(a.candidate, a.final_dir, a.incumbent or bundled_fd_model(), a.manifest_dir, a.out)
+        return gate_publish(
+            a.candidate, a.final_dir, a.incumbent or bundled_fd_model(), a.manifest_dir, a.out, baseline=a.baseline
+        )
     if a.cmd == "freeze":
-        return freeze(a.final_dir, a.out_dir)
+        return freeze(a.final_dir, a.out_dir, a.season)
     if a.cmd == "refit-r3":
         return refit_r3(a.final_dir, a.pbp, a.shipped, a.out_dir)
     return run(a.final_dir, a.pbp, a.shipped, a.out_dir)

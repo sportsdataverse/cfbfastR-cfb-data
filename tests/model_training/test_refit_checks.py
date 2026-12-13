@@ -53,3 +53,59 @@ def test_the_committed_record_is_for_the_current_recipe_and_passes():
     rec = json.loads(max(root.glob("*.json")).read_text(encoding="utf-8"))
     assert rec["fg"]["params"] == json.loads(json.dumps(C.FG_PARAMS))
     assert fg_passed(rec["fg"]) and rec["fg"]["fg_passed"]
+
+
+def _tiny_pbp(tmp_path):
+    import polars as pl
+
+    rng = np.random.default_rng(0)
+    n = 4000
+    ytg = rng.integers(1, 56, n)
+    df = pl.DataFrame({
+        "fg_attempt": [True] * n,
+        "fg_made": (rng.random(n) < 1 - ytg / 70).astype(int),
+        "start.yardsToEndzone": ytg,
+        "season": rng.choice([2005, 2010, 2016, 2023], n),
+    })
+    path = tmp_path / "pbp.parquet"
+    df.write_parquet(path)
+    return path, df
+
+
+def test_fg_check_refuses_a_candidate_its_loso_arms_do_not_describe(tmp_path):
+    """A min_child_weight 30 booster is not C.FG_PARAMS, so the check raises before any LOSO fit."""
+    import pytest
+    import xgboost as xgb
+    from cfb_model_build.model_training.features import fg_matrix
+    from cfb_model_build.model_training.refit_checks import fg_check
+    from cfb_model_build.model_training.train_fg import train_fg
+
+    pbp, df = _tiny_pbp(tmp_path)
+    X, y, _ = fg_matrix(df, era_onehot=True)
+    bad = xgb.train({**C.FG_PARAMS, "min_child_weight": 30}, xgb.DMatrix(X, label=y), C.FG_NROUNDS)
+    bad.save_model(str(tmp_path / "bad.ubj"))
+    with pytest.raises(ValueError, match="is not C.FG_PARAMS"):
+        fg_check(str(pbp), str(tmp_path / "bad.ubj"))
+    train_fg(df).save_model(str(tmp_path / "good.ubj"))
+    assert fg_check(str(pbp), str(tmp_path / "good.ubj"))["candidate_sha256"]
+
+
+def test_check_record_refuses_other_bytes_and_a_failed_record(tmp_path):
+    import pytest
+    from cfb_model_build.model_training.refit_checks import check_record
+    from cfb_model_build.model_training.two_pt_gate import _sha
+
+    model = tmp_path / "fg.ubj"
+    model.write_bytes(b"booster")
+    rec_path = tmp_path / "fg_refit_checks.json"
+    with pytest.raises(RuntimeError, match="no refit_checks record"):
+        check_record(model, rec_path)
+    rec = {**_rec(), "candidate_sha256": _sha(model), "fg_passed": True}
+    rec_path.write_text(json.dumps({"fg": rec}))
+    check_record(model, rec_path)
+    model.write_bytes(b"other booster")
+    with pytest.raises(RuntimeError, match="checked other bytes"):
+        check_record(model, rec_path)
+    rec_path.write_text(json.dumps({"fg": {**rec, "candidate_sha256": _sha(model), "rises_by_era": {"era3": [56]}}}))
+    with pytest.raises(RuntimeError, match="failed refit_checks"):
+        check_record(model, rec_path)

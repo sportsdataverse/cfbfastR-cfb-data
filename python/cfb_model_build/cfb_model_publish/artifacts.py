@@ -101,7 +101,7 @@ def plan_uploads(artifacts_dir) -> list:
     sha256 is the gated candidate's, so a failed or swapped QBR or two-point model cannot
     publish.
     """
-    from cfb_model_build.model_training import two_pt_gate
+    from cfb_model_build.model_training import refit_checks, two_pt_gate
     from cfb_model_build.model_training.train_qbr import bundled_qbr_model, check_gate
 
     files: list = []
@@ -115,6 +115,9 @@ def plan_uploads(artifacts_dir) -> list:
         elif m.model_type == "two_pt" or m.model_path.stem.startswith("two_pt"):
             two_pt_gate.check_gate(m.model_path, two_pt_gate.bundled_two_pt_model())
             files.append(m.model_path.with_suffix(".gate.json"))
+        elif m.model_type == "fg" or m.model_path.stem.startswith("fg"):
+            # no gate record ships for FG; its refit_checks record must pass for these bytes
+            refit_checks.check_record(m.model_path, m.model_path.parent / "fg_refit_checks.json")
     # de-dup, stable order
     seen, out = set(), []
     for p in files:
@@ -316,7 +319,8 @@ BUNDLE_TAG = "cfb_model_artifacts"
 #: holds only fd_model.ubj for the sportsdataverse-py <= 0.2.0b1 fallback; never published to
 RETIRED_TAGS = frozenset({"espn_cfb_model_artifacts"})
 #: trainer stem -> bundle stem; every other model keeps its stem
-BUNDLE_STEM = {"ep": "ep_model", "qbr": "qbr_model"}
+#: (train-fg / train-xpass write fg.ubj / xpass.ubj; both libraries read fg_model / xpass_model)
+BUNDLE_STEM = {"ep": "ep_model", "qbr": "qbr_model", "fg": "fg_model", "xpass": "xpass_model"}
 
 
 def bundle_name(path) -> str:

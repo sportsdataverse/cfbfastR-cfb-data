@@ -2,9 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-
 from cfb_model_build.cfb_model_publish.artifacts import plan_uploads, upload_artifacts
-
 
 #: release metadata sidecars -- asserted separately, not a data asset
 SIDECARS = ("timestamp.", "package_function.")
@@ -35,7 +33,6 @@ def test_plan_uploads_lists_models_and_cards(tmp_path):
 def test_plan_uploads_refuses_a_qbr_model_without_a_passing_gate(tmp_path):
     """A QBR model publishes only beside a passing gate record for its exact bytes."""
     import pytest
-
     from cfb_model_build.model_training.train_qbr import sha256
 
     (tmp_path / "qbr.ubj").write_bytes(b"model bytes")
@@ -226,7 +223,6 @@ def test_stage_bundle_renames_and_rebuilds_the_manifest(tmp_path):
 
     import numpy as np
     import xgboost as xgb
-
     from cfb_model_build.cfb_model_publish.artifacts import bundle_name, stage_bundle
 
     art = tmp_path / "artifacts"
@@ -249,6 +245,8 @@ def test_stage_bundle_renames_and_rebuilds_the_manifest(tmp_path):
     assert m["assets"]["wp_ot_reach.ubj"] == {"sha256": "keep", "bytes": 2}
     assert bundle_name("qbr.gate.json") == "qbr_model.gate.json"
     assert bundle_name("wp_spread.json") == "wp_spread.card.json"
+    # the names cfbfastR and sdv-py read, not the trainers' output names
+    assert bundle_name("fg.ubj") == "fg_model.ubj" and bundle_name("xpass.json") == "xpass_model.card.json"
 
 
 def test_artifacts_cli_defaults_to_the_bundle_tag():

@@ -95,6 +95,14 @@ def fg_check(pbp: str, model_path: str) -> dict:
     assert len(season) == len(y), "fg_matrix rows are not the attempt filter's"
     feats = ["yards_to_goal", *C.ERA_ONEHOT_COLS]
     X = np.asarray(X, dtype=float)
+    booster = xgb.Booster()
+    booster.load_model(model_path)
+    # the LOSO arms refit C.FG_PARAMS, so the candidate must be that recipe on these rows:
+    # train_fg's own fit (deterministic at TRAIN_NTHREAD=1) must reproduce it on every row
+    full = _fit_predict(C.FG_PARAMS, X, y, np.ones(len(y), bool), np.ones(len(y), bool), feats, C.FG_NROUNDS)
+    cand = booster.predict(xgb.DMatrix(X, feature_names=booster.feature_names))
+    if not np.allclose(full, cand, atol=1e-6):
+        raise ValueError(f"{model_path} is not C.FG_PARAMS fit on {pbp}; the LOSO arms would not describe it")
     oof = {
         "new": np.empty(len(y)),
         "previous_recipe": np.empty(len(y)),
@@ -108,14 +116,6 @@ def fg_check(pbp: str, model_path: str) -> dict:
             PREVIOUS_FG_PARAMS, X, y, tr, te, feats, C.FG_NROUNDS
         )
 
-    booster = xgb.Booster()
-    booster.load_model(model_path)
-    # the LOSO arms refit C.FG_PARAMS, so the candidate must be that recipe on these rows:
-    # train_fg's own fit (deterministic at TRAIN_NTHREAD=1) must reproduce it on every row
-    full = _fit_predict(C.FG_PARAMS, X, y, np.ones(len(y), bool), np.ones(len(y), bool), feats, C.FG_NROUNDS)
-    cand = booster.predict(xgb.DMatrix(X, feature_names=booster.feature_names))
-    if not np.allclose(full, cand, atol=1e-6):
-        raise ValueError(f"{model_path} is not C.FG_PARAMS fit on {pbp}; the LOSO arms would not describe it")
     ytg = np.arange(1, 56, dtype=float)
     era = X[:, 1:].argmax(axis=1)
     kick = X[:, 0] + 17
@@ -158,6 +158,18 @@ def fg_check(pbp: str, model_path: str) -> dict:
         raise RuntimeError("the candidate or the training frame changed during the check")
     rec["fg_passed"] = fg_passed(rec)
     return rec
+
+
+def check_record(model_path, record_path) -> None:
+    """Raise unless ``record_path`` is a passing refit_checks record for these exact bytes."""
+    p = Path(record_path)
+    if not p.exists():
+        raise RuntimeError(f"{model_path}: no refit_checks record at {p}; run refit_checks first")
+    fg = json.loads(p.read_text(encoding="utf-8"))["fg"]
+    if fg["candidate_sha256"] != _sha(model_path):
+        raise RuntimeError(f"{p} checked other bytes than {model_path}")
+    if not (fg_passed(fg) and fg["fg_passed"]):
+        raise RuntimeError(f"{model_path} failed refit_checks ({p})")
 
 
 def two_pt_same_folds(pbp: str) -> dict:

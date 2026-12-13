@@ -1,6 +1,6 @@
 """Validation helpers for the fourth-down yards-gained model.
 
-assert_structure: verifies the 6-feat / 76-class / multi:softprob contract.
+assert_structure: verifies the 6-feat (ordinal era) or 9-feat (one-hot era) / 76-class / multi:softprob contract.
 calibration_fd:   builds a predicted first-down probability vs empirical rate table.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
-from .constants import FD_FEATURES, FD_NUM_CLASS, FD_NROUNDS
+from .constants import FD_FEATURES, FD_FEATURES_ERA_ONEHOT, FD_NUM_CLASS, FD_NROUNDS
 
 
 def assert_structure(booster: xgb.Booster) -> None:
@@ -25,11 +25,12 @@ def assert_structure(booster: xgb.Booster) -> None:
     objective = cfg["objective"]["name"]
     n_feats = booster.num_features()
 
-    assert n_feats == 6, (
-        f"num_features={n_feats}, expected 6. "
-        "Confirm the model was trained on [down, distance, yards_to_goal, "
-        "posteam_total, posteam_spread, era]."
+    assert n_feats in (len(FD_FEATURES), len(FD_FEATURES_ERA_ONEHOT)), (
+        f"num_features={n_feats}, expected {len(FD_FEATURES)} ({FD_FEATURES}) "
+        f"or {len(FD_FEATURES_ERA_ONEHOT)} ({FD_FEATURES_ERA_ONEHOT})."
     )
+    names = booster.feature_names
+    assert names is None or names in (FD_FEATURES, FD_FEATURES_ERA_ONEHOT), f"feature_names={names}"
     assert num_class == FD_NUM_CLASS, (
         f"num_class={num_class}, expected {FD_NUM_CLASS}. "
         "Model must cover integer gains -10..65 (76 classes)."
@@ -67,7 +68,7 @@ def calibration_fd(
     Returns:
         pandas DataFrame with columns: bin_center, pred_fd_prob, empirical_fd_rate, n_plays.
     """
-    dmat = xgb.DMatrix(X[FD_FEATURES])
+    dmat = xgb.DMatrix(X[booster.feature_names or FD_FEATURES])  # the booster's own era encoding
     raw = booster.predict(dmat)
     probs = raw.reshape(-1, FD_NUM_CLASS) if raw.ndim == 1 else raw
 

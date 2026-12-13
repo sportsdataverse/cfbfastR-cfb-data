@@ -197,6 +197,7 @@ def main(argv=None) -> int:
 
             model = train_xpass(df)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).with_suffix(".json").unlink(missing_ok=True)  # a run that dies after the save must not leave the last fit's card beside it
         model.save_model(args.out)
         from .model_card import write_xgb_model_card
 

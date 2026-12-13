@@ -564,12 +564,13 @@ def build_fd_figures(model_path, pbp_parquet, fig_dir: Path, out: Path,
     booster.load_model(str(mp))
     df = pl.read_parquet(pp)
     try:
-        X, y_label = fd_features(df)
+        # score in the booster's own era encoding (the bundled fd_model is one-hot)
+        X, y_label = fd_features(df, era_onehot="era" not in (booster.feature_names or FD_FEATURES))
     except Exception:
         return []
     if len(X) == 0:
         return []
-    Xp = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X, columns=FD_FEATURES)
+    Xp = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X, columns=booster.feature_names or FD_FEATURES)
     # calibration_fd wants raw yards gained; fd_features emits class labels (yards + offset).
     yv = np.asarray(y_label).astype(int) - FD_LABEL_OFFSET
     if len(Xp) > sample_rows:

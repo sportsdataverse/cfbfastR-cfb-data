@@ -116,7 +116,8 @@ def _check_holdout_status(m) -> None:
             raise RuntimeError(f"{where}: in_sample needs an in_sample_reason over 40 characters")
         return
     lo, hi = card["holdout_seasons"]
-    if not (lo <= hi and (card.get("training_seasons") or [None, lo - 1])[1] < lo):
+    trained = card.get("training_seasons") or [None, None]
+    if not (lo <= hi and trained[-1] is not None and trained[-1] < lo):
         raise RuntimeError(f"{where}: holdout_seasons {[lo, hi]} must follow training_seasons")
     if "holdout_weeks" in card:
         wlo, whi = card["holdout_weeks"]

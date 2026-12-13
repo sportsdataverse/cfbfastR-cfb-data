@@ -72,12 +72,13 @@ def main(argv=None) -> int:
 
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
+        out.with_suffix(".json").unlink(missing_ok=True)  # a run that dies after the save must not leave the last fit's card beside it
         model.save_model(str(out))
 
         from cfb_model_build._xgb import effective_device
 
         seasons = args.seasons or (
-            sorted(all_plays["season"].unique().to_list()) if "season" in all_plays.columns else None
+            sorted(all_plays["season"].drop_nulls().unique().to_list()) if "season" in all_plays.columns else None
         )
         span = f", {min(seasons)}-{max(seasons)}" if seasons else ""
         write_xgb_model_card(
@@ -90,7 +91,8 @@ def main(argv=None) -> int:
             hyperparams=FD_PARAMS,
             seasons=seasons,
             extra={
-                **({"holdout_excluded_manifest_sha256": hashlib.sha256(args.exclude_holdout.read_bytes()).hexdigest()}
+                **({"holdout_excluded_manifest_sha256": hashlib.sha256(args.exclude_holdout.read_bytes()).hexdigest(),
+                    "holdout_games_excluded": len(held)}
                    if held else {}),
                 "in_sample": True,
                 "in_sample_reason": (

@@ -390,8 +390,10 @@ def test_plan_uploads_refuses_a_card_without_its_holdout_status(tmp_path):
         ({}, "neither holdout_seasons nor in_sample"),
         ({"in_sample": True, "holdout_seasons": [2026, 2026], **reason}, "both holdout_seasons and in_sample"),
         ({"holdout_seasons": [2026, 2026], "training_seasons": [2004, 2026]}, "must follow training_seasons"),
+        ({"holdout_seasons": [2026, 2026]}, "must follow training_seasons"),  # no training range: no evidence
         (
-            {"holdout_seasons": [2026, 2026], "holdout_weeks": [1, 4], "holdout_scope": "weeks 5-14"},
+            {"holdout_seasons": [2026, 2026], "training_seasons": [2004, 2025], "holdout_weeks": [1, 4],
+             "holdout_scope": "weeks 5-14"},
             "does not name weeks 1-4",
         ),
         ({"in_sample": True, "in_sample_reason": "x" * 40}, "over 40 characters"),
@@ -399,7 +401,7 @@ def test_plan_uploads_refuses_a_card_without_its_holdout_status(tmp_path):
         card.write_text(json.dumps({"model_type": "ep", **bad}))
         with pytest.raises(RuntimeError, match=match):
             plan_uploads(tmp_path)
-    for good in ({"in_sample": True, **reason}, {"holdout_seasons": [2026, 2026]}):
+    for good in ({"in_sample": True, **reason}, {"holdout_seasons": [2026, 2026], "training_seasons": [2004, 2025]}):
         card.write_text(json.dumps({"model_type": "ep", **good}))
         assert {p.name for p in plan_uploads(tmp_path)} == {"ep.ubj", "ep.json"}
     # pgwp is not in sdv-py's bundle, so its card is not held to the contract
@@ -446,7 +448,7 @@ def test_plan_uploads_refuses_an_fd_model_without_a_passing_gate(tmp_path):
         plan_uploads(tmp_path)
     for p in tmp_path.iterdir():
         p.unlink()
-    (tmp_path / "fd_model_era.ubj").write_bytes(b"era model")  # era_artifacts.py: no way around the gate
-    (tmp_path / "fd_model_era.json").write_text(json.dumps({"model_type": "fourth_down_era", **_IN}))
+    (tmp_path / "fourth_down_era.ubj").write_bytes(b"era model")  # routed by model_type alone, no fd stem
+    (tmp_path / "fourth_down_era.json").write_text(json.dumps({"model_type": "fourth_down_era", **_IN}))
     with pytest.raises(RuntimeError, match="no gate record"):
         plan_uploads(tmp_path)

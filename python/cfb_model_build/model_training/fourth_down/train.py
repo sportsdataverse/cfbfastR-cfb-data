@@ -12,7 +12,7 @@ import pandas as pd
 import polars as pl
 import xgboost as xgb
 
-from .constants import FD_FEATURES, FD_NROUNDS, FD_PARAMS
+from .constants import FD_FEATURES, FD_FEATURES_ERA_ONEHOT, FD_NROUNDS, FD_PARAMS
 from cfb_model_build._xgb import with_device
 
 
@@ -24,14 +24,15 @@ def train_fourth_down(
     """Train the fourth-down yards-gained model.
 
     Args:
-        X: Feature matrix with exactly FD_FEATURES columns in the correct order.
+        X: Feature matrix holding FD_FEATURES (ordinal era) or FD_FEATURES_ERA_ONEHOT.
         y: Integer label array (class 0..75).
         nrounds: Number of boosting rounds (default 157, the confirmed recipe value).
 
     Returns:
-        Trained xgboost.Booster with multi:softprob objective, 6 features, 76 classes.
+        Trained xgboost.Booster with multi:softprob objective, 6 or 9 features, 76 classes.
     """
-    dtrain = xgb.DMatrix(X[FD_FEATURES], label=y)
+    cols = FD_FEATURES if "era" in X.columns else FD_FEATURES_ERA_ONEHOT
+    dtrain = xgb.DMatrix(X[cols], label=y)
     return xgb.train(with_device(FD_PARAMS), dtrain, num_boost_round=nrounds)
 
 

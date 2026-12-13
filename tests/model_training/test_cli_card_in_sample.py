@@ -169,3 +169,28 @@ def test_fd_card_says_in_sample_and_why(tmp_path, monkeypatch):
     assert "keeps of 3 loaded plays, 2014-2025" in card["in_sample_reason"]
     assert card["training_seasons"] == [2014, 2025]
     assert card["holdout_excluded_manifest_sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
+
+
+def test_fd_run_never_leaves_a_stale_card_and_ignores_null_seasons(tmp_path, monkeypatch):
+    from cfb_model_build.model_training import model_card
+    from cfb_model_build.model_training.fourth_down import cli as fd_cli
+    from cfb_model_build.model_training.fourth_down import train
+    from cfb_model_build.model_training.fourth_down.constants import FD_FEATURES_ERA_ONEHOT
+
+    pbp = tmp_path / "plays.parquet"
+    pl.DataFrame({"season": [2014, None, 2025], "game_id": [1, 2, 3]}).write_parquet(pbp)
+    monkeypatch.setattr(train, "train_from_plays", lambda plays, nrounds, era_onehot: _booster(FD_FEATURES_ERA_ONEHOT))
+    out = tmp_path / "fd_model.ubj"
+    out.with_suffix(".json").write_text(json.dumps({"from": "the last fit"}))
+
+    def boom(*a, **k):
+        raise RuntimeError("died writing the card")
+
+    monkeypatch.setattr(model_card, "write_xgb_model_card", boom)
+    with pytest.raises(RuntimeError, match="died writing"):
+        fd_cli.main(["train-fd", "--pbp", str(pbp), "--out", str(out)])
+    assert out.exists() and not out.with_suffix(".json").exists()
+    monkeypatch.undo()
+    monkeypatch.setattr(train, "train_from_plays", lambda plays, nrounds, era_onehot: _booster(FD_FEATURES_ERA_ONEHOT))
+    assert fd_cli.main(["train-fd", "--pbp", str(pbp), "--out", str(out)]) == 0
+    assert json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["training_seasons"] == [2014, 2025]

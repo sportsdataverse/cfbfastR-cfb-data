@@ -85,6 +85,8 @@ PREREG_SHA256 = {
 # frozen holdout, gated on NON-INFERIORITY: the refit is a refresh with logged provenance, not an
 # improvement claim. One candidate vs one baseline, so the one-sided limit is the 97.5th percentile.
 R3_GATE = "fd_refit_r3.gate.json"
+#: holdout plays R1 scored (fd_rebuild.gate.json n_plays); a reprocessed holdout scores a different count
+FIRST_LOOK_N_PLAYS = 25326
 R3_MODEL = "fd_refit_r3.ubj"
 R3_PREREG = "models/fourth_down/PREREG_fd_refit_r3.md"
 R3_UPPER_PCT = 97.5
@@ -365,7 +367,7 @@ def refit_r3(final_dir: Path, pbp: Path, shipped: Path, out_dir: Path) -> int:
         "train_seasons": [seasons[0], seasons[-1]],
         "n_plays": len(yh),
         "n_games": n_games,
-        "first_look_n_plays": 25326,
+        "first_look_n_plays": FIRST_LOOK_N_PLAYS,
         "arms": {},
         "run_utc": datetime.now(UTC).isoformat(),
     }
@@ -472,7 +474,7 @@ def gate_publish(candidate: Path, final_dir: Path, incumbent: Path, manifest_dir
         "training_seasons": card.get("training_seasons"),
         "holdout_excluded_manifest_sha256": card.get("holdout_excluded_manifest_sha256"),
         "card_sha256": sha256(card_path) if card_path.exists() else None,
-        "first_look_n_plays": 25326,
+        "first_look_n_plays": FIRST_LOOK_N_PLAYS,
         "n_plays": 0,
         "n_games": 0,
         "run_utc": datetime.now(UTC).isoformat(),

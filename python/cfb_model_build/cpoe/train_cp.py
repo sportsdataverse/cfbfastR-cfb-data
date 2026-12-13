@@ -96,6 +96,7 @@ def save_cp_model(
     """
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
+    p.with_suffix(".json").unlink(missing_ok=True)  # a run that dies after the save must not leave the last fit's card beside it
     booster.save_model(str(p))
     try:
         from cfb_model_build.model_training.model_card import write_xgb_model_card

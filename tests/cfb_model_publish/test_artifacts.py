@@ -405,3 +405,36 @@ def test_plan_uploads_refuses_a_card_without_its_holdout_status(tmp_path):
     # pgwp is not in sdv-py's bundle, so its card is not held to the contract
     card.write_text(json.dumps({"model_type": "pregame_wp"}))
     assert {p.name for p in plan_uploads(tmp_path)} == {"ep.ubj", "ep.json"}
+
+
+def test_plan_uploads_refuses_an_fd_model_without_a_passing_gate(tmp_path):
+    """Owner 2026-12-13: an fd model publishes only beside a passing publish-gate record for its bytes."""
+    from cfb_model_build.model_training.fourth_down import rebuild_gate as g
+
+    (tmp_path / "fd_model.ubj").write_bytes(b"model bytes")
+    (tmp_path / "fd_model.json").write_text(json.dumps({"model_type": "fourth_down", **_IN}))
+    with pytest.raises(RuntimeError, match="no gate record"):
+        plan_uploads(tmp_path)
+    rec = {
+        "candidate_sha256": g.sha256(tmp_path / "fd_model.ubj"),
+        "incumbent_sha256": g.sha256(g.bundled_fd_model()),
+        "holdout_manifest_sha256": g.PREREG_SHA256["holdout_manifest"],
+        "training_seasons": [2004, 2025],
+        "n_plays": g.MIN_PLAYS,
+        "n_games": g.MIN_GAMES,
+        "paired": {g.PUBLISH_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004}},
+    }
+    (tmp_path / "fd_model.gate.json").write_text(json.dumps(rec))
+    assert {p.name for p in plan_uploads(tmp_path)} == {"fd_model.ubj", "fd_model.json", "fd_model.gate.json"}
+    rec["paired"][g.PUBLISH_PAIR]["brier_diff_hi"] = 0.0006  # its own "passed" flag is never read
+    (tmp_path / "fd_model.gate.json").write_text(json.dumps({**rec, "passed": True}))
+    with pytest.raises(RuntimeError, match="does not pass"):
+        plan_uploads(tmp_path)
+    rec["paired"][g.PUBLISH_PAIR]["brier_diff_hi"] = 0.0004
+    (tmp_path / "fd_model.gate.json").write_text(json.dumps({**rec, "incumbent_sha256": "0" * 64}))
+    with pytest.raises(RuntimeError, match="than the live one"):
+        plan_uploads(tmp_path)
+    (tmp_path / "fd_model.gate.json").write_text(json.dumps(rec))
+    (tmp_path / "fd_model.ubj").write_bytes(b"a different model")
+    with pytest.raises(RuntimeError, match="not the model"):
+        plan_uploads(tmp_path)

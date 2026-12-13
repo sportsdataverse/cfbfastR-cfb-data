@@ -158,12 +158,18 @@ jobs:
             exit "$rc"
           fi
 
-      # fd ships only through a registered gate (fourth_down/rebuild_gate.py: R1 kept the shipped model,
-      # R3 refit it). train-fd --validate is a structural check, not a gate, so the annual cron and a
-      # blanket dispatch must not refit and publish it: train it only when a dispatch names `fd`.
+      # fd ships only through its publish gate (fourth_down/rebuild_gate.py gate: R3's non-inferiority rule
+      # against the live booster on the frozen 2026 holdout), so it trains on 2004-2025 only. train-fd
+      # --validate is a structural check, and the annual cron and a blanket dispatch do not refit fd:
+      # train it only when a dispatch names `fd`.
       - name: Train fourth-down
         if: ${{ github.event_name == 'workflow_dispatch' && contains(inputs.stages, 'fd') }}
-        run: uv run python -m cfb_model_build.model_training.fourth_down.cli train-fd --final-dir "$FINAL_DIR" --out artifacts/fd_model.ubj --validate
+        run: |
+          uv run python -m cfb_model_build.model_training.fourth_down.cli train-fd --final-dir "$FINAL_DIR" --out artifacts/fd_model.ubj --seasons $(seq 2004 2025) --validate
+          if ! uv run python -m cfb_model_build.model_training.fourth_down.rebuild_gate gate --candidate artifacts/fd_model.ubj --final-dir "$FINAL_DIR"; then
+            echo "::warning::fd model did not pass its publish gate (artifacts/fd_model.gate.json); not published"
+            rm -f artifacts/fd_model.ubj
+          fi
 
       # The extras trainers are committed but had NO trigger of any kind, so their
       # artifacts could only ever be refreshed by hand (2026-08-02 pipeline audit:
@@ -205,6 +211,7 @@ jobs:
           path: |
             python/artifacts/fg.refit_checks.json
             python/artifacts/loso_fg_oof.parquet
+            python/artifacts/fd_model.gate.json
           if-no-files-found: ignore
 
       - name: Train CPOE (+ LOSO) and promote cp model

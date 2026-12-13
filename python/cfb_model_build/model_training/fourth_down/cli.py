@@ -78,16 +78,16 @@ def main(argv=None) -> int:
             model=model,
             features=FD_FEATURES,
             hyperparams=FD_PARAMS,
-            seasons=args.seasons,
+            seasons=seasons,
             extra={
                 "in_sample": True,
                 "in_sample_reason": (
                     "Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training.fourth_down.cli "
                     f"train-fd on the rows train_from_plays keeps of {all_plays.height:,} loaded plays"
-                    f"{span}. No season was withheld, so every score this booster produces on those "
-                    "seasons is in-sample. train-fd is a structural fit with no gate; the fd_model "
-                    "sdv-py bundles is the fourth_down/rebuild_gate.py refit-r3 booster, gated on "
-                    "the frozen holdout in its fd_refit_r3.gate.json record."
+                    f"{span}. Every score this booster produces on those seasons is in-sample. "
+                    "Out-of-season error is its publish-gate record (fd_model.gate.json from "
+                    "fourth_down/rebuild_gate.py gate: the frozen 2026 holdout against the live "
+                    "booster), which the publisher requires."
                 ),
             },
         )

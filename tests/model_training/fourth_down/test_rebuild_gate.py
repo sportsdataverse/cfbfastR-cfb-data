@@ -156,3 +156,98 @@ def test_refit_r3_claims_the_look_before_reading_the_holdout(tmp_path, monkeypat
     rec = json.loads((tmp_path / g.R3_GATE).read_text())
     assert rec["status"] == "started" and "passed" not in rec
     assert g.refit_r3(tmp_path, tmp_path / "pbp.parquet", tmp_path / "fd.ubj", tmp_path) == 2
+
+
+def _publish_record(**over) -> dict:
+    rec = {
+        "holdout_manifest_sha256": g.PREREG_SHA256["holdout_manifest"],
+        "training_seasons": [2004, 2025],
+        "n_plays": g.MIN_PLAYS,
+        "n_games": g.MIN_GAMES,
+        "paired": {g.PUBLISH_PAIR: {"brier_diff_hi": 0.0004, "cal_err_diff_hi": 0.004}},
+    }
+    return {**rec, **over}
+
+
+def test_publish_gate_uses_r3_bars_and_its_holdout_only() -> None:
+    """The publish rule is R3's non-inferiority on the frozen holdout, re-derived from the numbers."""
+    assert g.publish_passed(_publish_record())
+    worse = {g.PUBLISH_PAIR: {"brier_diff_hi": g.R3_BRIER_MARGIN, "cal_err_diff_hi": 0.0}}
+    miscal = {g.PUBLISH_PAIR: {"brier_diff_hi": 0.0, "cal_err_diff_hi": g.CAL_MARGIN}}
+    for bad in (
+        _publish_record(paired=worse),
+        _publish_record(paired=miscal),
+        _publish_record(paired={}),
+        _publish_record(training_seasons=[2004, 2026]),
+        _publish_record(training_seasons=None),
+        _publish_record(holdout_manifest_sha256="0" * 64),
+        _publish_record(n_plays=g.MIN_PLAYS - 1),
+        _publish_record(n_games=g.MIN_GAMES - 1),
+    ):
+        assert not g.publish_passed({**bad, "passed": True})
+
+
+def _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2025)):
+    (tmp_path / g.MANIFEST).write_text(json.dumps({"game_ids": [1, 2]}))
+    monkeypatch.setitem(g.PREREG_SHA256, "holdout_manifest", g.sha256(tmp_path / g.MANIFEST))
+    for gid in (1, 2):
+        (tmp_path / f"{gid}.json").write_text("{}")
+    for name in ("cand.ubj", "live.ubj"):
+        (tmp_path / name).write_bytes(name.encode())
+    (tmp_path / "cand.json").write_text(json.dumps({"training_seasons": list(seasons)}))
+    monkeypatch.setattr(g, "MIN_PLAYS", 4)
+    monkeypatch.setattr(g, "MIN_GAMES", 2)
+    n = 400
+    X = pl.DataFrame({"distance": np.full(n, 5.0)})
+    y = np.where(np.arange(n) % 2 == 0, g.FD_LABEL_OFFSET + 10, g.FD_LABEL_OFFSET)  # half reach the line
+    games = np.repeat(np.arange(40), 10)
+    monkeypatch.setattr(g, "holdout_plays", lambda final_dir, ids: pl.DataFrame({"x": [0]}))
+    monkeypatch.setattr(g, "holdout_frame", lambda plays, one_hot: (X, y, games))
+    monkeypatch.setattr(g.xgb, "Booster", lambda model_file: model_file)
+
+
+def test_gate_publish_passes_a_candidate_no_worse_than_live(tmp_path, monkeypatch) -> None:
+    _gate_inputs(tmp_path, monkeypatch)
+    monkeypatch.setattr(g, "_first_down_probs", lambda booster, frames, dist: np.full(len(dist), 0.5))
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 0
+    rec = json.loads((tmp_path / "cand.gate.json").read_text())
+    assert rec["passed"] and rec["candidate_sha256"] == g.sha256(tmp_path / "cand.ubj")
+    assert rec["incumbent_sha256"] == g.sha256(tmp_path / "live.ubj") and rec["n_games"] == 40
+    assert g.check_publish_gate(tmp_path / "cand.ubj", tmp_path / "live.ubj")["passed"]
+
+
+def test_gate_publish_refuses_a_worse_candidate(tmp_path, monkeypatch) -> None:
+    _gate_inputs(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        g, "_first_down_probs",
+        lambda booster, frames, dist: np.full(len(dist), 0.9 if str(booster).endswith("cand.ubj") else 0.5),
+    )
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert not json.loads((tmp_path / "cand.gate.json").read_text())["passed"]
+
+
+def test_gate_publish_refuses_a_fit_on_the_holdout_season_or_a_partial_holdout(tmp_path, monkeypatch) -> None:
+    _gate_inputs(tmp_path, monkeypatch, seasons=(2004, 2026))
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert "do not end before 2026" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
+    (tmp_path / "cand.json").write_text(json.dumps({"training_seasons": [2004, 2025]}))
+    (tmp_path / "2.json").unlink()
+    assert g.gate_publish(tmp_path / "cand.ubj", tmp_path, tmp_path / "live.ubj", tmp_path) == 3
+    assert "1 of the 2 frozen holdout games" in json.loads((tmp_path / "cand.gate.json").read_text())["refused"]
+
+
+def test_first_down_probs_scores_each_booster_in_its_own_era_encoding() -> None:
+    class Fake:
+        def __init__(self, cols):
+            self.feature_names, self.seen = cols, None
+
+        def predict(self, dm):
+            self.seen = dm.feature_names
+            return np.full((dm.num_row(), g.FD_NUM_CLASS), 1 / g.FD_NUM_CLASS)
+
+    frames = {False: pl.DataFrame({"era": [1.0], "distance": [5.0]}),
+              True: pl.DataFrame({"era_1": [1.0], "distance": [5.0]})}
+    for cols in (["era", "distance"], ["era_1", "distance"]):
+        b = Fake(cols)
+        g._first_down_probs(b, frames, np.array([5.0]))
+        assert b.seen == cols

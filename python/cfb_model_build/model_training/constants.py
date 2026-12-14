@@ -78,7 +78,8 @@ ERA_BOUNDS: tuple[int, int, int] = (2006, 2013, 2020)
 
 # --- One-hot CFB rule-era dummies (era-experiment encoding) ---------------------
 # nflfastR-style 0/1 dummy columns derived from ERA_BOUNDS (one column per bucket).
-# CFB data starts in 2004, so there is no pre-2004 bucket — len(ERA_BOUNDS)+1 = 4
+# Training starts in 2004 (cfb-raw also holds 2001-2003; the pipeline's ingest pins
+# --seasons 2004+), so there is no pre-2004 bucket — len(ERA_BOUNDS)+1 = 4
 # columns era0..era3. This is the encoding evaluated by era_experiment.py; the
 # ordinal `era` factor (above) remains the shipped FG/xPass/two-pt/fourth-down
 # convention until a one-hot retrain is promoted.

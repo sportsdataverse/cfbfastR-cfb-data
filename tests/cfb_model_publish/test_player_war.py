@@ -85,16 +85,17 @@ def test_build_player_war_writes_each_season_and_the_combined_file(tmp_path):
 
 def test_build_player_war_worker_pool_keeps_season_order(tmp_path):
     results = build_player_war(
-        [2024, 2023, 2022], tmp_path, n_boot=0, workers=2, compute=_fake_war
+        [2022, 2024, 2023], tmp_path, n_boot=0, workers=2, compute=_fake_war
     )
 
-    assert [r["season"] for r in results] == [2024, 2023, 2022]
+    # the pool submits latest-first, but results and the combined file keep the input order
+    assert [r["season"] for r in results] == [2022, 2024, 2023]
     assert pl.read_parquet(tmp_path / "cfb_player_war.parquet")["season"].unique(
         maintain_order=True
     ).to_list() == [
+        2022,
         2024,
         2023,
-        2022,
     ]
 
 

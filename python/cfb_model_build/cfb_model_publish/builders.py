@@ -244,7 +244,12 @@ def _below_normal_priority() -> None:
 
 
 #: Thread-pool variables capped per season worker so the pool does not oversubscribe the cores.
-THREAD_VARS = ("POLARS_MAX_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+THREAD_VARS = (
+    "POLARS_MAX_THREADS",
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+)
 
 
 def sdv_py_provenance() -> dict:
@@ -263,7 +268,10 @@ def sdv_py_provenance() -> dict:
     except PackageNotFoundError:
         raw, why = None, "no sportsdataverse distribution metadata"
     else:
-        raw, why = dist.read_text("direct_url.json"), "no direct_url.json: not a direct (git) install"
+        raw, why = (
+            dist.read_text("direct_url.json"),
+            "no direct_url.json: not a direct (git) install",
+        )
         version = version or dist.version
     commit = (json.loads(raw).get("vcs_info") or {}).get("commit_id") if raw else None
     if raw and not commit:
@@ -342,12 +350,18 @@ def build_player_war(
         os.environ.update(dict.fromkeys(THREAD_VARS, str(threads)))
         try:
             with ProcessPoolExecutor(
-                max_workers=min(workers, len(seasons)), initializer=_below_normal_priority
+                max_workers=min(workers, len(seasons)),
+                initializer=_below_normal_priority,
             ) as pool:
+                # later seasons fit slowest (2026 ~3x 2004): submit them first so none runs alone at the end
+                order = sorted(seasons, reverse=True)
                 try:
-                    collect(pool.map(run, seasons))
+                    by_season = dict(zip(order, pool.map(run, order), strict=True))
+                    collect(by_season[s] for s in seasons)
                 except BaseException:
-                    pool.shutdown(cancel_futures=True)  # fail now, not after every queued season fits
+                    pool.shutdown(
+                        cancel_futures=True
+                    )  # fail now, not after every queued season fits
                     raise
         finally:
             for v, old in saved.items():
@@ -480,7 +494,9 @@ def shard_rb_eval(src_dir, out_dir) -> list[dict]:
             continue
         df = pl.read_parquet(src)
         if df["season"].null_count():
-            raise ValueError(f"{src}: {df['season'].null_count()} rows with a null season")
+            raise ValueError(
+                f"{src}: {df['season'].null_count()} rows with a null season"
+            )
         for season in df["season"].unique().sort().to_list():
             part = df.filter(pl.col("season") == season)
             part.write_parquet(out / f"rb_eval_{fam}_{season}.parquet")

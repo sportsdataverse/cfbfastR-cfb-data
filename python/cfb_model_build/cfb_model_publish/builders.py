@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -402,8 +403,14 @@ def pbp_release_assets(
         # a season absent before and after compares equal, so the guard would pass blind
         raise ValueError(f"{PBP_TAG} has no play_by_play parquet for seasons {missing}")
     stamp = by_name.get("timestamp.json")
+    published = [
+        int(m.group(1))
+        for n in by_name
+        if (m := re.fullmatch(r"play_by_play_(\d{4})\.parquet", n))
+    ]
     return {
         "tag": PBP_TAG,
+        "latest_season": max(published, default=None),
         "timestamp_json_updated_at": stamp["updated_at"] if stamp else None,
         "assets": {
             str(s): {

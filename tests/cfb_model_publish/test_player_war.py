@@ -13,6 +13,8 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from cfb_model_build.cfb_model_publish import builders
+
 import cfb_model_build.cfb_model_publish.cli as cli
 from cfb_model_build.cfb_model_publish.builders import (
     MIN_SEASON,
@@ -56,6 +58,7 @@ def _fixture_war(season: int, *, n_boot: int) -> pl.DataFrame:
 def _release(seasons, ts="2026-12-13T22:06:50Z") -> dict:
     return {
         "tag": "espn_cfb_pbp",
+        "latest_season": max(seasons),
         "timestamp_json_updated_at": ts,
         "assets": {
             str(s): {"name": f"play_by_play_{s}.parquet", "updated_at": ts, "size": 1}
@@ -187,6 +190,7 @@ def test_pbp_release_assets_records_each_season_asset_and_the_stamp():
         ["api", "repos/sportsdataverse/sportsdataverse-data/releases/tags/espn_cfb_pbp"]
     ]
     assert got["timestamp_json_updated_at"] == "2026-12-13T22:06:50Z"
+    assert got["latest_season"] == 2024  # the newest play_by_play parquet on the tag
     assert got["assets"] == {
         "2024": {
             "name": "play_by_play_2024.parquet",
@@ -340,12 +344,15 @@ def test_cli_player_war_uploads_files_card_and_combined(tmp_path, monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("seasons", ["2024", "2005:2026"])
+@pytest.mark.parametrize("seasons", ["2024", "2005:2026", "2004:2025", "2004"])
 def test_cli_player_war_refuses_to_publish_a_partial_range(
     seasons, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(
-        cli, "pbp_release_assets", lambda s: pytest.fail("built before refusing")
+        cli, "pbp_release_assets", lambda s: _release(range(2004, 2027))
+    )
+    monkeypatch.setattr(
+        cli, "build_player_war", lambda *a, **k: pytest.fail("built a partial range")
     )
     monkeypatch.setattr(
         cli, "upload_artifacts", lambda *a, **k: pytest.fail("uploaded a partial range")
@@ -357,6 +364,50 @@ def test_cli_player_war_refuses_to_publish_a_partial_range(
 
     assert rc == 1
     assert not list(tmp_path.iterdir())
+
+
+def test_cli_player_war_stops_when_a_pbp_asset_vanishes_mid_build(
+    tmp_path, monkeypatch
+):
+    calls = iter(
+        [_release([2004]), ValueError("espn_cfb_pbp has no play_by_play parquet")]
+    )
+
+    def assets(seasons):
+        got = next(calls)
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+    monkeypatch.setattr(cli, "pbp_release_assets", assets)
+    monkeypatch.setattr(
+        cli,
+        "build_player_war",
+        lambda seasons, out, **kw: build_player_war(
+            seasons, out, compute=_fake_war, **kw
+        ),
+    )
+
+    rc = cli.main(
+        [
+            "player-war",
+            "--seasons",
+            "2004",
+            "--out",
+            str(tmp_path),
+            "--workers",
+            "1",
+            "--build-only",
+        ]
+    )
+
+    assert rc == 1
+    assert not (tmp_path / "cfb_player_war_card.json").exists()
+
+
+def test_seasons_rejects_a_backward_range():
+    with pytest.raises(ValueError, match="runs backward"):
+        cli._seasons("2026:2004")
 
 
 def test_pbp_release_assets_raises_on_a_missing_season():
@@ -396,7 +447,8 @@ def test_worker_pool_caps_threads_per_worker_and_restores_the_parent(
     import os
 
     monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
-    want = max(1, (os.cpu_count() or 1) // 2)
+    monkeypatch.setattr(builders.os, "cpu_count", lambda: 8)
+    want = 4  # 8 CPUs over the 2 processes that actually start; dividing by the 4 asked would give 2
     results = build_player_war(
         [2023, 2024], tmp_path, n_boot=0, workers=4, compute=_threads_war
     )  # 4 asked, 2 seasons: 2 processes, so each gets half the CPUs

@@ -37,8 +37,10 @@ def _require_core_quota(minimum: int = MIN_CORE_REMAINING, limits=None) -> int:
 def _seasons(spec: str) -> list[int]:
     """Parse ``2004:2024`` or ``2023`` into a season list."""
     if ":" in spec:
-        start, end = spec.split(":", 1)
-        return list(range(int(start), int(end) + 1))
+        start, end = (int(x) for x in spec.split(":", 1))
+        if end < start:
+            raise ValueError(f"season range {spec} runs backward; write it oldest first")
+        return list(range(start, end + 1))
     return [int(spec)]
 
 
@@ -199,16 +201,21 @@ def main(argv=None) -> int:
         )
     elif args.cmd == "player-war":
         seasons = _seasons(args.seasons)
-        if not args.build_only and seasons != list(range(MIN_SEASON, max(seasons) + 1)):
+        pbp_before = pbp_release_assets(seasons)
+        full = list(range(MIN_SEASON, (pbp_before["latest_season"] or MIN_SEASON) + 1))
+        if not args.build_only and seasons != full:
             # the combined file and card describe the whole tag: a partial run would clobber them
             print(
-                f"player_war: a publish rebuilds every season from {MIN_SEASON}; got {args.seasons}"
-                " (use --build-only for a partial build)"
+                f"player_war: a publish rebuilds every pbp season, {full[0]}:{full[-1]}; got"
+                f" {args.seasons} (use --build-only for a partial build)"
             )
             return 1
-        pbp_before = pbp_release_assets(seasons)
         results = build_player_war(seasons, args.out, n_boot=args.n_boot, workers=args.workers)
-        if pbp_release_assets(seasons) != pbp_before:
+        try:
+            pbp_after = pbp_release_assets(seasons)
+        except ValueError:  # a season's asset vanished mid-build: a republish is under way
+            pbp_after = None
+        if pbp_after != pbp_before:
             # the card would name assets the fits did not read
             print(f"player_war: {pbp_before['tag']} changed during the build; rerun once it settles")
             return 1

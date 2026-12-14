@@ -15,6 +15,7 @@ counts so the CLI can print a one-line summary.
 from __future__ import annotations
 
 import json
+import multiprocessing
 import os
 import re
 from concurrent.futures import ProcessPoolExecutor
@@ -349,11 +350,13 @@ def build_player_war(
         pool_size = min(workers, len(seasons))
         threads = max(1, (os.cpu_count() or 1) // pool_size)
         saved = {v: os.environ.get(v) for v in THREAD_VARS}
-        # spawned workers (Windows) inherit the parent's environment at creation, before polars/BLAS start
+        # spawn on every OS: a spawned worker reads this environment before polars/BLAS start, while a fork
+        # inherits the parent's live pools and a forkserver (3.14's Linux default) an earlier environment
         os.environ.update(dict.fromkeys(THREAD_VARS, str(threads)))
         try:
             with ProcessPoolExecutor(
                 max_workers=pool_size,
+                mp_context=multiprocessing.get_context("spawn"),
                 initializer=_below_normal_priority,
             ) as pool:
                 # later seasons fit slowest (2026 ~3x 2004): submit them first so none runs alone at the end

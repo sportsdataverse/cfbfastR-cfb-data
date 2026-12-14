@@ -461,8 +461,26 @@ def write_player_war_card(
             "2021-2024: ESPN names the target on fewer incompletions (68.6-81.9% of attempts carry"
             " one, against 87.8-88.9% in 2014-2020), so receivers' WAR there leans on those that do.",
             "A pass with no target is charged to its passer alone.",
+            "The percentile interval is not centered on the point estimate: a resample repeats drives,"
+            " which weakens the mixed models' shrinkage, so some points fall outside their own"
+            " interval (point_outside_interval). Read war as the estimate and war_sd as its spread.",
         ],
     }
+    if n_boot > 0:
+        frame = pl.concat([pl.read_parquet(r["path"]) for r in results], how="vertical")
+        outside = frame.filter(
+            (pl.col("war") < pl.col("war_lower"))
+            | (pl.col("war") > pl.col("war_upper"))
+        )
+        gap = pl.max_horizontal(
+            pl.col("war_lower") - pl.col("war"), pl.col("war") - pl.col("war_upper")
+        )
+        card["point_outside_interval"] = {
+            "rows": outside.height,
+            "share": round(outside.height / frame.height, 4) if frame.height else 0.0,
+            "median_gap_war": round(outside.select(gap.median()).item() or 0.0, 4),
+            "max_gap_war": round(outside.select(gap.max()).item() or 0.0, 4),
+        }
     path = out_dir / "cfb_player_war_card.json"
     path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
     print(f"card: {path}")

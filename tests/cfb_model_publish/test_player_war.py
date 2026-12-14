@@ -33,6 +33,8 @@ def _fake_war(season: int, *, n_boot: int) -> pl.DataFrame:
             "player_id": [1, 2],
             "model_set": ["pass", "pass"],
             "war": [1.5, -0.2],
+            "war_lower": [1.0, 0.0],  # the second point sits 0.2 below its interval
+            "war_upper": [2.0, 0.5],
             "n_boot": [n_boot, n_boot],
         }
     )
@@ -148,6 +150,12 @@ def test_card_carries_release_seed_draws_and_retrain_note(tmp_path):
         "skill_war": 256.4,
     }
     assert any("rev-23" in n and "#1655" in n and "#1659" in n for n in card["notes"])
+    assert card["point_outside_interval"] == {
+        "rows": 1,
+        "share": 0.5,
+        "median_gap_war": 0.2,
+        "max_gap_war": 0.2,
+    }
 
 
 def test_pbp_release_assets_records_each_season_asset_and_the_stamp():

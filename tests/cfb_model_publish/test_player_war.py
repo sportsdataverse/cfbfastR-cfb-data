@@ -432,11 +432,11 @@ def test_card_without_draws_has_no_interval_notes_or_stat(tmp_path):
 
 
 def _threads_war(season: int, *, n_boot: int) -> pl.DataFrame:
-    """Reports the worker's polars pool size and the capped BLAS variable."""
+    """Reports the thread caps the worker received (polars itself also caps at the machine's cores)."""
     import os
 
     return _fake_war(season, n_boot=n_boot).with_columns(
-        pl.lit(pl.thread_pool_size()).alias("polars_threads"),
+        pl.lit(os.environ.get("POLARS_MAX_THREADS")).alias("polars_threads"),
         pl.lit(os.environ.get("OMP_NUM_THREADS")).alias("omp"),
     )
 
@@ -454,7 +454,7 @@ def test_worker_pool_caps_threads_per_worker_and_restores_the_parent(
     )  # 4 asked, 2 seasons: 2 processes, so each gets half the CPUs
 
     df = pl.read_parquet(tmp_path / "cfb_player_war.parquet")
-    assert df["polars_threads"].unique().to_list() == [want]
+    assert df["polars_threads"].unique().to_list() == [str(want)]
     assert df["omp"].unique().to_list() == [str(want)]
     assert [r["threads_per_worker"] for r in results] == [want, want]
     assert "OMP_NUM_THREADS" not in os.environ  # the parent's environment is put back

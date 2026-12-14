@@ -7,7 +7,9 @@ from .builders import (
     build_player_war,
     build_ratings,
     build_recruiting,
+    MIN_SEASON,
     pbp_release_assets,
+    player_war_files,
     shard_rb_eval,
     write_player_war_card,
     write_ratings_card,
@@ -197,6 +199,13 @@ def main(argv=None) -> int:
         )
     elif args.cmd == "player-war":
         seasons = _seasons(args.seasons)
+        if not args.build_only and seasons != list(range(MIN_SEASON, max(seasons) + 1)):
+            # the combined file and card describe the whole tag: a partial run would clobber them
+            print(
+                f"player_war: a publish rebuilds every season from {MIN_SEASON}; got {args.seasons}"
+                " (use --build-only for a partial build)"
+            )
+            return 1
         pbp_before = pbp_release_assets(seasons)
         results = build_player_war(seasons, args.out, n_boot=args.n_boot, workers=args.workers)
         if pbp_release_assets(seasons) != pbp_before:
@@ -214,7 +223,7 @@ def main(argv=None) -> int:
             args.out,
             args.tag,
             args.repo,
-            pattern="cfb_player_war*.*",
+            files=player_war_files(results, args.out),
             dry_run=args.dry_run,
         )
         created = " (created release)" if res.get("created_release") else ""

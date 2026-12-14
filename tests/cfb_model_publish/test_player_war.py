@@ -270,7 +270,7 @@ def test_cli_player_war_stops_when_the_pbp_release_moves(tmp_path, monkeypatch):
 def test_cli_player_war_checks_quota_before_uploading(tmp_path, monkeypatch):
     import sportsdataverse.release as rel
 
-    _patch_cli(monkeypatch, [_release([2024])] * 2)
+    _patch_cli(monkeypatch, [_release([2004, 2005])] * 2)
     monkeypatch.setattr(
         rel,
         "gh_cli_rate_limits",
@@ -287,7 +287,7 @@ def test_cli_player_war_checks_quota_before_uploading(tmp_path, monkeypatch):
             [
                 "player-war",
                 "--seasons",
-                "2024",
+                "2004:2005",
                 "--out",
                 str(tmp_path),
                 "--workers",
@@ -297,13 +297,17 @@ def test_cli_player_war_checks_quota_before_uploading(tmp_path, monkeypatch):
 
 
 def test_cli_player_war_uploads_files_card_and_combined(tmp_path, monkeypatch):
-    _patch_cli(monkeypatch, [_release([2024])] * 2)
+    _patch_cli(monkeypatch, [_release([2004, 2005])] * 2)
+    (tmp_path / "cfb_player_war_2030.parquet").write_bytes(
+        b"stale"
+    )  # an older run's leftover
     calls = []
     res = {}
 
-    def fake_upload(out, tag, repo, *, pattern, dry_run):
-        res.update(files=sorted(p.name for p in Path(out).glob(pattern)))
-        calls.append((tag, pattern, dry_run))
+    def fake_upload(out, tag, repo, *, files, dry_run):
+        assert all(f.exists() for f in files)
+        res.update(files=[f.name for f in files])
+        calls.append((tag, dry_run))
         return {"uploaded": 0, "files": res["files"], "tag": tag}
 
     monkeypatch.setattr(cli, "upload_artifacts", fake_upload)
@@ -311,7 +315,7 @@ def test_cli_player_war_uploads_files_card_and_combined(tmp_path, monkeypatch):
         [
             "player-war",
             "--seasons",
-            "2024",
+            "2004:2005",
             "--out",
             str(tmp_path),
             "--workers",
@@ -320,16 +324,60 @@ def test_cli_player_war_uploads_files_card_and_combined(tmp_path, monkeypatch):
         ]
     )
 
-    assert rc == 0 and calls == [("cfb_player_war", "cfb_player_war*.*", True)]
+    assert rc == 0 and calls == [("cfb_player_war", True)]
+    # named from the build (the stale 2030 file never ships); the combined file and card go last
     assert res["files"] == [
-        "cfb_player_war.csv",
+        "cfb_player_war_2004.parquet",
+        "cfb_player_war_2004.csv",
+        "cfb_player_war_2004.rds",
+        "cfb_player_war_2005.parquet",
+        "cfb_player_war_2005.csv",
+        "cfb_player_war_2005.rds",
         "cfb_player_war.parquet",
+        "cfb_player_war.csv",
         "cfb_player_war.rds",
-        "cfb_player_war_2024.csv",
-        "cfb_player_war_2024.parquet",
-        "cfb_player_war_2024.rds",
         "cfb_player_war_card.json",
     ]
+
+
+@pytest.mark.parametrize("seasons", ["2024", "2005:2026"])
+def test_cli_player_war_refuses_to_publish_a_partial_range(
+    seasons, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        cli, "pbp_release_assets", lambda s: pytest.fail("built before refusing")
+    )
+    monkeypatch.setattr(
+        cli, "upload_artifacts", lambda *a, **k: pytest.fail("uploaded a partial range")
+    )
+
+    rc = cli.main(
+        ["player-war", "--seasons", seasons, "--out", str(tmp_path), "--dry-run"]
+    )
+
+    assert rc == 1
+    assert not list(tmp_path.iterdir())
+
+
+def test_pbp_release_assets_raises_on_a_missing_season():
+    payload = {
+        "assets": [{"name": "play_by_play_2024.parquet", "updated_at": "t", "size": 1}]
+    }
+
+    with pytest.raises(ValueError, match=r"seasons \[2023\]"):
+        pbp_release_assets([2023, 2024], run=lambda args: json.dumps(payload))
+
+
+def test_card_without_draws_has_no_interval_notes_or_stat(tmp_path):
+    results = build_player_war([2024], tmp_path, n_boot=0, workers=1, compute=_fake_war)
+    card = json.loads(
+        write_player_war_card(
+            results, tmp_path, n_boot=0, pbp_release=_release([2024])
+        ).read_text()
+    )
+
+    assert "point_outside_interval" not in card
+    assert not any("percentile" in n for n in card["notes"])
 
 
 def _threads_war(season: int, *, n_boot: int) -> pl.DataFrame:
@@ -350,8 +398,8 @@ def test_worker_pool_caps_threads_per_worker_and_restores_the_parent(
     monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
     want = max(1, (os.cpu_count() or 1) // 2)
     results = build_player_war(
-        [2023, 2024], tmp_path, n_boot=0, workers=2, compute=_threads_war
-    )
+        [2023, 2024], tmp_path, n_boot=0, workers=4, compute=_threads_war
+    )  # 4 asked, 2 seasons: 2 processes, so each gets half the CPUs
 
     df = pl.read_parquet(tmp_path / "cfb_player_war.parquet")
     assert df["polars_threads"].unique().to_list() == [want]

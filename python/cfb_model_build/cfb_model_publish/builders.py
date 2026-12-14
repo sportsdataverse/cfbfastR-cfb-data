@@ -304,7 +304,8 @@ def build_player_war(
             tests. Defaults to :func:`player_war_season`.
 
     Returns:
-        ``{"season", "rows", "model_set", "path"}`` per season, in input order.
+        ``{"season", "rows", "model_set", "threads_per_worker", "path"}`` per season, in input
+        order; ``threads_per_worker`` is None when the seasons ran inline.
 
     Raises:
         ValueError: A season below :data:`MIN_SEASON`, or one that yields zero rows.
@@ -344,13 +345,14 @@ def build_player_war(
 
     threads = None  # inline: the process's own thread pools, uncapped
     if workers > 1 and len(seasons) > 1:
-        threads = max(1, (os.cpu_count() or 1) // workers)
+        pool_size = min(workers, len(seasons))
+        threads = max(1, (os.cpu_count() or 1) // pool_size)
         saved = {v: os.environ.get(v) for v in THREAD_VARS}
         # spawned workers (Windows) inherit the parent's environment at creation, before polars/BLAS start
         os.environ.update(dict.fromkeys(THREAD_VARS, str(threads)))
         try:
             with ProcessPoolExecutor(
-                max_workers=min(workers, len(seasons)),
+                max_workers=pool_size,
                 initializer=_below_normal_priority,
             ) as pool:
                 # later seasons fit slowest (2026 ~3x 2004): submit them first so none runs alone at the end
@@ -395,6 +397,10 @@ def pbp_release_assets(
 
     rel = json.loads((run or gh)(["api", f"repos/{repo}/releases/tags/{PBP_TAG}"]))
     by_name = {a["name"]: a for a in rel.get("assets", [])}
+    missing = [s for s in seasons if f"play_by_play_{s}.parquet" not in by_name]
+    if missing:
+        # a season absent before and after compares equal, so the guard would pass blind
+        raise ValueError(f"{PBP_TAG} has no play_by_play parquet for seasons {missing}")
     stamp = by_name.get("timestamp.json")
     return {
         "tag": PBP_TAG,
@@ -409,6 +415,20 @@ def pbp_release_assets(
             if (n := f"play_by_play_{s}.parquet") in by_name
         },
     }
+
+
+def player_war_files(results: list[dict], out_dir) -> list[Path]:
+    """The files a publish uploads, in upload order: each built season, then the combined file, then the card.
+
+    Named from ``results`` rather than globbed, so stale files from an earlier run in ``out_dir``
+    never ship; ordered so a mid-upload failure leaves the combined file and card at their old version.
+    """
+    out_dir = Path(out_dir)
+    stems = [f"cfb_player_war_{r['season']}" for r in results] + ["cfb_player_war"]
+    files = [
+        out_dir / f"{stem}.{ext}" for stem in stems for ext in ("parquet", "csv", "rds")
+    ]
+    return files + [out_dir / "cfb_player_war_card.json"]
 
 
 def write_player_war_card(
@@ -455,18 +475,21 @@ def write_player_war_card(
             "cfbWAR v1 trains on the rev-23 espn_cfb_pbp release. A later republish carrying sdv-py"
             " #1655 (parser fixes) and #1659 (overtime EP) means a retrain.",
             "pass_war is the column to compare across seasons; war = pass_war + rush_war.",
-            f"Intervals (war_sd, war_lower, war_upper) are nflWAR's drive-resample percentiles over"
-            f" n_boot={n_boot} draws; sdv-py advises 200 or more for a published interval, so the"
-            " 2.5th/97.5th percentiles here sit close to the draws' extremes.",
             "2021-2024: ESPN names the target on fewer incompletions (68.6-81.9% of attempts carry"
             " one, against 87.8-88.9% in 2014-2020), so receivers' WAR there leans on those that do.",
             "A pass with no target is charged to its passer alone.",
-            "The percentile interval is not centered on the point estimate: a resample repeats drives,"
-            " which weakens the mixed models' shrinkage, so some points fall outside their own"
-            " interval (point_outside_interval). Read war as the estimate and war_sd as its spread.",
         ],
     }
     if n_boot > 0:
+        card["notes"] += [
+            f"Intervals (war_sd, war_lower, war_upper) are nflWAR's drive-resample percentiles over"
+            f" n_boot={n_boot} draws; sdv-py advises 200 or more for a published interval, so the"
+            " 2.5th/97.5th percentiles here sit close to the draws' extremes.",
+            "The percentile interval is not centered on the point estimate: a resample repeats drives,"
+            " which weakens the mixed models' shrinkage, so some points fall outside their own"
+            " interval (point_outside_interval; share is of all rows). Read war as the estimate and"
+            " war_sd as its spread.",
+        ]
         frame = pl.concat([pl.read_parquet(r["path"]) for r in results], how="vertical")
         outside = frame.filter(
             (pl.col("war") < pl.col("war_lower"))

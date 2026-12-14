@@ -121,13 +121,16 @@ def build_training_frame(final_dir, seasons=None, *, odds_path=None) -> pl.DataF
     two-point, fourth-down) trains on a real spread instead of the flat default.
     Default ``None`` keeps the legacy behavior byte-identical.
 
-    ``seasons=None`` means every season from ``FIRST_TRAIN_SEASON`` on; an explicit list is taken as given.
+    ``seasons=None`` means every season from ``FIRST_TRAIN_SEASON`` on (a final with no season is dropped);
+    an explicit list is taken as given.
     """
     df = _read_final_plays(final_dir, seasons)
     if df.is_empty():
         return df
     if seasons is None:
         df = df.filter(pl.col("season") >= FIRST_TRAIN_SEASON)
+        if df.is_empty():
+            return df
     df = clean_plays(df)
     df = _coerce_scoring_bools(df)
     df = label_next_score_half(df)

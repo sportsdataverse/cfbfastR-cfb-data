@@ -60,6 +60,10 @@ def main(argv=None) -> int:
             # by file, not by season label: a holdout game is never read, whatever season it says
             paths = [p for p in final_dir.glob("*.json") if not (p.stem.isdigit() and int(p.stem) in held)]
             all_plays = _read_final_plays(paths, args.seasons)
+        if not args.seasons and "season" in all_plays.columns:
+            from cfb_model_build.model_training.constants import FIRST_TRAIN_SEASON
+
+            all_plays = all_plays.filter(pl.col("season") >= FIRST_TRAIN_SEASON)
 
         if all_plays.is_empty():
             print("ERROR: No plays found. Check --pbp / --final-dir and --seasons.")

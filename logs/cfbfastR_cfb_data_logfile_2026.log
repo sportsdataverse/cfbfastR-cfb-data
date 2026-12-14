@@ -1,262 +1,260 @@
 season 2026: 46 steps, 4 at a time; uploads a pool of 4
------ step pbp: start 07:18:16
------ step coaches: start 07:18:16
------ step cfb_rosters: start 07:18:16
------ step crosswalk: start 07:18:16
-===== step coaches: rc=0 in 17s -- its output:
+----- step pbp: start 10:07:37
+----- step coaches: start 10:07:37
+----- step cfb_rosters: start 10:07:37
+----- step crosswalk: start 10:07:37
+===== step coaches: rc=0 in 6s -- its output:
 2026: 138 coach-seasons, 138 cleanly attributed
-===== step coaches: end rc=0 (17s)
-===== step cfb_rosters: rc=0 in 34s -- its output:
+===== step coaches: end rc=0 (6s)
+===== step cfb_rosters: rc=0 in 15s -- its output:
 cfb_rosters 2026: 26870 rows from 970/970 games | position 100.0% | division 100.0% | cfbd_recruit_ids 91.4% of 29305 cfbd athletes
 espn_cfb_rosters: 3 unchanged asset(s) skipped, 0 uploaded
 
 === cfb_rosters: 0 failures ===
-===== step cfb_rosters: end rc=0 (34s)
-===== step crosswalk: rc=0 in 55s -- its output:
-2026-12-14 02:18:29,914 INFO === season 2026 ===
-2026-12-14 02:18:31,579 INFO wrote cfb_teams_crosswalk_2026.parquet (827 rows, 11 cols)
-2026-12-14 02:18:45,232 INFO wrote cfb_schedule_crosswalk_2026.parquet (1699 rows, 11 cols)
-2026-12-14 02:18:45,236 INFO wrote manifest cfb_crosswalk_in_data_repo.csv (39 rows)
-2026-12-14 02:18:45,237 INFO built 3 artifact(s) under cfb\crosswalk\parquet
-2026-12-14 02:18:48,392 INFO uploading 2 of 3 asset(s) to sportsdataverse/sportsdataverse-data@cfb_crosswalk (one at a time)
-2026-12-14 02:18:53,050 INFO   uploaded cfb_schedule_crosswalk_2026.parquet
-2026-12-14 02:18:55,825 INFO   uploaded cfb_crosswalk_in_data_repo.csv
-2026-12-14 02:19:09,521 INFO published to sportsdataverse/sportsdataverse-data@cfb_crosswalk
-===== step crosswalk: end rc=0 (55s)
------ step play_participants: start 07:30:34 (after: pbp)
------ step team_box: start 07:30:34 (after: pbp)
------ step player_box: start 07:30:34 (after: pbp)
-===== step pbp: rc=0 in 738s -- its output:
+===== step cfb_rosters: end rc=0 (15s)
+===== step crosswalk: rc=0 in 48s -- its output:
+2026-12-14 05:07:41,742 INFO === season 2026 ===
+2026-12-14 05:07:42,947 INFO wrote cfb_teams_crosswalk_2026.parquet (827 rows, 11 cols)
+2026-12-14 05:08:23,584 INFO wrote cfb_schedule_crosswalk_2026.parquet (1699 rows, 11 cols)
+2026-12-14 05:08:23,586 INFO wrote manifest cfb_crosswalk_in_data_repo.csv (39 rows)
+2026-12-14 05:08:23,586 INFO built 3 artifact(s) under cfb\crosswalk\parquet
+2026-12-14 05:08:24,866 INFO uploading 0 of 3 asset(s) to sportsdataverse/sportsdataverse-data@cfb_crosswalk (one at a time)
+2026-12-14 05:08:24,866 INFO published to sportsdataverse/sportsdataverse-data@cfb_crosswalk
+===== step crosswalk: end rc=0 (48s)
+----- step play_participants: start 10:09:58 (after: pbp)
+----- step team_box: start 10:09:58 (after: pbp)
+----- step player_box: start 10:09:58 (after: pbp)
+===== step pbp: rc=0 in 141s -- its output:
   pos_team: 100.0% of rows resolved to a team name
   def_pos_team: 100.0% of rows resolved to a team name
 pbp 2026: 160288 rows from 970 games
-===== step pbp: end rc=0 (738s)
------ step drives: start 07:30:34 (after: pbp)
-===== step team_box: rc=0 in 75s -- its output:
+espn_cfb_pbp: 3 unchanged asset(s) skipped, 0 uploaded
+===== step pbp: end rc=0 (141s)
+----- step drives: start 10:09:58 (after: pbp)
+===== step team_box: rc=0 in 32s -- its output:
 team_box 2026: 1846 rows from 970 games
-espn_cfb_team_box: queued for upload (01797233508260360000-108624-espn_cfb_team_box-team_box-2026.json)
-===== step team_box: end rc=0 (75s)
------ step game_rosters: start 07:31:49 (after: pbp)
-===== step drives: rc=0 in 76s -- its output:
+espn_cfb_team_box: queued for upload (01797243028540112400-77468-espn_cfb_team_box-team_box-2026.json)
+===== step team_box: end rc=0 (32s)
+===== step drives: rc=0 in 32s -- its output:
 drives 2026: 21622 rows from 970 games
-espn_cfb_drives: queued for upload (01797233508930812500-31948-espn_cfb_drives-drives-2026.json)
-===== step drives: end rc=0 (76s)
------ step betting: start 07:31:50 (after: pbp)
-===== step player_box: rc=0 in 79s -- its output:
+espn_cfb_drives: queued for upload (01797243028987744800-74068-espn_cfb_drives-drives-2026.json)
+===== step drives: end rc=0 (32s)
+----- step game_rosters: start 10:10:30 (after: pbp)
+----- step betting: start 10:10:30 (after: pbp)
+===== step player_box: rc=0 in 35s -- its output:
 player_box 2026: 78410 rows from 970 games
-espn_cfb_player_box: queued for upload (01797233512171168900-62744-espn_cfb_player_box-player_box-2026.json)
-===== step player_box: end rc=0 (79s)
------ step schedules: start 07:31:53 (after: pbp)
-===== step play_participants: rc=0 in 89s -- its output:
+espn_cfb_player_box: queued for upload (01797243031926295700-94348-espn_cfb_player_box-player_box-2026.json)
+===== step player_box: end rc=0 (35s)
+----- step schedules: start 10:10:33 (after: pbp)
+===== step play_participants: rc=0 in 43s -- its output:
 play_participants 2026: 148877 rows from 970 games
-espn_cfb_play_participants: queued for upload (01797233522047380500-95072-espn_cfb_play_participants-play_participants-2026.json)
-===== step play_participants: end rc=0 (89s)
------ step linescores: start 07:32:03 (after: pbp)
-===== step betting: rc=0 in 36s -- its output:
+espn_cfb_play_participants: queued for upload (01797243040751018100-85584-espn_cfb_play_participants-play_participants-2026.json)
+===== step play_participants: end rc=0 (43s)
+----- step linescores: start 10:10:41 (after: pbp)
+===== step betting: rc=0 in 30s -- its output:
 betting 2026: 923 rows from 970 games
-espn_cfb_betting: queued for upload (01797233545229432800-79652-espn_cfb_betting-betting-2026.json)
-===== step betting: end rc=0 (36s)
------ step power_index: start 07:32:26 (after: pbp)
-===== step schedules: rc=0 in 36s -- its output:
+espn_cfb_betting: queued for upload (01797243059353696900-103384-espn_cfb_betting-betting-2026.json)
+===== step betting: end rc=0 (30s)
+----- step power_index: start 10:11:00 (after: pbp)
+===== step schedules: rc=0 in 30s -- its output:
 schedules 2026: 923 rows from 970 games
-espn_cfb_schedules: queued for upload (01797233547900353100-76288-espn_cfb_schedules-schedules-2026.json)
-===== step schedules: end rc=0 (36s)
------ step injuries: start 07:32:29 (after: pbp)
-===== step linescores: rc=0 in 34s -- its output:
+espn_cfb_schedules: queued for upload (01797243062384607400-72408-espn_cfb_schedules-schedules-2026.json)
+===== step schedules: end rc=0 (30s)
+----- step injuries: start 10:11:03 (after: pbp)
+===== step linescores: rc=0 in 30s -- its output:
 linescores 2026: 7488 rows from 970 games
-espn_cfb_linescores: queued for upload (01797233556843343700-103376-espn_cfb_linescores-linescores-2026.json)
-===== step linescores: end rc=0 (34s)
------ step adv_team: start 07:32:37 (after: pbp)
-===== step game_rosters: rc=0 in 55s -- its output:
+espn_cfb_linescores: queued for upload (01797243070922147300-114472-espn_cfb_linescores-linescores-2026.json)
+===== step linescores: end rc=0 (30s)
+----- step adv_team: start 10:11:11 (after: pbp)
+===== step game_rosters: rc=0 in 49s -- its output:
 game_rosters 2026: 205571 rows from 970 games
-espn_cfb_game_rosters: queued for upload (01797233564071967300-67504-espn_cfb_game_rosters-game_rosters-2026.json)
-===== step game_rosters: end rc=0 (55s)
------ step adv_passing: start 07:32:44 (after: pbp)
-===== step injuries: rc=0 in 35s -- its output:
+espn_cfb_game_rosters: queued for upload (01797243078308346600-104336-espn_cfb_game_rosters-game_rosters-2026.json)
+===== step game_rosters: end rc=0 (49s)
+----- step adv_passing: start 10:11:19 (after: pbp)
+===== step injuries: rc=0 in 30s -- its output:
 injuries 2026: 0 rows from 970 games
-===== step injuries: end rc=0 (35s)
------ step adv_rushing: start 07:33:04 (after: pbp)
-===== step adv_team: rc=0 in 37s -- its output:
+===== step injuries: end rc=0 (30s)
+----- step adv_rushing: start 10:11:33 (after: pbp)
+===== step adv_team: rc=0 in 32s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 adv_team 2026: 1846 rows from 970 games
-espn_cfb_adv_team: queued for upload (01797233592645984400-103404-espn_cfb_adv_team-adv_team-2026.json)
-===== step adv_team: end rc=0 (37s)
------ step adv_receiving: start 07:33:14 (after: pbp)
-===== step adv_passing: rc=0 in 37s -- its output:
+espn_cfb_adv_team: queued for upload (01797243101750625100-107424-espn_cfb_adv_team-adv_team-2026.json)
+===== step adv_team: end rc=0 (32s)
+----- step adv_receiving: start 10:11:43 (after: pbp)
+===== step adv_passing: rc=0 in 31s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 adv_passing 2026: 2966 rows from 970 games
-espn_cfb_adv_passing: queued for upload (01797233600306056500-49680-espn_cfb_adv_passing-adv_passing-2026.json)
-===== step adv_passing: end rc=0 (37s)
------ step adv_defensive: start 07:33:21 (after: pbp)
-===== step power_index: rc=0 in 80s -- its output:
-  power_index 2026: 1884 rows, 7 cols
-espn_cfb_power_index: queued for upload (01797233622469878700-88376-espn_cfb_power_index-power_index-2026.json)
-
-=== power_index: 0 failures ===
-===== step power_index: end rc=0 (80s)
------ step adv_turnover: start 07:33:46 (after: pbp)
-===== step adv_rushing: rc=0 in 54s -- its output:
+espn_cfb_adv_passing: queued for upload (01797243109467032600-55448-espn_cfb_adv_passing-adv_passing-2026.json)
+===== step adv_passing: end rc=0 (31s)
+----- step adv_defensive: start 10:11:50 (after: pbp)
+===== step adv_rushing: rc=0 in 31s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 adv_rushing 2026: 10780 rows from 970 games
-espn_cfb_adv_rushing: queued for upload (01797233637382714200-29828-espn_cfb_adv_rushing-adv_rushing-2026.json)
-===== step adv_rushing: end rc=0 (54s)
------ step adv_drives: start 07:33:58 (after: pbp)
-===== step adv_receiving: rc=0 in 55s -- its output:
+espn_cfb_adv_rushing: queued for upload (01797243124304188200-99620-espn_cfb_adv_rushing-adv_rushing-2026.json)
+===== step adv_rushing: end rc=0 (31s)
+----- step adv_turnover: start 10:12:04 (after: pbp)
+===== step adv_receiving: rc=0 in 32s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 adv_receiving 2026: 17759 rows from 970 games
-espn_cfb_adv_receiving: queued for upload (01797233648113418100-94612-espn_cfb_adv_receiving-adv_receiving-2026.json)
-===== step adv_receiving: end rc=0 (55s)
------ step adv_situational: start 07:34:09 (after: pbp)
-===== step adv_defensive: rc=0 in 55s -- its output:
+espn_cfb_adv_receiving: queued for upload (01797243133851687000-63408-espn_cfb_adv_receiving-adv_receiving-2026.json)
+===== step adv_receiving: end rc=0 (32s)
+----- step adv_drives: start 10:12:15 (after: pbp)
+===== step power_index: rc=0 in 76s -- its output:
+  power_index 2026: 1884 rows, 7 cols
+espn_cfb_power_index: queued for upload (01797243135558176200-65324-espn_cfb_power_index-power_index-2026.json)
+
+=== power_index: 0 failures ===
+===== step power_index: end rc=0 (76s)
+----- step adv_situational: start 10:12:16 (after: pbp)
+===== step adv_defensive: rc=0 in 31s -- its output:
   def_pos_team: 100.0% of rows resolved to a team name
 adv_defensive 2026: 1846 rows from 970 games
-espn_cfb_adv_defensive: queued for upload (01797233655619789900-85328-espn_cfb_adv_defensive-adv_defensive-2026.json)
-===== step adv_defensive: end rc=0 (55s)
------ step adv_defensive_players: start 07:34:16 (after: pbp)
-===== step adv_turnover: rc=0 in 41s -- its output:
+espn_cfb_adv_defensive: queued for upload (01797243140139458400-113800-espn_cfb_adv_defensive-adv_defensive-2026.json)
+===== step adv_defensive: end rc=0 (31s)
+----- step adv_defensive_players: start 10:12:21 (after: pbp)
+===== step adv_turnover: rc=0 in 31s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 adv_turnover 2026: 1846 rows from 970 games
-espn_cfb_adv_turnover: queued for upload (01797233666392189000-57424-espn_cfb_adv_turnover-adv_turnover-2026.json)
-===== step adv_turnover: end rc=0 (41s)
------ step adv_specialists: start 07:34:27 (after: pbp)
-===== step adv_drives: rc=0 in 37s -- its output:
+espn_cfb_adv_turnover: queued for upload (01797243154392651400-115080-espn_cfb_adv_turnover-adv_turnover-2026.json)
+===== step adv_turnover: end rc=0 (31s)
+----- step adv_specialists: start 10:12:35 (after: pbp)
+===== step adv_drives: rc=0 in 30s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 adv_drives 2026: 1846 rows from 970 games
-espn_cfb_adv_drives: queued for upload (01797233674671556700-69108-espn_cfb_adv_drives-adv_drives-2026.json)
-===== step adv_drives: end rc=0 (37s)
------ step usage: start 07:34:35 (after: pbp)
-===== step adv_situational: rc=0 in 35s -- its output:
+espn_cfb_adv_drives: queued for upload (01797243164815740900-104660-espn_cfb_adv_drives-adv_drives-2026.json)
+===== step adv_drives: end rc=0 (30s)
+----- step usage: start 10:12:45 (after: pbp)
+===== step adv_situational: rc=0 in 31s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 adv_situational 2026: 1846 rows from 970 games
-espn_cfb_adv_situational: queued for upload (01797233683568449100-33496-espn_cfb_adv_situational-adv_situational-2026.json)
-===== step adv_situational: end rc=0 (35s)
------ step gamelog: start 07:34:44 (after: adv_team)
-===== step gamelog: rc=0 in 6s -- its output:
+espn_cfb_adv_situational: queued for upload (01797243166260398100-96708-espn_cfb_adv_situational-adv_situational-2026.json)
+===== step adv_situational: end rc=0 (31s)
+----- step gamelog: start 10:12:47 (after: adv_team)
+===== step gamelog: rc=0 in 4s -- its output:
   adv_team_gamelog 2026: 1846 rows, 94 cols
-espn_cfb_adv_team_gamelog: queued for upload (01797233688501068700-5968-espn_cfb_adv_team_gamelog-adv_team_gamelog-2026.json)
+espn_cfb_adv_team_gamelog: queued for upload (01797243171051401900-29948-espn_cfb_adv_team_gamelog-adv_team_gamelog-2026.json)
 
 === gamelog: 0 failures ===
-===== step gamelog: end rc=0 (6s)
------ step team_opponent_splits: start 07:34:50 (after: gamelog adv_situational)
-===== step adv_defensive_players: rc=0 in 36s -- its output:
+===== step gamelog: end rc=0 (4s)
+----- step team_opponent_splits: start 10:12:51 (after: gamelog adv_situational)
+===== step adv_defensive_players: rc=0 in 31s -- its output:
   def_pos_team: 100.0% of rows resolved to a team name
 adv_defensive_players 2026: 11545 rows from 970 games
-espn_cfb_adv_defensive_players: queued for upload (01797233690612580500-29796-espn_cfb_adv_defensive_players-adv_defensive_players-2026.json)
-===== step adv_defensive_players: end rc=0 (36s)
------ step metric_curves: start 07:34:52 (after: pbp)
+espn_cfb_adv_defensive_players: queued for upload (01797243171661878100-108072-espn_cfb_adv_defensive_players-adv_defensive_players-2026.json)
+===== step adv_defensive_players: end rc=0 (31s)
+----- step metric_curves: start 10:12:53 (after: pbp)
 ===== step team_opponent_splits: rc=0 in 5s -- its output:
   team_opponent_splits 2026: 1846 rows, 24 cols
-cfb_team_opponent_splits: queued for upload (01797233694061259600-59880-cfb_team_opponent_splits-team_opponent_splits-2026.json)
+cfb_team_opponent_splits: queued for upload (01797243175310487800-116056-cfb_team_opponent_splits-team_opponent_splits-2026.json)
 
 === team_opponent_splits: 0 failures ===
 ===== step team_opponent_splits: end rc=0 (5s)
------ step paper_index_games: start 07:34:55 (after: pbp)
-===== step metric_curves: rc=0 in 5s -- its output:
+----- step paper_index_games: start 10:12:56 (after: pbp)
+===== step metric_curves: rc=0 in 4s -- its output:
   metric_curves 2026: 18575 rows, 14 cols
-cfb_metric_curves: queued for upload (01797233696348207300-74328-cfb_metric_curves-metric_curves-2026.json)
+cfb_metric_curves: queued for upload (01797243176558213800-24064-cfb_metric_curves-metric_curves-2026.json)
 
 === metric_curves: 0 failures ===
-===== step metric_curves: end rc=0 (5s)
------ step qa: start 07:34:57 (after: pbp)
-===== step paper_index_games: rc=0 in 5s -- its output:
+===== step metric_curves: end rc=0 (4s)
+----- step qa: start 10:12:57 (after: pbp)
+===== step paper_index_games: rc=0 in 4s -- its output:
   paper_index_games 2026: 1846 rows, 17 cols
-cfb_paper_index_games: queued for upload (01797233699037734200-88440-cfb_paper_index_games-paper_index_games-2026.json)
+cfb_paper_index_games: queued for upload (01797243179442464700-65444-cfb_paper_index_games-paper_index_games-2026.json)
 
 === paper_index_games: 0 failures ===
-===== step paper_index_games: end rc=0 (5s)
------ step cfb_schedules: start 07:35:00 (after: schedules)
-===== step adv_specialists: rc=0 in 35s -- its output:
+===== step paper_index_games: end rc=0 (4s)
+----- step cfb_schedules: start 10:13:00 (after: schedules)
+===== step adv_specialists: rc=0 in 33s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 adv_specialists 2026: 8307 rows from 970 games
-espn_cfb_adv_specialists: queued for upload (01797233701752433900-71424-espn_cfb_adv_specialists-adv_specialists-2026.json)
-===== step adv_specialists: end rc=0 (35s)
------ step matchup_features: start 07:35:02 (after: pbp)
-===== step cfb_schedules: rc=0 in 21s -- its output:
+espn_cfb_adv_specialists: queued for upload (01797243187528457800-89180-espn_cfb_adv_specialists-adv_specialists-2026.json)
+===== step adv_specialists: end rc=0 (33s)
+----- step matchup_features: start 10:13:08 (after: pbp)
+===== step cfb_schedules: rc=0 in 16s -- its output:
   cfb_schedules 2026: 3849 rows, 43 cols, fbs_game=815, fbs_participant=942, unplayed=0, ranked_sides=328
 
 === cfb_schedules: 0 failures ===
-===== step cfb_schedules: end rc=0 (21s)
------ step team_tendencies: start 07:35:21 (after: pbp cfb_schedules)
-===== step team_tendencies: rc=0 in 91s -- its output:
+===== step cfb_schedules: end rc=0 (16s)
+----- step team_tendencies: start 10:13:16 (after: pbp cfb_schedules)
+===== step team_tendencies: rc=0 in 78s -- its output:
   pos_team: 100.0% of rows resolved to a team name
 team_tendencies 2026: 243 rows from 970 games
-espn_cfb_team_tendencies: queued for upload (01797233810946084300-49692-espn_cfb_team_tendencies-team_tendencies-2026.json)
-===== step team_tendencies: end rc=0 (91s)
------ step coach_tendencies: start 07:36:52 (after: pbp cfb_schedules coaches)
-===== step coach_tendencies: rc=0 in 89s -- its output:
+espn_cfb_team_tendencies: queued for upload (01797243272673651500-47776-espn_cfb_team_tendencies-team_tendencies-2026.json)
+===== step team_tendencies: end rc=0 (78s)
+----- step coach_tendencies: start 10:14:34 (after: pbp cfb_schedules coaches)
+===== step coach_tendencies: rc=0 in 80s -- its output:
   coaches: 138 attributed team-seasons for 2026
   pos_team: 100.0% of rows resolved to a team name
 coach_tendencies 2026: 138 rows from 970 games
-espn_cfb_coach_tendencies: queued for upload (01797233900010353600-8000-espn_cfb_coach_tendencies-coach_tendencies-2026.json)
-===== step coach_tendencies: end rc=0 (89s)
------ step summaries: start 07:38:21 (after: pbp cfb_schedules cfb_rosters player_box)
-===== step summaries: rc=0 in 24s -- its output:
+espn_cfb_coach_tendencies: queued for upload (01797243353012872700-60792-espn_cfb_coach_tendencies-coach_tendencies-2026.json)
+===== step coach_tendencies: end rc=0 (80s)
+----- step summaries: start 10:15:54 (after: pbp cfb_schedules cfb_rosters player_box)
+===== step summaries: rc=0 in 23s -- its output:
   !! 2026: 1 of 775 games have an implausible mean EPA/play (|mean| > 0.5) -- suspect corrupt end-state yardlines; worst +0.66 in game 401860911
-espn_cfb_percentiles: queued for upload (01797233921982940800-9692-espn_cfb_percentiles-percentiles-2026.json)
+espn_cfb_percentiles: queued for upload (01797243374656353600-79652-espn_cfb_percentiles-percentiles-2026.json)
 [summaries 2026] percentiles: 99 rows
-espn_cfb_team_summaries: queued for upload (01797233922575078200-9692-espn_cfb_team_summaries-team_summaries-2026.json)
+espn_cfb_team_summaries: queued for upload (01797243374991295200-79652-espn_cfb_team_summaries-team_summaries-2026.json)
 [summaries 2026] team_summaries: 138 rows
-espn_cfb_passing: queued for upload (01797233922791303500-9692-espn_cfb_passing-passing-2026.json)
+espn_cfb_passing: queued for upload (01797243375069308300-79652-espn_cfb_passing-passing-2026.json)
 [summaries 2026] passing: 541 rows
-espn_cfb_rushing: queued for upload (01797233922944186900-9692-espn_cfb_rushing-rushing-2026.json)
+espn_cfb_rushing: queued for upload (01797243375220220600-79652-espn_cfb_rushing-rushing-2026.json)
 [summaries 2026] rushing: 1579 rows
-espn_cfb_receiving: queued for upload (01797233923167054900-9692-espn_cfb_receiving-receiving-2026.json)
+espn_cfb_receiving: queued for upload (01797243375482786700-79652-espn_cfb_receiving-receiving-2026.json)
 [summaries 2026] receiving: 2319 rows
-cfb_league_averages: queued for upload (01797233923250156800-9692-cfb_league_averages-league_averages-2026.json)
+cfb_league_averages: queued for upload (01797243375505129000-79652-cfb_league_averages-league_averages-2026.json)
 [summaries 2026] league_averages: 895 rows
-===== step summaries: end rc=0 (24s)
------ step adjustment_ledger: start 07:38:45 (after: pbp cfb_schedules)
-===== step matchup_features: rc=0 in 431s -- its output:
+===== step summaries: end rc=0 (23s)
+----- step adjustment_ledger: start 10:16:17 (after: pbp cfb_schedules)
+===== step matchup_features: rc=0 in 195s -- its output:
   cfb_matchup_features 2026: 1757 rows, 45 cols
-cfb_matchup_features: queued for upload (01797234130850607300-91796-cfb_matchup_features-cfb_matchup_features-2026.json)
+cfb_matchup_features: queued for upload (01797243382131185600-92740-cfb_matchup_features-cfb_matchup_features-2026.json)
 
 === matchup_features: 0 failures ===
-===== step matchup_features: end rc=0 (431s)
------ step adjusted_breakdowns: start 07:42:14 (after: pbp cfb_schedules)
-===== step adjusted_breakdowns: rc=1 in 89s -- its output:
-  FAILED 2026: AssetFetchError: github.com/sportsdataverse/sportsdataverse-data/releases/download/espn_cfb_pbp/play_by_play_2026.parquet: fetch failed after retries: ConnectionError
+===== step matchup_features: end rc=0 (195s)
+----- step adjusted_breakdowns: start 10:16:23 (after: pbp cfb_schedules)
+===== step adjusted_breakdowns: rc=0 in 51s -- its output:
+  adjusted_breakdowns 2026: 138 rows, 133 cols
+cfb_adjusted_breakdowns: queued for upload (01797243431540213800-111232-cfb_adjusted_breakdowns-adjusted_breakdowns-2026.json)
 
-=== adjusted_breakdowns: 1 failures ===
-  2026: AssetFetchError
-::warning ::cfb_data_build adjusted_breakdowns for season 2026 exited with code 1
-===== step adjusted_breakdowns: end rc=1 (89s)
------ step special_teams_phase: start 07:43:43 (after: pbp cfb_schedules)
-===== step adjustment_ledger: rc=0 in 408s -- its output:
-  adjustment_ledger 2026: 1550 rows, 27 cols
-cfb_team_adjustment_ledger: queued for upload (01797234331392719600-113852-cfb_team_adjustment_ledger-adjustment_ledger-2026.json)
-
-=== adjustment_ledger: 0 failures ===
-===== step adjustment_ledger: end rc=0 (408s)
------ step rolling_windows: start 07:45:33 (after: pbp cfb_schedules)
-===== step rolling_windows: rc=0 in 11s -- its output:
-  rolling_windows 2026: 30008 rows, 20 cols
-cfb_rolling_windows: queued for upload (01797234343160658100-93880-cfb_rolling_windows-rolling_windows-2026.json)
-
-=== rolling_windows: 0 failures ===
-===== step rolling_windows: end rc=0 (11s)
------ step ratings_weekly: start 07:45:44 (after: pbp cfb_schedules)
-===== step special_teams_phase: rc=0 in 147s -- its output:
+=== adjusted_breakdowns: 0 failures ===
+===== step adjusted_breakdowns: end rc=0 (51s)
+----- step special_teams_phase: start 10:17:14 (after: pbp cfb_schedules)
+===== step special_teams_phase: rc=0 in 20s -- its output:
   special_teams_phase 2026: 138 rows, 30 cols
-cfb_special_teams_phase: queued for upload (01797234369048191000-89656-cfb_special_teams_phase-special_teams_phase-2026.json)
+cfb_special_teams_phase: queued for upload (01797243452294909700-111912-cfb_special_teams_phase-special_teams_phase-2026.json)
 
 === special_teams_phase: 0 failures ===
-===== step special_teams_phase: end rc=0 (147s)
------ step team_summaries_weekly: start 07:46:10 (after: pbp cfb_schedules cfb_rosters player_box)
-===== step ratings_weekly: rc=0 in 237s -- its output:
+===== step special_teams_phase: end rc=0 (20s)
+----- step rolling_windows: start 10:17:34 (after: pbp cfb_schedules)
+===== step rolling_windows: rc=0 in 19s -- its output:
+  rolling_windows 2026: 30008 rows, 20 cols
+cfb_rolling_windows: queued for upload (01797243471383120600-43928-cfb_rolling_windows-rolling_windows-2026.json)
+
+=== rolling_windows: 0 failures ===
+===== step rolling_windows: end rc=0 (19s)
+----- step ratings_weekly: start 10:17:53 (after: pbp cfb_schedules)
+===== step adjustment_ledger: rc=0 in 163s -- its output:
+  adjustment_ledger 2026: 1550 rows, 27 cols
+cfb_team_adjustment_ledger: queued for upload (01797243539101464700-24144-cfb_team_adjustment_ledger-adjustment_ledger-2026.json)
+
+=== adjustment_ledger: 0 failures ===
+===== step adjustment_ledger: end rc=0 (163s)
+----- step team_summaries_weekly: start 10:19:00 (after: pbp cfb_schedules cfb_rosters player_box)
+===== step ratings_weekly: rc=0 in 223s -- its output:
   cfb_ratings_weekly 2026: 2025 rows, 19 cols, 15 weekly snapshots
-cfb_ratings_weekly: queued for upload (01797234580288997100-11540-cfb_ratings_weekly-cfb_ratings_weekly-2026.json)
+cfb_ratings_weekly: queued for upload (01797243695053712200-112152-cfb_ratings_weekly-cfb_ratings_weekly-2026.json)
 
 === ratings_weekly: 0 failures ===
-===== step ratings_weekly: end rc=0 (237s)
------ step defense_vs_position: start 07:49:41 (after: pbp cfb_schedules cfb_rosters)
-===== step defense_vs_position: rc=0 in 5s -- its output:
+===== step ratings_weekly: end rc=0 (223s)
+----- step defense_vs_position: start 10:21:36 (after: pbp cfb_schedules cfb_rosters)
+===== step defense_vs_position: rc=0 in 6s -- its output:
   defense_vs_position 2026: 970 rows, 25 cols
-cfb_defense_vs_position: queued for upload (01797234585572961800-66756-cfb_defense_vs_position-defense_vs_position-2026.json)
+cfb_defense_vs_position: queued for upload (01797243701265817500-60336-cfb_defense_vs_position-defense_vs_position-2026.json)
 
 === defense_vs_position: 0 failures ===
-===== step defense_vs_position: end rc=0 (5s)
------ step matchup_line: start 07:49:46 (after: pbp)
-===== step team_summaries_weekly: rc=0 in 286s -- its output:
+===== step defense_vs_position: end rc=0 (6s)
+----- step matchup_line: start 10:21:42 (after: pbp)
+===== step team_summaries_weekly: rc=0 in 282s -- its output:
 [summaries 2026] percentiles: 99 rows
 [summaries 2026] team_summaries: 94 rows
 [summaries 2026] passing: 153 rows
@@ -354,17 +352,17 @@ cfb_defense_vs_position: queued for upload (01797234585572961800-66756-cfb_defen
 [summaries 2026] receiving: 2319 rows
 [summaries 2026] league_averages: 895 rows
   cfb_team_summaries_weekly 2026: 2025 rows, 805 cols, 15 weekly snapshots
-cfb_team_summaries_weekly: queued for upload (01797234654557746200-111472-cfb_team_summaries_weekly-cfb_team_summaries_weekly-2026.json)
+cfb_team_summaries_weekly: queued for upload (01797243821188937300-74232-cfb_team_summaries_weekly-cfb_team_summaries_weekly-2026.json)
 
 === team_summaries_weekly: 0 failures ===
-===== step team_summaries_weekly: end rc=0 (286s)
------ step model_pbp: start 07:50:56 (after: pbp)
-===== step model_pbp: rc=0 in 166s -- its output:
-espn_cfb_model_pbp: queued for upload (01797234819705936200-93796-espn_cfb_model_pbp-model_pbp-2026.json)
-2026: {'model_pbp': 160281} (published)
-===== step model_pbp: end rc=0 (166s)
------ step recruiting: start 07:53:43 (after: cfb_rosters player_box)
-===== step recruiting: rc=0 in 102s -- its output:
+===== step team_summaries_weekly: end rc=0 (282s)
+----- step model_pbp: start 10:23:42 (after: pbp)
+===== step model_pbp: rc=0 in 122s -- its output:
+espn_cfb_model_pbp: queued for upload (01797243942941844000-3004-espn_cfb_model_pbp-model_pbp-2026.json)
+2026: {'model_pbp': 0} (published)
+===== step model_pbp: end rc=0 (122s)
+----- step recruiting: start 10:25:45 (after: cfb_rosters player_box)
+===== step recruiting: rc=0 in 68s -- its output:
   cfb_recruits 2026: 4453 rows
 cfb_recruits: 1 unchanged asset(s) skipped, 0 uploaded
 
@@ -379,192 +377,192 @@ cfb_recruits: 1 unchanged asset(s) skipped, 0 uploaded
 cfb_team_portal: 1 unchanged asset(s) skipped, 0 uploaded
 
 === team_portal: 0 failures ===
-===== step recruiting: end rc=0 (102s)
------ step cfb_ratings: start 07:55:25 (after: pbp cfb_schedules)
-===== step cfb_ratings: rc=0 in 33s -- its output:
+===== step recruiting: end rc=0 (68s)
+----- step cfb_ratings: start 10:26:53 (after: pbp cfb_schedules)
+===== step cfb_ratings: rc=0 in 35s -- its output:
 ratings: season=2026 rows=138 -> out\cfb_ratings_step\2026\cfb_ratings_2026.parquet (+csv +rds)
 card: out\cfb_ratings_step\2026\cfb_ratings_card.json
 publish: seasons=1 rows=138 uploaded=4 -> sportsdataverse/sportsdataverse-data:cfb_ratings
-===== step cfb_ratings: end rc=0 (33s)
-===== step matchup_line: rc=0 in 592s -- its output:
+===== step cfb_ratings: end rc=0 (35s)
+===== step matchup_line: rc=0 in 383s -- its output:
 C:\Users\saiem\Documents\GitHub-Data\sdv-dev\cfbfastR-dev\cfbfastR-cfb-data\python\cfb_data_build\matchup_features.py:507: UserWarning: Comparisons with None always result in null. Consider using `.is_null()` or `.is_not_null()`.
   prior = secs.filter(pl.col("play_date") < date)["sec_since_prev"]
   cfb_matchup_line 2026: 779 rows, 268 cols
-cfb_matchup_line: queued for upload (01797235176550882000-36384-cfb_matchup_line-cfb_matchup_line-2026.json)
+cfb_matchup_line: queued for upload (01797244083359408500-54592-cfb_matchup_line-cfb_matchup_line-2026.json)
 
 === matchup_line: 0 failures ===
-===== step matchup_line: end rc=0 (592s)
-===== step qa: rc=0 in 1559s -- its output:
+===== step matchup_line: end rc=0 (383s)
+===== step qa: rc=0 in 1026s -- its output:
 qa 2026: 923 rows from 970 games
-espn_cfb_qa: queued for upload (01797235255365357000-50268-espn_cfb_qa-qa-2026.json)
-===== step qa: end rc=0 (1559s)
-===== step usage: rc=0 in 1821s -- its output:
+espn_cfb_qa: queued for upload (01797244202786234100-4736-espn_cfb_qa-qa-2026.json)
+===== step qa: end rc=0 (1026s)
+===== step usage: rc=0 in 1245s -- its output:
 ::group::adv_player_usage
   pos_team: 100.0% of rows resolved to a team name
 adv_player_usage 2026: 21428 rows from 970 games
-espn_cfb_adv_player_usage: queued for upload (01797234598585568500-115432-espn_cfb_adv_player_usage-adv_player_usage-2026.json)
+espn_cfb_adv_player_usage: queued for upload (01797243750633325800-47468-espn_cfb_adv_player_usage-adv_player_usage-2026.json)
 ::endgroup::
 ::group::adv_position_group_usage
   pos_team: 100.0% of rows resolved to a team name
 adv_position_group_usage 2026: 7404 rows from 970 games
-espn_cfb_adv_position_group_usage: queued for upload (01797234635829663000-115432-espn_cfb_adv_position_group_usage-adv_position_group_usage-2026.json)
+espn_cfb_adv_position_group_usage: queued for upload (01797243788005473400-47468-espn_cfb_adv_position_group_usage-adv_position_group_usage-2026.json)
 ::endgroup::
 ::group::adv_tackles
   def_pos_team: 100.0% of rows resolved to a team name
 adv_tackles 2026: 38158 rows from 970 games
-espn_cfb_adv_tackles: queued for upload (01797234675964264000-115432-espn_cfb_adv_tackles-adv_tackles-2026.json)
+espn_cfb_adv_tackles: queued for upload (01797243827220022800-47468-espn_cfb_adv_tackles-adv_tackles-2026.json)
 ::endgroup::
 ::group::adv_position_group_tackles
   def_pos_team: 100.0% of rows resolved to a team name
 adv_position_group_tackles 2026: 7035 rows from 970 games
-espn_cfb_adv_position_group_tackles: queued for upload (01797234716381656200-115432-espn_cfb_adv_position_group_tackles-adv_position_group_tackles-2026.json)
+espn_cfb_adv_position_group_tackles: queued for upload (01797243862427087500-47468-espn_cfb_adv_position_group_tackles-adv_position_group_tackles-2026.json)
 ::endgroup::
 ::group::adv_team_usage
   pos_team: 100.0% of rows resolved to a team name
 adv_team_usage 2026: 1846 rows from 970 games
-espn_cfb_adv_team_usage: queued for upload (01797234795617746600-115432-espn_cfb_adv_team_usage-adv_team_usage-2026.json)
+espn_cfb_adv_team_usage: queued for upload (01797243896746932300-47468-espn_cfb_adv_team_usage-adv_team_usage-2026.json)
 ::endgroup::
 ::group::adv_drive_scripting
   pos_team: 100.0% of rows resolved to a team name
 adv_drive_scripting 2026: 3692 rows from 970 games
-espn_cfb_adv_drive_scripting: queued for upload (01797234870228460600-115432-espn_cfb_adv_drive_scripting-adv_drive_scripting-2026.json)
+espn_cfb_adv_drive_scripting: queued for upload (01797243931108145600-47468-espn_cfb_adv_drive_scripting-adv_drive_scripting-2026.json)
 ::endgroup::
 ::group::usage_players
   pos_team: 100.0% of rows resolved to a team name
 usage_players 2026: 4671 rows from 970 games
-espn_cfb_usage_players: queued for upload (01797234915654385200-115432-espn_cfb_usage_players-usage_players-2026.json)
+espn_cfb_usage_players: queued for upload (01797243966730760100-47468-espn_cfb_usage_players-usage_players-2026.json)
 ::endgroup::
 ::group::usage_position_groups
   pos_team: 100.0% of rows resolved to a team name
 usage_position_groups 2026: 1115 rows from 970 games
-espn_cfb_usage_position_groups: queued for upload (01797234952750956400-115432-espn_cfb_usage_position_groups-usage_position_groups-2026.json)
+espn_cfb_usage_position_groups: queued for upload (01797244001431093900-47468-espn_cfb_usage_position_groups-usage_position_groups-2026.json)
 ::endgroup::
 ::group::usage_tackles
   def_pos_team: 100.0% of rows resolved to a team name
 usage_tackles 2026: 8991 rows from 970 games
-espn_cfb_usage_tackles: queued for upload (01797234987844800000-115432-espn_cfb_usage_tackles-usage_tackles-2026.json)
+espn_cfb_usage_tackles: queued for upload (01797244036348565600-47468-espn_cfb_usage_tackles-usage_tackles-2026.json)
 ::endgroup::
 ::group::usage_position_group_tackles
   def_pos_team: 100.0% of rows resolved to a team name
 usage_position_group_tackles 2026: 1461 rows from 970 games
-espn_cfb_usage_position_group_tackles: queued for upload (01797235034852767200-115432-espn_cfb_usage_position_group_tackles-usage_position_group_tackles-2026.json)
+espn_cfb_usage_position_group_tackles: queued for upload (01797244070439762100-47468-espn_cfb_usage_position_group_tackles-usage_position_group_tackles-2026.json)
 ::endgroup::
 ::group::usage_teams
   pos_team: 100.0% of rows resolved to a team name
 usage_teams 2026: 243 rows from 970 games
-espn_cfb_usage_teams: queued for upload (01797235070376779100-115432-espn_cfb_usage_teams-usage_teams-2026.json)
+espn_cfb_usage_teams: queued for upload (01797244101874021500-47468-espn_cfb_usage_teams-usage_teams-2026.json)
 ::endgroup::
 ::group::usage_drive_scripting
   pos_team: 100.0% of rows resolved to a team name
 usage_drive_scripting 2026: 486 rows from 970 games
-espn_cfb_usage_drive_scripting: queued for upload (01797235105210634300-115432-espn_cfb_usage_drive_scripting-usage_drive_scripting-2026.json)
+espn_cfb_usage_drive_scripting: queued for upload (01797244142182834300-47468-espn_cfb_usage_drive_scripting-usage_drive_scripting-2026.json)
 ::endgroup::
 ::group::adv_st_kickers
   pos_team: 100.0% of rows resolved to a team name
 adv_st_kickers 2026: 3335 rows from 970 games
-espn_cfb_adv_st_kickers: queued for upload (01797235140213963100-115432-espn_cfb_adv_st_kickers-adv_st_kickers-2026.json)
+espn_cfb_adv_st_kickers: queued for upload (01797244174763629000-47468-espn_cfb_adv_st_kickers-adv_st_kickers-2026.json)
 ::endgroup::
 ::group::adv_st_punters
   pos_team: 100.0% of rows resolved to a team name
 adv_st_punters 2026: 1914 rows from 970 games
-espn_cfb_adv_st_punters: queued for upload (01797235175039658800-115432-espn_cfb_adv_st_punters-adv_st_punters-2026.json)
+espn_cfb_adv_st_punters: queued for upload (01797244203460189900-47468-espn_cfb_adv_st_punters-adv_st_punters-2026.json)
 ::endgroup::
 ::group::adv_st_returners
   pos_team: 100.0% of rows resolved to a team name
 adv_st_returners 2026: 2820 rows from 970 games
-espn_cfb_adv_st_returners: queued for upload (01797235206822567300-115432-espn_cfb_adv_st_returners-adv_st_returners-2026.json)
+espn_cfb_adv_st_returners: queued for upload (01797244230054849300-47468-espn_cfb_adv_st_returners-adv_st_returners-2026.json)
 ::endgroup::
 ::group::adv_st_blocks
   def_pos_team: 100.0% of rows resolved to a team name
 adv_st_blocks 2026: 124 rows from 970 games
-espn_cfb_adv_st_blocks: queued for upload (01797235239165229600-115432-espn_cfb_adv_st_blocks-adv_st_blocks-2026.json)
+espn_cfb_adv_st_blocks: queued for upload (01797244257071742500-47468-espn_cfb_adv_st_blocks-adv_st_blocks-2026.json)
 ::endgroup::
 ::group::adv_st_team
   pos_team: 100.0% of rows resolved to a team name
 adv_st_team 2026: 1846 rows from 970 games
-espn_cfb_adv_st_team: queued for upload (01797235267396218100-115432-espn_cfb_adv_st_team-adv_st_team-2026.json)
+espn_cfb_adv_st_team: queued for upload (01797244283353251000-47468-espn_cfb_adv_st_team-adv_st_team-2026.json)
 ::endgroup::
 ::group::usage_st_kickers
   pos_team: 100.0% of rows resolved to a team name
 usage_st_kickers 2026: 787 rows from 970 games
-espn_cfb_usage_st_kickers: queued for upload (01797235325370925000-115432-espn_cfb_usage_st_kickers-usage_st_kickers-2026.json)
+espn_cfb_usage_st_kickers: queued for upload (01797244308985513400-47468-espn_cfb_usage_st_kickers-usage_st_kickers-2026.json)
 ::endgroup::
 ::group::usage_st_punters
   pos_team: 100.0% of rows resolved to a team name
 usage_st_punters 2026: 324 rows from 970 games
-espn_cfb_usage_st_punters: queued for upload (01797235393538715600-115432-espn_cfb_usage_st_punters-usage_st_punters-2026.json)
+espn_cfb_usage_st_punters: queued for upload (01797244334194315000-47468-espn_cfb_usage_st_punters-usage_st_punters-2026.json)
 ::endgroup::
 ::group::usage_st_returners
   pos_team: 100.0% of rows resolved to a team name
 usage_st_returners 2026: 966 rows from 970 games
-espn_cfb_usage_st_returners: queued for upload (01797235441563403300-115432-espn_cfb_usage_st_returners-usage_st_returners-2026.json)
+espn_cfb_usage_st_returners: queued for upload (01797244359155540800-47468-espn_cfb_usage_st_returners-usage_st_returners-2026.json)
 ::endgroup::
 ::group::usage_st_blocks
   def_pos_team: 100.0% of rows resolved to a team name
 usage_st_blocks 2026: 120 rows from 970 games
-espn_cfb_usage_st_blocks: queued for upload (01797235467885975800-115432-espn_cfb_usage_st_blocks-usage_st_blocks-2026.json)
+espn_cfb_usage_st_blocks: queued for upload (01797244383968058500-47468-espn_cfb_usage_st_blocks-usage_st_blocks-2026.json)
 ::endgroup::
 ::group::usage_st_team
   pos_team: 100.0% of rows resolved to a team name
 usage_st_team 2026: 243 rows from 970 games
-espn_cfb_usage_st_team: queued for upload (01797235494501978900-115432-espn_cfb_usage_st_team-usage_st_team-2026.json)
+espn_cfb_usage_st_team: queued for upload (01797244409163763400-47468-espn_cfb_usage_st_team-usage_st_team-2026.json)
 ::endgroup::
-===== step usage: end rc=0 (1821s)
+===== step usage: end rc=0 (1245s)
 ===== steps (start/end UTC, seconds, rc):
-  coaches                  07:18:16  07:18:33      17s  rc=0
-  cfb_rosters              07:18:16  07:18:50      34s  rc=0
-  crosswalk                07:18:16  07:19:11      55s  rc=0
-  pbp                      07:18:16  07:30:34     738s  rc=0
-  team_box                 07:30:34  07:31:49      75s  rc=0
-  drives                   07:30:34  07:31:50      76s  rc=0
-  player_box               07:30:34  07:31:53      79s  rc=0
-  play_participants        07:30:34  07:32:03      89s  rc=0
-  betting                  07:31:50  07:32:26      36s  rc=0
-  schedules                07:31:53  07:32:29      36s  rc=0
-  linescores               07:32:03  07:32:37      34s  rc=0
-  game_rosters             07:31:49  07:32:44      55s  rc=0
-  injuries                 07:32:29  07:33:04      35s  rc=0
-  adv_team                 07:32:37  07:33:14      37s  rc=0
-  adv_passing              07:32:44  07:33:21      37s  rc=0
-  power_index              07:32:26  07:33:46      80s  rc=0
-  adv_rushing              07:33:04  07:33:58      54s  rc=0
-  adv_receiving            07:33:14  07:34:09      55s  rc=0
-  adv_defensive            07:33:21  07:34:16      55s  rc=0
-  adv_turnover             07:33:46  07:34:27      41s  rc=0
-  adv_drives               07:33:58  07:34:35      37s  rc=0
-  adv_situational          07:34:09  07:34:44      35s  rc=0
-  gamelog                  07:34:44  07:34:50       6s  rc=0
-  adv_defensive_players    07:34:16  07:34:52      36s  rc=0
-  team_opponent_splits     07:34:50  07:34:55       5s  rc=0
-  metric_curves            07:34:52  07:34:57       5s  rc=0
-  paper_index_games        07:34:55  07:35:00       5s  rc=0
-  adv_specialists          07:34:27  07:35:02      35s  rc=0
-  cfb_schedules            07:35:00  07:35:21      21s  rc=0
-  team_tendencies          07:35:21  07:36:52      91s  rc=0
-  coach_tendencies         07:36:52  07:38:21      89s  rc=0
-  summaries                07:38:21  07:38:45      24s  rc=0
-  matchup_features         07:35:02  07:42:13     431s  rc=0
-  adjusted_breakdowns      07:42:14  07:43:43      89s  rc=1
-  adjustment_ledger        07:38:45  07:45:33     408s  rc=0
-  rolling_windows          07:45:33  07:45:44      11s  rc=0
-  special_teams_phase      07:43:43  07:46:10     147s  rc=0
-  ratings_weekly           07:45:44  07:49:41     237s  rc=0
-  defense_vs_position      07:49:41  07:49:46       5s  rc=0
-  team_summaries_weekly    07:46:10  07:50:56     286s  rc=0
-  model_pbp                07:50:56  07:53:42     166s  rc=0
-  recruiting               07:53:43  07:55:25     102s  rc=0
-  cfb_ratings              07:55:25  07:55:58      33s  rc=0
-  matchup_line             07:49:46  07:59:38     592s  rc=0
-  qa                       07:34:57  08:00:56    1559s  rc=0
-  usage                    07:34:35  08:04:56    1821s  rc=0
-season 2026: steps done at 08:04:59; waiting on the upload pool
-===== uploads (pool of 4): exit 1 at 08:05:07 -- its output:
+  coaches                  10:07:37  10:07:43       6s  rc=0
+  cfb_rosters              10:07:37  10:07:52      15s  rc=0
+  crosswalk                10:07:37  10:08:25      48s  rc=0
+  pbp                      10:07:37  10:09:58     141s  rc=0
+  team_box                 10:09:58  10:10:30      32s  rc=0
+  drives                   10:09:58  10:10:30      32s  rc=0
+  player_box               10:09:58  10:10:33      35s  rc=0
+  play_participants        10:09:58  10:10:41      43s  rc=0
+  betting                  10:10:30  10:11:00      30s  rc=0
+  schedules                10:10:33  10:11:03      30s  rc=0
+  linescores               10:10:41  10:11:11      30s  rc=0
+  game_rosters             10:10:30  10:11:19      49s  rc=0
+  injuries                 10:11:03  10:11:33      30s  rc=0
+  adv_team                 10:11:11  10:11:43      32s  rc=0
+  adv_passing              10:11:19  10:11:50      31s  rc=0
+  adv_rushing              10:11:33  10:12:04      31s  rc=0
+  adv_receiving            10:11:43  10:12:15      32s  rc=0
+  power_index              10:11:00  10:12:16      76s  rc=0
+  adv_defensive            10:11:50  10:12:21      31s  rc=0
+  adv_turnover             10:12:04  10:12:35      31s  rc=0
+  adv_drives               10:12:15  10:12:45      30s  rc=0
+  adv_situational          10:12:16  10:12:47      31s  rc=0
+  gamelog                  10:12:47  10:12:51       4s  rc=0
+  adv_defensive_players    10:12:21  10:12:52      31s  rc=0
+  team_opponent_splits     10:12:51  10:12:56       5s  rc=0
+  metric_curves            10:12:53  10:12:57       4s  rc=0
+  paper_index_games        10:12:56  10:13:00       4s  rc=0
+  adv_specialists          10:12:35  10:13:08      33s  rc=0
+  cfb_schedules            10:13:00  10:13:16      16s  rc=0
+  team_tendencies          10:13:16  10:14:34      78s  rc=0
+  coach_tendencies         10:14:34  10:15:54      80s  rc=0
+  summaries                10:15:54  10:16:17      23s  rc=0
+  matchup_features         10:13:08  10:16:23     195s  rc=0
+  adjusted_breakdowns      10:16:23  10:17:14      51s  rc=0
+  special_teams_phase      10:17:14  10:17:34      20s  rc=0
+  rolling_windows          10:17:34  10:17:53      19s  rc=0
+  adjustment_ledger        10:16:17  10:19:00     163s  rc=0
+  ratings_weekly           10:17:53  10:21:36     223s  rc=0
+  defense_vs_position      10:21:36  10:21:42       6s  rc=0
+  team_summaries_weekly    10:19:00  10:23:42     282s  rc=0
+  model_pbp                10:23:42  10:25:44     122s  rc=0
+  recruiting               10:25:45  10:26:53      68s  rc=0
+  cfb_ratings              10:26:53  10:27:28      35s  rc=0
+  matchup_line             10:21:42  10:28:05     383s  rc=0
+  qa                       10:12:57  10:30:03    1026s  rc=0
+  usage                    10:12:45  10:33:30    1245s  rc=0
+season 2026: steps done at 10:33:33; waiting on the upload pool
+===== uploads (pool of 4): exit 0 at 10:33:34 -- its output:
 [upload] espn_cfb_team_box team_box 2026: start
 [upload] espn_cfb_drives drives 2026: start
 espn_cfb_team_box: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_team_box team_box 2026: done in 1.4s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_team_box team_box 2026: done in 1.3s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 espn_cfb_drives: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_drives drives 2026: done in 1.3s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_drives drives 2026: done in 1.4s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_player_box player_box 2026: start
 espn_cfb_player_box: 3 unchanged asset(s) skipped, 0 uploaded
 [upload] espn_cfb_player_box player_box 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
@@ -584,153 +582,161 @@ espn_cfb_linescores: 3 unchanged asset(s) skipped, 0 uploaded
 espn_cfb_game_rosters: 3 unchanged asset(s) skipped, 0 uploaded
 [upload] espn_cfb_game_rosters game_rosters 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_team adv_team 2026: start
+espn_cfb_adv_team: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_team adv_team 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_passing adv_passing 2026: start
-[upload] espn_cfb_adv_team adv_team 2026: done in 15.1s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_adv_passing: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_passing adv_passing 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_adv_rushing adv_rushing 2026: start
+espn_cfb_adv_rushing: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_rushing adv_rushing 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_adv_receiving adv_receiving 2026: start
+espn_cfb_adv_receiving: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_receiving adv_receiving 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_power_index power_index 2026: start
 espn_cfb_power_index: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_power_index power_index 2026: done in 3.0s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
-[upload] espn_cfb_adv_passing adv_passing 2026: done in 25.6s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] espn_cfb_adv_rushing adv_rushing 2026: start
-[upload] espn_cfb_adv_receiving adv_receiving 2026: start
-[upload] espn_cfb_adv_rushing adv_rushing 2026: done in 15.7s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] espn_cfb_power_index power_index 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_defensive adv_defensive 2026: start
 espn_cfb_adv_defensive: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_adv_defensive adv_defensive 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
-[upload] espn_cfb_adv_receiving adv_receiving 2026: done in 15.9s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] espn_cfb_adv_defensive adv_defensive 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_turnover adv_turnover 2026: start
 espn_cfb_adv_turnover: 3 unchanged asset(s) skipped, 0 uploaded
 [upload] espn_cfb_adv_turnover adv_turnover 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_drives adv_drives 2026: start
 espn_cfb_adv_drives: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_adv_drives adv_drives 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_adv_drives adv_drives 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_situational adv_situational 2026: start
+espn_cfb_adv_situational: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_situational adv_situational 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_team_gamelog adv_team_gamelog 2026: start
 [upload] espn_cfb_adv_defensive_players adv_defensive_players 2026: start
+espn_cfb_adv_team_gamelog: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_team_gamelog adv_team_gamelog 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+espn_cfb_adv_defensive_players: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_defensive_players adv_defensive_players 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] cfb_team_opponent_splits team_opponent_splits 2026: start
-[upload] espn_cfb_adv_situational adv_situational 2026: done in 14.1s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+cfb_team_opponent_splits: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] cfb_team_opponent_splits team_opponent_splits 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] cfb_metric_curves metric_curves 2026: start
-[upload] espn_cfb_adv_team_gamelog adv_team_gamelog 2026: done in 15.4s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+cfb_metric_curves: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] cfb_metric_curves metric_curves 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] cfb_paper_index_games paper_index_games 2026: start
-[upload] espn_cfb_adv_defensive_players adv_defensive_players 2026: done in 14.5s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
 [upload] espn_cfb_adv_specialists adv_specialists 2026: start
 espn_cfb_adv_specialists: 3 unchanged asset(s) skipped, 0 uploaded
 [upload] espn_cfb_adv_specialists adv_specialists 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
-[upload] cfb_team_opponent_splits team_opponent_splits 2026: done in 12.4s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] cfb_metric_curves metric_curves 2026: done in 15.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] cfb_paper_index_games paper_index_games 2026: done in 13.0s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] cfb_paper_index_games paper_index_games 2026: done in 13.8s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
 [upload] espn_cfb_team_tendencies team_tendencies 2026: start
-[upload] espn_cfb_team_tendencies team_tendencies 2026: done in 17.8s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_team_tendencies: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_team_tendencies team_tendencies 2026: done in 0.8s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_coach_tendencies coach_tendencies 2026: start
-[upload] espn_cfb_coach_tendencies coach_tendencies 2026: done in 16.2s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_coach_tendencies: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_coach_tendencies coach_tendencies 2026: done in 0.8s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_percentiles percentiles 2026: start
 [upload] espn_cfb_team_summaries team_summaries 2026: start
 [upload] espn_cfb_passing passing 2026: start
 [upload] espn_cfb_rushing rushing 2026: start
-[upload] espn_cfb_percentiles percentiles 2026: done in 20.7s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_percentiles: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_percentiles percentiles 2026: done in 0.9s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_receiving receiving 2026: start
-[upload] espn_cfb_team_summaries team_summaries 2026: done in 23.1s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] espn_cfb_passing passing 2026: done in 14.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
 [upload] cfb_league_averages league_averages 2026: start
-[upload] espn_cfb_rushing rushing 2026: done in 23.8s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] espn_cfb_passing passing 2026: done in 25.2s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] cfb_league_averages league_averages 2026: done in 32.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] espn_cfb_receiving receiving 2026: done in 35.6s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] espn_cfb_rushing rushing 2026: done in 15.5s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
 [upload] cfb_matchup_features cfb_matchup_features 2026: start
-::warning ::upload of 01797234130850607300-91796-cfb_matchup_features-cfb_matchup_features-2026.json failed: StalePinError("cannot read main's uv.lock via gh: error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com")
-Traceback (most recent call last):
-  File "C:\Users\saiem\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\concurrent\futures\thread.py", line 86, in run
-    result = ctx.run(self.task)
-  File "C:\Users\saiem\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\Lib\concurrent\futures\thread.py", line 73, in run
-    return fn(*args, **kwargs)
-  File "C:\Users\saiem\Documents\GitHub-Data\sdv-dev\cfbfastR-dev\cfbfastR-cfb-data\python\cfb_data_build\upload_pool.py", line 43, in _publish
-    res = publish_dataset(spec, d["season"], base=d["base"], repos=d["repos"])
-  File "C:\Users\saiem\Documents\GitHub-Data\sdv-dev\cfbfastR-dev\cfbfastR-cfb-data\python\cfb_data_build\publish.py", line 579, in publish_dataset
-    require_current_pin()
-    ~~~~~~~~~~~~~~~~~~~^^
-  File "C:\Users\saiem\Documents\GitHub-Data\sdv-dev\cfbfastR-dev\cfbfastR-cfb-data\python\cfb_data_build\pin_guard.py", line 142, in require_current_pin
-    check()
-    ~~~~~^^
-  File "C:\Users\saiem\Documents\GitHub-Data\sdv-dev\cfbfastR-dev\cfbfastR-cfb-data\python\cfb_data_build\pin_guard.py", line 120, in check
-    main = locked_commit(main_lock if main_lock is not None else remote_lock_text())
-                                                                 ~~~~~~~~~~~~~~~~^^
-  File "C:\Users\saiem\Documents\GitHub-Data\sdv-dev\cfbfastR-dev\cfbfastR-cfb-data\python\cfb_data_build\pin_guard.py", line 91, in remote_lock_text
-    raise StalePinError(
-        f"cannot read main's uv.lock via gh: {(proc.stderr or '').strip()[:300]}"
-    )
-cfb_data_build.pin_guard.StalePinError: cannot read main's uv.lock via gh: error connecting to api.github.com
-check your internet connection or https://githubstatus.com
-[upload] cfb_team_adjustment_ledger adjustment_ledger 2026: start
-[upload] cfb_rolling_windows rolling_windows 2026: start
+[upload] espn_cfb_team_summaries team_summaries 2026: done in 15.8s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] espn_cfb_receiving receiving 2026: done in 15.9s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] cfb_league_averages league_averages 2026: done in 15.8s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] cfb_matchup_features cfb_matchup_features 2026: done in 20.2s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] cfb_adjusted_breakdowns adjusted_breakdowns 2026: start
+[upload] cfb_adjusted_breakdowns adjusted_breakdowns 2026: done in 18.1s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
 [upload] cfb_special_teams_phase special_teams_phase 2026: start
-[upload] cfb_team_adjustment_ledger adjustment_ledger 2026: done in 41.6s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] cfb_rolling_windows rolling_windows 2026: done in 35.4s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] cfb_special_teams_phase special_teams_phase 2026: done in 13.6s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] cfb_special_teams_phase special_teams_phase 2026: done in 18.4s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] cfb_rolling_windows rolling_windows 2026: start
+cfb_rolling_windows: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] cfb_rolling_windows rolling_windows 2026: done in 1.2s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] cfb_team_adjustment_ledger adjustment_ledger 2026: start
+[upload] cfb_team_adjustment_ledger adjustment_ledger 2026: done in 14.7s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
 [upload] cfb_ratings_weekly cfb_ratings_weekly 2026: start
 [upload] cfb_defense_vs_position defense_vs_position 2026: start
-[upload] cfb_ratings_weekly cfb_ratings_weekly 2026: done in 13.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] cfb_defense_vs_position defense_vs_position 2026: done in 13.0s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+cfb_defense_vs_position: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] cfb_defense_vs_position defense_vs_position 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] cfb_ratings_weekly cfb_ratings_weekly 2026: done in 15.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
 [upload] espn_cfb_adv_player_usage adv_player_usage 2026: start
-[upload] espn_cfb_adv_player_usage adv_player_usage 2026: done in 21.2s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_adv_player_usage: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_player_usage adv_player_usage 2026: done in 0.9s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_position_group_usage adv_position_group_usage 2026: start
-[upload] espn_cfb_adv_position_group_usage adv_position_group_usage 2026: done in 17.0s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_adv_position_group_usage: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_position_group_usage adv_position_group_usage 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] cfb_team_summaries_weekly cfb_team_summaries_weekly 2026: start
 [upload] espn_cfb_adv_tackles adv_tackles 2026: start
 espn_cfb_adv_tackles: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_adv_tackles adv_tackles 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
-[upload] cfb_team_summaries_weekly cfb_team_summaries_weekly 2026: done in 25.8s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] espn_cfb_adv_tackles adv_tackles 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] cfb_team_summaries_weekly cfb_team_summaries_weekly 2026: done in 28.1s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
 [upload] espn_cfb_adv_position_group_tackles adv_position_group_tackles 2026: start
 espn_cfb_adv_position_group_tackles: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_adv_position_group_tackles adv_position_group_tackles 2026: done in 2.8s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_adv_position_group_tackles adv_position_group_tackles 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_team_usage adv_team_usage 2026: start
-[upload] espn_cfb_model_pbp model_pbp 2026: start
-[upload] espn_cfb_adv_team_usage adv_team_usage 2026: done in 24.9s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] espn_cfb_model_pbp model_pbp 2026: done in 37.5s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_adv_team_usage: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_team_usage adv_team_usage 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_drive_scripting adv_drive_scripting 2026: start
-[upload] espn_cfb_adv_drive_scripting adv_drive_scripting 2026: done in 19.7s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_adv_drive_scripting: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_drive_scripting adv_drive_scripting 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_model_pbp model_pbp 2026: start
+espn_cfb_model_pbp: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_model_pbp model_pbp 2026: done in 0.8s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_players usage_players 2026: start
-[upload] espn_cfb_usage_players usage_players 2026: done in 13.6s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_usage_players: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_usage_players usage_players 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_position_groups usage_position_groups 2026: start
-[upload] espn_cfb_usage_position_groups usage_position_groups 2026: done in 13.0s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_usage_position_groups: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_usage_position_groups usage_position_groups 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_tackles usage_tackles 2026: start
 espn_cfb_usage_tackles: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_usage_tackles usage_tackles 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_usage_tackles usage_tackles 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_position_group_tackles usage_position_group_tackles 2026: start
 espn_cfb_usage_position_group_tackles: 3 unchanged asset(s) skipped, 0 uploaded
 [upload] espn_cfb_usage_position_group_tackles usage_position_group_tackles 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] cfb_matchup_line cfb_matchup_line 2026: start
+cfb_matchup_line: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] cfb_matchup_line cfb_matchup_line 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_teams usage_teams 2026: start
-[upload] espn_cfb_usage_teams usage_teams 2026: done in 12.5s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_usage_teams: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_usage_teams usage_teams 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_drive_scripting usage_drive_scripting 2026: start
-[upload] espn_cfb_usage_drive_scripting usage_drive_scripting 2026: done in 12.8s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_usage_drive_scripting: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_usage_drive_scripting usage_drive_scripting 2026: done in 0.8s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_st_kickers adv_st_kickers 2026: start
-[upload] espn_cfb_adv_st_kickers adv_st_kickers 2026: done in 13.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_adv_st_kickers: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_st_kickers adv_st_kickers 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_qa qa 2026: start
 [upload] espn_cfb_adv_st_punters adv_st_punters 2026: start
 espn_cfb_adv_st_punters: 3 unchanged asset(s) skipped, 0 uploaded
 [upload] espn_cfb_adv_st_punters adv_st_punters 2026: done in 0.7s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
-[upload] cfb_matchup_line cfb_matchup_line 2026: start
-[upload] cfb_matchup_line cfb_matchup_line 2026: done in 16.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+[upload] espn_cfb_qa qa 2026: done in 13.1s, uploaded {'sportsdataverse/sportsdataverse-data': 4}
 [upload] espn_cfb_adv_st_returners adv_st_returners 2026: start
-[upload] espn_cfb_adv_st_returners adv_st_returners 2026: done in 14.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_adv_st_returners: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_st_returners adv_st_returners 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_adv_st_blocks adv_st_blocks 2026: start
 espn_cfb_adv_st_blocks: 3 unchanged asset(s) skipped, 0 uploaded
 [upload] espn_cfb_adv_st_blocks adv_st_blocks 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
-[upload] espn_cfb_qa qa 2026: start
 [upload] espn_cfb_adv_st_team adv_st_team 2026: start
-[upload] espn_cfb_qa qa 2026: done in 12.4s, uploaded {'sportsdataverse/sportsdataverse-data': 4}
-[upload] espn_cfb_adv_st_team adv_st_team 2026: done in 14.6s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_adv_st_team: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_adv_st_team adv_st_team 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_st_kickers usage_st_kickers 2026: start
-[upload] espn_cfb_usage_st_kickers usage_st_kickers 2026: done in 21.1s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_usage_st_kickers: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_usage_st_kickers usage_st_kickers 2026: done in 1.3s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_st_punters usage_st_punters 2026: start
 espn_cfb_usage_st_punters: 3 unchanged asset(s) skipped, 0 uploaded
-[upload] espn_cfb_usage_st_punters usage_st_punters 2026: done in 1.3s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] espn_cfb_usage_st_punters usage_st_punters 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_st_returners usage_st_returners 2026: start
-[upload] espn_cfb_usage_st_returners usage_st_returners 2026: done in 12.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
+espn_cfb_usage_st_returners: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_usage_st_returners usage_st_returners 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_st_blocks usage_st_blocks 2026: start
 espn_cfb_usage_st_blocks: 3 unchanged asset(s) skipped, 0 uploaded
 [upload] espn_cfb_usage_st_blocks usage_st_blocks 2026: done in 0.6s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
 [upload] espn_cfb_usage_st_team usage_st_team 2026: start
-[upload] espn_cfb_usage_st_team usage_st_team 2026: done in 12.3s, uploaded {'sportsdataverse/sportsdataverse-data': 3}
-[upload] pool: 62 dataset(s) published, 1 failed
-::error ::upload failed: 01797234130850607300-91796-cfb_matchup_features-cfb_matchup_features-2026.json
-::warning ::season 2026: upload pool exited 1 with 0 queued upload(s) never run
+espn_cfb_usage_st_team: 3 unchanged asset(s) skipped, 0 uploaded
+[upload] espn_cfb_usage_st_team usage_st_team 2026: done in 0.5s, uploaded {'sportsdataverse/sportsdataverse-data': 0}
+[upload] pool: 64 dataset(s) published, 0 failed
 pin_guard: sportsdataverse-py a497d2f45d matches this checkout's and main's uv.lock
 forbid AI co-author trailers (SDV policy)................................Passed
 pushed: CFB Data Updated (Start: 2026 End: 2026) (attempt 1)

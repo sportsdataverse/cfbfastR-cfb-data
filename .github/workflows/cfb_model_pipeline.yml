@@ -127,8 +127,9 @@ jobs:
         run: uv sync --group figures --group gam --group pregame-wp
 
       # ---- train the model suite on the full 2004-present history ----
+      # cfb-raw also holds 2001-2003 finals; the era buckets start at 2004 (constants.FIRST_TRAIN_SEASON)
       - name: Ingest PBP training frame
-        run: uv run python -m cfb_model_build.model_training ingest --final-dir "$FINAL_DIR" --out artifacts/pbp_full.parquet
+        run: uv run python -m cfb_model_build.model_training ingest --final-dir "$FINAL_DIR" --out artifacts/pbp_full.parquet --seasons $(seq 2004 "$(date +%Y)")
 
       # ids + the exact engineered feature matrix per model; docs/models/deepdive.qmd reads these
       - name: Export per-model analysis frames

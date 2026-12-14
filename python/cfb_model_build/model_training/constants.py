@@ -75,10 +75,12 @@ QBR_NROUNDS = 45  # matches shipped qbr_model.ubj tree count
 # (matches the fourth_down ordinal era exactly):
 #   0: 2004-2006   1: 2007-2013   2: 2014-2020   3: 2021+.
 ERA_BOUNDS: tuple[int, int, int] = (2006, 2013, 2020)
+# First season the models train on: cfb-raw also holds 2001-2003 finals, which have no era bucket.
+FIRST_TRAIN_SEASON = 2004
 
 # --- One-hot CFB rule-era dummies (era-experiment encoding) ---------------------
 # nflfastR-style 0/1 dummy columns derived from ERA_BOUNDS (one column per bucket).
-# CFB data starts in 2004, so there is no pre-2004 bucket — len(ERA_BOUNDS)+1 = 4
+# Training starts at FIRST_TRAIN_SEASON (2004), so there is no pre-2004 bucket — len(ERA_BOUNDS)+1 = 4
 # columns era0..era3. This is the encoding evaluated by era_experiment.py; the
 # ordinal `era` factor (above) remains the shipped FG/xPass/two-pt/fourth-down
 # convention until a one-hot retrain is promoted.

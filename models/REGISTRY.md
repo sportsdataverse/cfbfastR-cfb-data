@@ -242,8 +242,13 @@ trained nowhere in this repo, so its record is this paragraph.
   build is structural only: stage 67 errors when sdv-py's 98% keep-floor warning fires (it
   fires on no committed season 2004-2026), and a full-season summaries build errors when no
   team matches a scored game.
-- **Last retrain:** 2026-09-07 per the sdv-py module docstring (the oracle fixture's
-  `fitted_at`, 2026-09-15, is its regeneration with the same weights).
-- **Cadence:** frozen, and a refit is due (the weights predate the pbp rebuild). A refit is a
-  Game on Paper fit, the sdv-py port, a pin bump here, then a republish of all three tags for
-  2004-2026.
+- **Last retrain:** 2026-12-14, on the rev 23 `espn_cfb_pbp` (game-on-paper-app #574 / #848,
+  ported in sdv-py #1661, `caa538d4`): train 2016-2023 (6,657 games), holdout 2024-2025 (1,902).
+  Gates: Brier 0.0668 < 0.09, resolution 0.1651, reliability 0.0008, paired against EPA-only
+  -0.0263 (se 0.0042; EPA-only 0.0930). Against the 2026-09-07 weights on the same holdout it is
+  a tie (Brier 0.0668 vs 0.0669, paired 95% CI [-0.0007, +0.0005]); it ships so the weights are
+  fitted on the rows this repo publishes. Seasons 2004-2015 with the refit weights score
+  0.075-0.100: over 0.09 in 2005, 2006, 2007, 2009, 2011 and 2013. The bullets above describe the
+  2026-09-07 fit. The EP model's card lists 2004-2026, so the holdout is still not fully clean.
+- **Cadence:** after each season's final pbp republish. A refit is a Game on Paper fit, the
+  sdv-py port, a pin bump here, then a republish of all three tags for 2004-2026.

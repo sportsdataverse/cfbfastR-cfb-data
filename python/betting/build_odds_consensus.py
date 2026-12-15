@@ -20,19 +20,17 @@ Usage::
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import polars as pl
 
+from betting._paths import legacy_data_root, raw_root, require
 from cfb_model_build.model_training.spread_backfill import load_consensus_spreads
 
-_ROOT = Path(__file__).resolve().parents[4]  # .../sdv-dev
-ODDS = _ROOT / "cfbfastR-dev/cfbfastR-data/betting/parquet/cfb_line_odds.parquet"
-OUT = _ROOT / "cfbfastR-dev/cfbfastR-cfb-raw/cfb/odds_consensus.parquet"
+ODDS = legacy_data_root() / "betting/parquet/cfb_line_odds.parquet"
+OUT = raw_root() / "cfb/odds_consensus.parquet"
 
 
 def build() -> dict:
-    cons = load_consensus_spreads(str(ODDS))  # [game_id, home_spread, over_under]
+    cons = load_consensus_spreads(str(require(ODDS, "CFBFASTR_DATA_ROOT")))  # [game_id, home_spread, over_under]
     out = (
         cons.filter(pl.col("home_spread").is_not_null())
         .with_columns(
@@ -55,7 +53,7 @@ def build() -> dict:
         )
         .unique(subset="game_id")
     )
-    OUT.parent.mkdir(parents=True, exist_ok=True)
+    require(OUT.parent, "CFB_RAW_ROOT")  # the raw checkout's cfb/: never create it under a wrong root
     out.write_parquet(OUT)
     summary = {
         "games": len(out),

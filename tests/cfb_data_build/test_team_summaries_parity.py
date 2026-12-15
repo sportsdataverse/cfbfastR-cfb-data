@@ -349,8 +349,14 @@ def test_team_summaries_parity(
     # C4: Python leaves a null metric, or a column that is all-null or constant,
     # unranked where R's na.last ranked it, so R's rank is not compared there
     got, oracle = got.sort(keys), oracle.sort(keys)
+    # ACC-2026-0340 C13: Python ranks ties at the min (1, 2, 2, 4) where R averaged
+    # them, so R's rank is compared re-ranked "min" -- same order, same ties
     oracle = oracle.with_columns(
-        pl.when(got[c].is_not_null()).then(pl.col(c)).alias(c)
+        pl.when(got[c].is_not_null())
+        .then(pl.col(c))
+        .rank(method="min")
+        .cast(pl.Float64)
+        .alias(c)
         for c in got.columns
         if c.endswith("_rank") and c in oracle.columns
     )

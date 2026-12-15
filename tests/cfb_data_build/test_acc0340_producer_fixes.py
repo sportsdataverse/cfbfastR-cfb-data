@@ -1,0 +1,130 @@
+"""ACC-2026-0340 producer fixes on real release rows (C12 conference, C13 min ranks, C14/C15 drive points).
+
+Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data releases:
+
+* ``acc0340_pbp_2022.parquet``: every column of ``espn_cfb_pbp`` ``play_by_play_2022``
+  (asset updated 2026-12-14T12:29Z) for game 401403867, Florida State vs LSU at the
+  Superdome. The pbp lists LSU (99) as home, the schedule Florida State (52).
+  ``acc0340_schedule_2022.parquet`` is its ``cfb_schedules_2022`` row (2026-10-28T09:08Z).
+* ``acc0340_pbp_2025.parquet``: every column of ``play_by_play_2025`` (2026-12-14T10:44Z)
+  for games 401757224 and 401754523, with their ``cfb_schedules_2025`` rows
+  (2026-10-27T21:08Z) in ``acc0340_schedule_2025.parquet``. Drive 40175722411 is ESPN
+  "TD" whose touchdown is an interception return by the defense; drive 40175452311 is
+  "END OF HALF" over a made field goal.
+* ``acc0340_ranks_2025.parquet``: ``team_id`` and two tied metrics with their released
+  ``_rank`` from ``espn_cfb_team_summaries`` ``cfb_team_summaries_2025`` (2026-12-15T03:33Z),
+  still on the average method: 70 and 54 x.5 ranks.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import polars as pl
+import pytest
+from cfb_data_build.summaries_input import prepare_plays_input
+from cfb_data_build.team_summaries import (
+    _build_schools,
+    _drive_owners,
+    _drive_points,
+    _pct,
+    _rank,
+    add_derived_metrics,
+)
+
+_FIX = Path(__file__).parent / "fixtures"
+_FLAGS = ["drive_off_td", "drive_fg_made", "drive_def_td"]
+
+
+def _plays(season: int) -> pl.DataFrame:
+    return add_derived_metrics(
+        prepare_plays_input(
+            pl.read_parquet(_FIX / f"acc0340_pbp_{season}.parquet"),
+            pl.read_parquet(_FIX / f"acc0340_schedule_{season}.parquet"),
+            season,
+        )
+    )
+
+
+# --- C12: a neutral site must not hand a team its opponent's conference -------------
+
+
+def test_neutral_site_conference_is_each_teams_own():
+    # cfb_groups rows for the two teams (only fbs_class reads them)
+    groups = pl.DataFrame(
+        {
+            "season": [2022, 2022],
+            "team_id": ["52", "99"],
+            "team_id_source": ["espn", "espn"],
+            "subdivision_id": ["cfb:fbs", "cfb:fbs"],
+            "conference_id": ["cfb:acc", "cfb:sec"],
+        }
+    )
+    schools = _build_schools(_plays(2022), 2022, groups)
+    got = dict(zip(schools["pos_team_id"], schools["pos_team_conference"]))
+    # published before the fix: Florida State "SEC", LSU "ACC"
+    assert got == {"52": "ACC", "99": "SEC"}
+    divisions = dict(zip(schools["pos_team_id"], schools["pos_team_division"]))
+    assert divisions == {"52": "fbs", "99": "fbs"}
+
+
+# --- C14 / C15: a drive is scored from its plays where ESPN's label misleads -----------
+
+
+def _drive_table(plays: pl.DataFrame) -> pl.DataFrame:
+    p = plays.join(_drive_owners(plays), on="drive_id", how="left").filter(
+        pl.col("drive_id").is_not_null()
+    )
+    own = pl.col("pos_team_id") == pl.col("_drive_owner")
+    return p.group_by("drive_id").agg(
+        res=pl.col("drive.result").first(),
+        new=_drive_points(own, p),
+        old=_drive_points(own, p.drop(_FLAGS)),
+    )
+
+
+@pytest.fixture(scope="module")
+def drives_2025() -> pl.DataFrame:
+    return _drive_table(_plays(2025))
+
+
+def test_a_defensive_touchdown_is_not_the_offenses_drive_points(drives_2025):
+    row = drives_2025.filter(pl.col("drive_id") == "40175722411").row(0, named=True)
+    # the label alone gave the team that threw the pick-six 7
+    assert (row["res"], row["old"], row["new"]) == ("TD", 7.0, 0.0)
+
+
+def test_a_field_goal_under_a_clock_label_scores_three(drives_2025):
+    row = drives_2025.filter(pl.col("drive_id") == "40175452311").row(0, named=True)
+    assert (row["res"], row["old"], row["new"]) == ("END OF HALF", 0.0, 3.0)
+
+
+def test_every_other_drive_keeps_its_label_points(drives_2025):
+    moved = drives_2025.filter(pl.col("new") != pl.col("old"))
+    assert sorted(moved["drive_id"]) == ["40175452311", "40175722411"]
+    # and the ordinary scores are still on the board
+    assert drives_2025.filter(pl.col("res") == "TD")["new"].sum() > 0
+    assert drives_2025.filter(pl.col("res") == "FG")["new"].min() == 3.0
+
+
+# --- C13: `_rank` ties share the best place; the percentile keeps the mid-rank ---------
+
+
+@pytest.mark.parametrize(
+    "metric,descending", [("turnovers_off", False), ("drivesgame_off", True)]
+)
+def test_rank_ties_take_the_min_rank(metric, descending):
+    t = pl.read_parquet(_FIX / "acc0340_ranks_2025.parquet")
+    released = t[f"{metric}_rank"]
+    assert (released % 1 != 0).any(), "the fixture must hold ties"
+    out = t.select(metric, _rank(metric, descending=descending).alias(f"{metric}_rank"))
+    # same order as the release, ties at the best place: no x.5 left
+    assert (
+        out[f"{metric}_rank"].to_list()
+        == released.rank("min").cast(pl.Float64).to_list()
+    )
+    assert (out[f"{metric}_rank"] % 1 == 0).all()
+    # the percentile beside it is unchanged: still read at the released mid-rank
+    n = t[metric].is_not_null().sum()
+    want = (100 * (n + 1 - released) / (n + 1)).to_list()
+    assert out.select(_pct(metric).alias("p"))["p"].to_list() == pytest.approx(want)

@@ -259,16 +259,24 @@ def drive_scoring(df: pl.DataFrame) -> pl.DataFrame:
         else pl.lit(False)
     )
     td = flag("td_play")
+    # the release flags an offense that recovers its OWN fumble in the end zone as a
+    # defensive score (Georgia-Tennessee 2018, drive 4010122952): the play type decides
+    ptype = next((c for c in ("play_type", "type.text") if c in df.columns), None)
+    own = (
+        pl.col(ptype).cast(pl.Utf8).str.contains("(Own)", literal=True).fill_null(False)
+        if ptype
+        else pl.lit(False)
+    )
     d = df.filter(pl.col("drive_id").is_not_null())
     return (
         d.group_by("drive_id", "pos_team_id")
         .agg(
-            drive_off_td=(td & flag("offense_score_play")).any(),
+            drive_off_td=(td & (flag("offense_score_play") | own)).any(),
             drive_fg_made=flag("fg_made").any(),
         )
         .join(
             d.group_by("drive_id").agg(
-                drive_def_td=(td & flag("defense_score_play")).any()
+                drive_def_td=(td & flag("defense_score_play") & ~own).any()
             ),
             on="drive_id",
             how="left",

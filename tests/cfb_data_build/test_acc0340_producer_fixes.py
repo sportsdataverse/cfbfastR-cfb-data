@@ -11,6 +11,8 @@ Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data 
   (2026-10-27T21:08Z) in ``acc0340_schedule_2025.parquet``. Drive 40175722411 is ESPN
   "TD" whose touchdown is an interception return by the defense; drive 40175452311 is
   "END OF HALF" over a made field goal.
+* ``acc0340_own_recovery_td_2018.parquet``: the scoring-flag columns of ``play_by_play_2018``
+  (2026-12-14) for game 401012295, Georgia vs Tennessee.
 * ``acc0340_ranks_2025.parquet``: ``team_id`` and two tied metrics with their released
   ``_rank`` from ``espn_cfb_team_summaries`` ``cfb_team_summaries_2025`` (2026-12-15T03:33Z),
   still on the average method: 70 and 54 x.5 ranks.
@@ -22,7 +24,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from cfb_data_build.summaries_input import prepare_plays_input
+from cfb_data_build.summaries_input import drive_scoring, prepare_plays_input
 from cfb_data_build.team_summaries import (
     _build_schools,
     _drive_owners,
@@ -109,6 +111,19 @@ def test_a_defensive_touchdown_is_not_the_offenses_drive_points(drives_2025):
 def test_a_field_goal_under_a_clock_label_scores_three(drives_2025):
     row = drives_2025.filter(pl.col("drive_id") == "40175452311").row(0, named=True)
     assert (row["res"], row["old"], row["new"]) == ("END OF HALF", 0.0, 3.0)
+
+
+def test_an_own_fumble_recovered_for_a_touchdown_is_the_offenses():
+    # Georgia-Tennessee 2018, drive 4010122952 ("TD"): Fromm sacked, Nauta recovers in
+    # the end zone. The release flags it a DEFENSIVE score; the play type is the
+    # offense's, so the drive keeps its 7 (10 such plays 2004-2026)
+    g = pl.read_parquet(_FIX / "acc0340_own_recovery_td_2018.parquet").with_columns(
+        pl.col("drive.id").alias("drive_id"), pl.col("pos_team_id").cast(pl.Utf8)
+    )
+    row = drive_scoring(g).filter(
+        (pl.col("drive_id") == "4010122952") & (pl.col("pos_team_id") == "61")
+    )
+    assert row.select("drive_off_td", "drive_def_td").row(0) == (True, False)
 
 
 def test_a_drive_with_no_label_scores_from_its_plays():

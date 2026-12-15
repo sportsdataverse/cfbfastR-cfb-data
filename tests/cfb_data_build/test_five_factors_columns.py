@@ -325,6 +325,8 @@ def test_special_teams_turnovers_survive_the_scrimmage_filter():
     sched = pl.DataFrame(
         {
             "game_id": ["g1", "g2"],
+            "home_id": [1, 1],
+            "away_id": [2, 2],
             "home_division": ["fbs", "fbs"],
             "away_division": ["fbs", "fbs"],
         }

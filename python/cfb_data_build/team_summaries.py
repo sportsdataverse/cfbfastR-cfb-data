@@ -54,12 +54,8 @@ _SCORING_OPP_YARDS_TO_GOAL = 40
 #: spell the outcomes out -- "RUSHING TD", "PASSING TD", "FG GOOD", "MADE FG",
 #: and 2004 has no plain "TD"/"FG" drive at all -- so a "TD"/"FG"-only match
 #: scores those seasons at zero. Return TDs ("INT TD", "PUNT RETURN TD", ...)
-#: are the other team's points: 0 here.
-#:
-#: Known ceiling: a drive whose result is a clock or data label rather than an
-#: outcome scores 0 even when it ended in a field goal -- over 2004-2025 that is
-#: 618 "END OF HALF", 444 "Not provided" and 127 "END OF GAME" drives. Scoring
-#: them needs the drive's plays, not its label.
+#: are the other team's points: 0 here. Where the label misleads, the drive's
+#: plays decide instead (:func:`_drive_points`).
 _DRIVE_POINTS: dict[str, float] = {
     "TD": 7.0,
     "RUSHING TD": 7.0,
@@ -70,6 +66,58 @@ _DRIVE_POINTS: dict[str, float] = {
     "FG GOOD": 3.0,
     "MADE FG": 3.0,
 }
+#: ESPN drive labels that name the clock, an overtime possession or a missing value,
+#: not the outcome (every such label in the 2004-2026 releases). A drive under one is
+#: scored from its plays: until 2026-12 they all scored 0, so a field goal as the half
+#: ran out was worth nothing (C15).
+_CLOCK_LABELS = (
+    "END OF HALF",
+    "END OF GAME",
+    "END OF QUARTER",
+    "END OF 4TH QUARTER",
+    "END OF HALF TD",
+    "END OF GAME TD",
+    "POSSESSION (FOR OT DRIVES)",
+    "POSSESSION (FOR OT DRIVES) TD",
+    "UNKNOWN",
+    "Not provided",
+)
+
+
+def _drive_points(own: pl.Expr, plays: pl.DataFrame) -> pl.Expr:
+    """A drive's points for its owner (an aggregation over the drive's snaps).
+
+    ESPN's ``drive.result`` label, except where it misleads and the plays
+    (:func:`cfb_data_build.summaries_input.drive_scoring`) decide:
+
+    * a clock or data label (:data:`_CLOCK_LABELS`): 7 for the owner's touchdown,
+      3 for its field goal, else 0;
+    * an offensive TD label on a drive whose only touchdown was the DEFENSE's (a
+      pick-six filed under the passer's "TD" drive): 0, not 7 to the team that
+      gave it up (C14: 15 FBS drives in 2025).
+
+    Without the play flags (an R-captured frame) the label alone scores.
+    """
+    label = pl.col("drive.result").first()
+    points = label.replace_strict(_DRIVE_POINTS, default=0.0, return_dtype=pl.Float64)
+    if not {"drive_off_td", "drive_fg_made", "drive_def_td"} <= set(plays.columns):
+        return points
+    off_td = pl.col("drive_off_td").filter(own).any()
+    from_plays = (
+        pl.when(off_td)
+        .then(7.0)
+        .when(pl.col("drive_fg_made").filter(own).any())
+        .then(3.0)
+        .otherwise(0.0)
+    )
+    defense_td = pl.col("drive_def_td").fill_null(False).any()
+    return (
+        pl.when(label.is_null() | label.is_in(_CLOCK_LABELS))
+        .then(from_plays)
+        .when((points == 7.0) & defense_td & ~off_td)
+        .then(0.0)
+        .otherwise(points)
+    )
 
 
 #: Connelly's average point value of a turnover, the scale ``adv_turnover``'s
@@ -185,8 +233,13 @@ POWER_SUCCESS_MIN_ATTEMPTS = 2
 
 
 def _rank(col: str, *, descending: bool) -> pl.Expr:
-    """R ``rank()`` with average ties (``rank(-x)`` -> descending=True), but NULL
-    wherever a rank would say nothing.
+    """Competition rank (``min`` ties: 1, 2, 2, 4; ``rank(-x)`` -> descending=True),
+    NULL wherever a rank would say nothing.
+
+    Ties share the best place, as a leaderboard prints them (C13). Until 2026-12
+    this was R's default ``average`` (two teams tied for 6th both 6.5), which no
+    reader can print as a place. The percentiles beside it keep the mid-rank
+    (:func:`_pct`, :func:`_attach_cohort_percentiles`), so they did not move.
 
     Deliberately diverges from the R oracle's ``na.last = TRUE`` (C4): R gave a
     null metric a TRAILING rank, so an unknown read as the worst value (Rice
@@ -198,7 +251,7 @@ def _rank(col: str, *, descending: bool) -> pl.Expr:
     """
     c = pl.col(col)
     return pl.when(c.drop_nulls().n_unique() > 1).then(
-        c.rank(method="average", descending=descending).cast(pl.Float64)
+        c.rank(method="min", descending=descending).cast(pl.Float64)
     )
 
 
@@ -216,9 +269,14 @@ def _pct(col: str) -> pl.Expr:
       the best qualifier lands at ``n/(n+1)`` and the worst at ``1/(n+1)``.
       Nobody is pinned to an exact 0 or 100, which reads better in a UI and
       leaves room for a future qualifier at either end.
+
+    Ties sit at their mid-rank: ``_rank`` is a ``min`` rank, so it is re-ranked
+    with ``average`` over the same rows (two teams tied for 6th sit at 6.5 here).
+    That is exact only on the rows ``_rank`` ranked: call it on that frame, never
+    after a filter or a mask.
     """
     src = pl.col(col)
-    rank = pl.col(f"{col}_rank")
+    rank = pl.col(f"{col}_rank").rank(method="average")
     n = src.is_not_null().sum()
     return (
         pl.when(src.is_null())
@@ -595,9 +653,7 @@ def _drives(plays: pl.DataFrame, group: str, *, ascending: bool) -> pl.DataFrame
                 own & (pl.col("yards_to_goal") <= _SCORING_OPP_YARDS_TO_GOAL)
             ).any(),
             owned=own.any(),
-            points=pl.col("drive.result")
-            .first()
-            .replace_strict(_DRIVE_POINTS, default=0.0, return_dtype=pl.Float64),
+            points=_drive_points(own, plays),
         )
         .with_columns(
             total_gained_yards=pl.when(
@@ -2197,7 +2253,7 @@ def _attach_cohort_percentiles(
     over the rows whose ``<m>`` and ``<m>_rank`` are both non-null (a null
     ``_rank`` is a non-qualifier, a null metric, or a column that ranks nobody
     -- see :func:`_rank`). ``_rank`` already encodes direction, so
-    ascending is best-first. Ties take ``_rank``'s own ``average`` method. The
+    ascending is best-first. Ties take the ``average`` (mid) rank. The
     value is ``100 * (n + 1 - r) / (n + 1)`` with ``n`` those rows in the cohort,
     and null when ``<m>`` or the cohort key is null or ``n < min_cohort``.
     """

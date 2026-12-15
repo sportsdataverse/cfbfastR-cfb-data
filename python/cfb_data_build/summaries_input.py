@@ -172,6 +172,118 @@ def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
     return fum.join(fg, on=keys, how="full", coalesce=True).drop_nulls("pos_team_id")
 
 
+def _join_schedule_sides(df: pl.DataFrame, sched: pl.DataFrame) -> pl.DataFrame:
+    """``{home,away}_team_{division,conference}`` from the schedule, matched by TEAM id.
+
+    The pbp and the schedule can disagree on which team is home at a neutral
+    site (ESPN lists the game one way, the schedule the other). Copying the
+    schedule's home columns onto the pbp's home team then hands each team the
+    OTHER team's conference: 5 published rows in 2022-23 (Florida State "SEC",
+    LSU "ACC", North Carolina "SEC", South Carolina "ACC", Navy "FBS
+    Independents"). Joining each side on ``(game_id, team id)`` cannot swap.
+    """
+    attrs = [
+        a
+        for a in ("division", "conference")
+        if f"home_{a}" in sched.columns and f"home_team_{a}" not in df.columns
+    ]
+    if not attrs:
+        return df
+    sides = pl.concat(
+        [
+            sched.select(
+                "game_id",
+                # an integer id, never "52.0": through Int64 whatever dtype the schedule ships
+                pl.col(f"{s}_id").cast(pl.Int64).cast(pl.Utf8).alias("team_id"),
+                *[pl.col(f"{s}_{a}").alias(a) for a in attrs],
+            )
+            for s in ("home", "away")
+        ]
+    ).unique(subset=["game_id", "team_id"], keep="first")
+    # a pbp team the schedule's pair lacks would come back with no division, and the
+    # FBS filter would drop its game unseen (0 such games 2004-2026, 2026-12-15)
+    for s in ("home", "away"):
+        stray = (
+            df.select("game_id", f"{s}_id")
+            .unique()
+            .drop_nulls()
+            .join(sides.select("game_id").unique(), on="game_id", how="semi")
+            .join(
+                sides.select("game_id", pl.col("team_id").alias(f"{s}_id")),
+                on=["game_id", f"{s}_id"],
+                how="anti",
+            )
+        )
+        if stray.height:
+            raise ValueError(
+                f"{stray.height} game(s) whose pbp {s} team is not in the schedule's pair, "
+                f"e.g. {stray.row(0)}: stale schedule?"
+            )
+    for s in ("home", "away"):
+        if not df.schema[f"{s}_id"] == sides.schema["team_id"] == pl.Utf8:
+            raise TypeError(
+                f"{s}_id is {df.schema[f'{s}_id']}, the schedule's team_id Utf8"
+            )
+        df = df.join(
+            sides.rename({"team_id": f"{s}_id"} | {a: f"{s}_team_{a}" for a in attrs}),
+            on=["game_id", f"{s}_id"],
+            how="left",
+            validate="m:1",
+        )
+    return df
+
+
+def drive_scoring(df: pl.DataFrame) -> pl.DataFrame:
+    """Per ``(drive_id, pos_team_id)``: did that offense score a TD / make a FG on the drive.
+
+    Read over EVERY play (field goals and return touchdowns are not scrimmage
+    plays), so it runs before the scrimmage filter. ``drive_def_td`` marks a drive
+    in which the DEFENSE scored a touchdown (a pick-six, a fumble or punt return).
+    ``team_summaries._drives`` scores a drive from these where ESPN's label
+    misleads: a "TD" that was the other team's, a clock label over a field goal.
+    """
+    absent = [
+        c
+        for c in ("td_play", "offense_score_play", "defense_score_play", "fg_made")
+        if c not in df.columns
+    ]
+    if absent:
+        # every drive then keeps its label points, as before the play-level scoring
+        print(
+            f"  !! drive_scoring: no {absent} in the pbp; drives score from their label",
+            flush=True,
+        )
+    flag = lambda c: (  # noqa: E731
+        pl.col(c).fill_null(False).cast(pl.Boolean)
+        if c in df.columns
+        else pl.lit(False)
+    )
+    td = flag("td_play")
+    # the release flags an offense that recovers its OWN fumble in the end zone as a
+    # defensive score (Georgia-Tennessee 2018, drive 4010122952): the play type decides
+    ptype = next((c for c in ("play_type", "type.text") if c in df.columns), None)
+    own = (
+        pl.col(ptype).cast(pl.Utf8).str.contains("(Own)", literal=True).fill_null(False)
+        if ptype
+        else pl.lit(False)
+    )
+    d = df.filter(pl.col("drive_id").is_not_null())
+    return (
+        d.group_by("drive_id", "pos_team_id")
+        .agg(
+            drive_off_td=(td & (flag("offense_score_play") | own)).any(),
+            drive_fg_made=flag("fg_made").any(),
+        )
+        .join(
+            d.group_by("drive_id").agg(
+                drive_def_td=(td & flag("defense_score_play") & ~own).any()
+            ),
+            on="drive_id",
+            how="left",
+        )
+    )
+
+
 def prepare_plays_input(
     pbp: pl.DataFrame, schedule: pl.DataFrame, season: int
 ) -> pl.DataFrame:
@@ -214,35 +326,6 @@ def prepare_plays_input(
         ]
     )
 
-    # --- schedule join: divisions / conferences / neutral flag ---
-    sched_cols = ["game_id"]
-    for c in (
-        "neutral_site",
-        "home_division",
-        "away_division",
-        "home_conference",
-        "away_conference",
-    ):
-        if c in sched.columns and c not in df.columns:
-            sched_cols.append(c)
-    df = df.join(
-        sched.select(sched_cols).unique(subset=["game_id"]), on="game_id", how="left"
-    )
-    if "home_division" in df.columns:
-        df = df.rename(
-            {
-                "home_division": "home_team_division",
-                "away_division": "away_team_division",
-            }
-        )
-    if "home_conference" in df.columns:
-        df = df.rename(
-            {
-                "home_conference": "home_team_conference",
-                "away_conference": "away_team_conference",
-            }
-        )
-
     # --- cfbfastR pos_team/home/away are SCHOOL NAMES; the release pbp ships
     # pos_team as an id. homeTeamName matches R's namespace 100% (2024 check). ---
     df = df.with_columns(
@@ -251,6 +334,15 @@ def prepare_plays_input(
         pl.col("away_id").cast(pl.Utf8),
         pl.lit(season, dtype=pl.Int64).alias("season"),
     )
+
+    # --- schedule join: neutral flag by game; divisions / conferences by TEAM ---
+    if "neutral_site" in sched.columns and "neutral_site" not in df.columns:
+        df = df.join(
+            sched.select("game_id", "neutral_site").unique(subset=["game_id"]),
+            on="game_id",
+            how="left",
+        )
+    df = _join_schedule_sides(df, sched)
     if "home" not in df.columns:
         df = df.with_columns(
             pl.col("homeTeamName").cast(pl.Utf8).alias("home"),
@@ -308,6 +400,15 @@ def prepare_plays_input(
         df = df.join(luck, on=["game_id", "pos_team_id"], how="left", validate="m:1")
         # a team-game with no fumble or try has none: 0, not unknown
         df = df.with_columns(pl.col(c).fill_null(0) for c in LUCK_INPUTS)
+    # --- each play carries its offense's scoring on its drive (C14/C15), read
+    # before the scrimmage filter drops the field goals and return TDs ---
+    if "drive_id" in df.columns:
+        df = df.join(
+            drive_scoring(df),
+            on=["drive_id", "pos_team_id"],
+            how="left",
+            validate="m:1",
+        )
 
     # --- scrimmage + FBS/FBS + bad games ---
     df = df.filter(

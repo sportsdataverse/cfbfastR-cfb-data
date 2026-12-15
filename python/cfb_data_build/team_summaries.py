@@ -66,15 +66,20 @@ _DRIVE_POINTS: dict[str, float] = {
     "FG GOOD": 3.0,
     "MADE FG": 3.0,
 }
-#: ESPN drive labels that name the clock or a missing value, not the outcome. A
-#: drive under one is scored from its plays: until 2026-12 they all scored 0, so a
-#: field goal as the half ran out was worth nothing (C15: 514 such drives 2005-2025).
+#: ESPN drive labels that name the clock, an overtime possession or a missing value,
+#: not the outcome (every such label in the 2004-2026 releases). A drive under one is
+#: scored from its plays: until 2026-12 they all scored 0, so a field goal as the half
+#: ran out was worth nothing (C15).
 _CLOCK_LABELS = (
     "END OF HALF",
     "END OF GAME",
     "END OF QUARTER",
+    "END OF 4TH QUARTER",
     "END OF HALF TD",
     "END OF GAME TD",
+    "POSSESSION (FOR OT DRIVES)",
+    "POSSESSION (FOR OT DRIVES) TD",
+    "UNKNOWN",
     "Not provided",
 )
 
@@ -267,6 +272,8 @@ def _pct(col: str) -> pl.Expr:
 
     Ties sit at their mid-rank: ``_rank`` is a ``min`` rank, so it is re-ranked
     with ``average`` over the same rows (two teams tied for 6th sit at 6.5 here).
+    That is exact only on the rows ``_rank`` ranked: call it on that frame, never
+    after a filter or a mask.
     """
     src = pl.col(col)
     rank = pl.col(f"{col}_rank").rank(method="average")

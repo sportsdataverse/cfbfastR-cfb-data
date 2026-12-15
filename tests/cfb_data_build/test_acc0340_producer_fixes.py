@@ -29,6 +29,7 @@ from cfb_data_build.team_summaries import (
     _drive_points,
     _pct,
     _rank,
+    _summarize_drives,
     add_derived_metrics,
 )
 
@@ -68,6 +69,17 @@ def test_neutral_site_conference_is_each_teams_own():
     assert divisions == {"52": "fbs", "99": "fbs"}
 
 
+def test_a_pbp_team_missing_from_the_schedule_pair_raises():
+    # the real 2022 game with LSU's schedule id replaced: a stale schedule must
+    # fail loudly, not null the division and drop the game at the FBS filter
+    sched = pl.read_parquet(_FIX / "acc0340_schedule_2022.parquet").with_columns(
+        away_id=pl.lit(2509, dtype=pl.Int64)
+    )
+    pbp = pl.read_parquet(_FIX / "acc0340_pbp_2022.parquet")
+    with pytest.raises(ValueError, match="not in the schedule's pair"):
+        prepare_plays_input(pbp, sched, 2022)
+
+
 # --- C14 / C15: a drive is scored from its plays where ESPN's label misleads -----------
 
 
@@ -99,12 +111,59 @@ def test_a_field_goal_under_a_clock_label_scores_three(drives_2025):
     assert (row["res"], row["old"], row["new"]) == ("END OF HALF", 0.0, 3.0)
 
 
+def test_a_drive_with_no_label_scores_from_its_plays():
+    # 12 drives in the 2006-2012 releases carry a null drive.result
+    plays = _plays(2025).with_columns(
+        pl.when(pl.col("drive_id") == "40175452311")
+        .then(None)
+        .otherwise(pl.col("drive.result"))
+        .alias("drive.result")
+    )
+    row = (
+        _drive_table(plays)
+        .filter(pl.col("drive_id") == "40175452311")
+        .row(0, named=True)
+    )
+    assert (row["res"], row["old"], row["new"]) == (None, 0.0, 3.0)
+
+
 def test_every_other_drive_keeps_its_label_points(drives_2025):
     moved = drives_2025.filter(pl.col("new") != pl.col("old"))
     assert sorted(moved["drive_id"]) == ["40175452311", "40175722411"]
     # and the ordinary scores are still on the board
     assert drives_2025.filter(pl.col("res") == "TD")["new"].sum() > 0
     assert drives_2025.filter(pl.col("res") == "FG")["new"].min() == 3.0
+
+
+def test_the_published_drive_columns_move_only_for_those_drives():
+    """Through ``_summarize_drives``, the path ``build_team_summaries`` publishes."""
+    plays = _plays(2025)
+    owner = dict(
+        _drive_owners(plays)
+        .filter(pl.col("drive_id").is_in(["40175722411", "40175452311"]))
+        .iter_rows()
+    )
+    new = _summarize_drives(plays).sort("pos_team_id")
+    old = _summarize_drives(plays.drop(_FLAGS)).sort("pos_team_id")
+    assert new["pos_team_id"].to_list() == old["pos_team_id"].to_list()
+    delta = new.select(
+        "pos_team_id",
+        *[
+            (pl.col(c) - old[c]).alias(c)
+            for c in ("pts_per_drive_off", "pts_per_drive_def")
+        ],
+    )
+    moved = delta.filter(
+        (pl.col("pts_per_drive_off") != 0) | (pl.col("pts_per_drive_def") != 0)
+    )
+    d = {r["pos_team_id"]: r for r in moved.iter_rows(named=True)}
+    pick_six, fg = owner["40175722411"], owner["40175452311"]
+    # 7 taken back from the offense that threw the pick-six; 3 given to the kicker's
+    assert d[pick_six]["pts_per_drive_off"] < 0 and d[fg]["pts_per_drive_off"] > 0
+    # ...and the same points on the other side of each game: two defenses, four teams
+    assert len(d) == 4
+    assert sum(r["pts_per_drive_def"] < 0 for r in d.values()) == 1
+    assert sum(r["pts_per_drive_def"] > 0 for r in d.values()) == 1
 
 
 # --- C13: `_rank` ties share the best place; the percentile keeps the mid-rank ---------

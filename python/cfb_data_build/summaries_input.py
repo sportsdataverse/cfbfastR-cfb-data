@@ -193,18 +193,42 @@ def _join_schedule_sides(df: pl.DataFrame, sched: pl.DataFrame) -> pl.DataFrame:
         [
             sched.select(
                 "game_id",
-                pl.col(f"{s}_id").cast(pl.Utf8).alias("team_id"),
+                # an integer id, never "52.0": through Int64 whatever dtype the schedule ships
+                pl.col(f"{s}_id").cast(pl.Int64).cast(pl.Utf8).alias("team_id"),
                 *[pl.col(f"{s}_{a}").alias(a) for a in attrs],
             )
             for s in ("home", "away")
         ]
     ).unique(subset=["game_id", "team_id"], keep="first")
+    # a pbp team the schedule's pair lacks would come back with no division, and the
+    # FBS filter would drop its game unseen (0 such games 2004-2026, 2026-12-15)
     for s in ("home", "away"):
-        assert df.schema[f"{s}_id"] == sides.schema["team_id"] == pl.Utf8
+        stray = (
+            df.select("game_id", f"{s}_id")
+            .unique()
+            .drop_nulls()
+            .join(sides.select("game_id").unique(), on="game_id", how="semi")
+            .join(
+                sides.select("game_id", pl.col("team_id").alias(f"{s}_id")),
+                on=["game_id", f"{s}_id"],
+                how="anti",
+            )
+        )
+        if stray.height:
+            raise ValueError(
+                f"{stray.height} game(s) whose pbp {s} team is not in the schedule's pair, "
+                f"e.g. {stray.row(0)}: stale schedule?"
+            )
+    for s in ("home", "away"):
+        if not df.schema[f"{s}_id"] == sides.schema["team_id"] == pl.Utf8:
+            raise TypeError(
+                f"{s}_id is {df.schema[f'{s}_id']}, the schedule's team_id Utf8"
+            )
         df = df.join(
             sides.rename({"team_id": f"{s}_id"} | {a: f"{s}_team_{a}" for a in attrs}),
             on=["game_id", f"{s}_id"],
             how="left",
+            validate="m:1",
         )
     return df
 
@@ -218,6 +242,17 @@ def drive_scoring(df: pl.DataFrame) -> pl.DataFrame:
     ``team_summaries._drives`` scores a drive from these where ESPN's label
     misleads: a "TD" that was the other team's, a clock label over a field goal.
     """
+    absent = [
+        c
+        for c in ("td_play", "offense_score_play", "defense_score_play", "fg_made")
+        if c not in df.columns
+    ]
+    if absent:
+        # every drive then keeps its label points, as before the play-level scoring
+        print(
+            f"  !! drive_scoring: no {absent} in the pbp; drives score from their label",
+            flush=True,
+        )
     flag = lambda c: (  # noqa: E731
         pl.col(c).fill_null(False).cast(pl.Boolean)
         if c in df.columns

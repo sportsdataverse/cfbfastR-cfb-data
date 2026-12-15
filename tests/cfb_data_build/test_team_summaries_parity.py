@@ -350,7 +350,8 @@ def test_team_summaries_parity(
     # unranked where R's na.last ranked it, so R's rank is not compared there
     got, oracle = got.sort(keys), oracle.sort(keys)
     # ACC-2026-0340 C13: Python ranks ties at the min (1, 2, 2, 4) where R averaged
-    # them, so R's rank is compared re-ranked "min" -- same order, same ties
+    # them, so R's rank is compared re-ranked "min": this checks the order and the
+    # ties, not R's own values, and still fails if Python went back to "average"
     oracle = oracle.with_columns(
         pl.when(got[c].is_not_null())
         .then(pl.col(c))

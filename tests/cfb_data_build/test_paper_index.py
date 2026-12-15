@@ -54,7 +54,7 @@ P_TTU = 0.16783202934365457
 #: Game on Paper's own module on the same rows: Oklahoma State's home share
 GOP_HOME_SHARE = {WK10: 0.3189225710666615, WK13: 0.8321679706563448}
 #: Toledo's share at Notre Dame, a 29-32 loss
-P_AT_ND = 0.603573706556254
+P_AT_ND = 0.6035737065562536
 
 
 @pytest.fixture(autouse=True)

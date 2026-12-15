@@ -43,11 +43,11 @@ Shares are `sportsdataverse.analytics.paper_index.paper_index_games` at sdv-py `
 (sportsdataverse-py #1661: Game on Paper's 2026-12-14 cfb refit on the rev 23 pbp, holdout
 2024-2025 Brier 0.0668 with every fit gate passing) on the fixture rows. They were pinned at
 sdv-py `21549eec` before; the rows are unchanged, the weights are not. The two oracle games
-are also Game on Paper's own module on the same rows: `game-on-paper-app` `367c895b`
+are also Game on Paper's own module on the same rows: `game-on-paper-app` `6f961d28`
 (`python/paper_index.py`, the refit, game-on-paper-app#848) run as sdv-py's
 `tests/fixtures/paper_index/README.md` runs it (`compute(rows.rename({"pos_team_id":
 "pos_team"}), home, away, "cfb")`) gives Oklahoma State's `homeShare` as
-`0.3189225710666615` in 401636915 and `0.8321679706563448` in 401636934, within 5e-16 of
+`0.3189225710666615` in 401636915 and `0.8321679706563448` in 401636934, within 1e-15 of
 the port.
 
 | team | game | won | `paper_share` |
@@ -56,7 +56,7 @@ the port.
 | Arizona State | 401636917 (week 11) | yes | 0.14429761531697294 |
 | Arizona State | 401677182 (Peach Bowl) | no | 0.11293202841086192 |
 | Texas Tech | 401636934 (week 13) | yes | 0.16783202934365457 |
-| Toledo | 401282705 (at Notre Dame) | no | 0.603573706556254 |
+| Toledo | 401282705 (at Notre Dame) | no | 0.6035737065562536 |
 
 Arizona State, season: `deserved_wins` = 0.6810774289333384 + 0.14429761531697294 +
 0.11293202841086192 = 0.9383070726611733; wins = 2; `luck_wins` = 2 - 0.9383070726611733
@@ -84,4 +84,4 @@ State has one game through week 12 and two from week 13. The bowl is in the seas
 table only.
 
 Toledo 2021: one game counted. The 49-10 win is not scored, so it adds neither a game
-nor a win: `paper_index_games_n` = 1, `luck_wins` = 0 - 0.603573706556254.
+nor a win: `paper_index_games_n` = 1, `luck_wins` = 0 - 0.6035737065562536.

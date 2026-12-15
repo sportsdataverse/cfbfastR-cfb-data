@@ -43,18 +43,18 @@ ASU, OKST, UCF, TEXAS, TTU = 9, 197, 2116, 251, 2641
 TOLEDO, NORFOLK = 2649, 2450
 #: Arizona State 2024: at Oklahoma State (week 10), UCF (week 11), Peach Bowl vs Texas
 WK10, WK11, BOWL = 401636915, 401636917, 401677182
-#: Texas Tech at Oklahoma State, week 13: a 56-48 road win on a 0.13 share
+#: Texas Tech at Oklahoma State, week 13: a 56-48 road win on a 0.17 share
 WK13 = 401636934
 #: Toledo 2021: Norfolk State (11 and 18 snaps in the feed), at Notre Dame
 UNDER_FLOOR, AT_ND = 401309543, 401282705
 #: Arizona State's share in each of its three games (README, "hand numbers")
-P_WK10, P_WK11, P_BOWL = 0.70925875798001, 0.12240098401069241, 0.11377000178908554
+P_WK10, P_WK11, P_BOWL = 0.6810774289333384, 0.14429761531697294, 0.11293202841086192
 #: Texas Tech's share in its one game
-P_TTU = 0.13256439337787726
+P_TTU = 0.16783202934365457
 #: Game on Paper's own module on the same rows: Oklahoma State's home share
-GOP_HOME_SHARE = {WK10: 0.2907412420199904, WK13: 0.8674356066221223}
+GOP_HOME_SHARE = {WK10: 0.3189225710666615, WK13: 0.8321679706563448}
 #: Toledo's share at Notre Dame, a 29-32 loss
-P_AT_ND = 0.5748213286851482
+P_AT_ND = 0.6035737065562536
 
 
 @pytest.fixture(autouse=True)
@@ -207,7 +207,7 @@ def test_luck_wins_is_wins_minus_deserved_on_a_three_game_team(games):
     # the published win count is the schedule's record over those three games
     assert asu["paper_index_wins"] == wins
     assert asu["deserved_wins"] == pytest.approx(deserved, abs=1e-12)
-    assert asu["deserved_wins"] == pytest.approx(0.945429743779788, abs=1e-12)
+    assert asu["deserved_wins"] == pytest.approx(0.9383070726611733, abs=1e-12)
     assert asu["luck_wins"] == pytest.approx(wins - deserved, abs=1e-12)
     assert asu["luck_z"] == pytest.approx((wins - deserved) / math.sqrt(variance), abs=1e-12)
     assert asu["paper_index_span"] == "holdout"
@@ -237,10 +237,10 @@ def test_published_wins_are_deserved_plus_luck_on_every_row(games):
 def test_each_rank_follows_its_own_metric(games):
     """The two orders differ on these rows, so a rank cut from the wrong column shows.
 
-    Texas Tech's one win on a 0.13 share is fewer wins of luck than Arizona
-    State's three games (0.87 vs 1.05) but more standard deviations (2.56 vs
-    1.64). At the bottom Oklahoma State's two losses outweigh UCF's one in wins
-    (-1.16 vs -0.88) and not in standard deviations (-2.04 vs -2.68).
+    Texas Tech's one win on a 0.17 share is fewer wins of luck than Arizona
+    State's three games (0.83 vs 1.06) but more standard deviations (2.23 vs
+    1.60). At the bottom Oklahoma State's two losses outweigh UCF's one in wins
+    (-1.15 vs -0.86) and not in standard deviations (-1.93 vs -2.44).
     """
     out = attach_luck(_teams(ASU, OKST, UCF, TEXAS, TTU, 9999), _g24(games), 2024)
     by_team = {int(r["team_id"]): r for r in out.to_dicts()}

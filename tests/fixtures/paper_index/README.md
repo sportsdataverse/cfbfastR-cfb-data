@@ -22,7 +22,7 @@ sdv-py's own Paper Index fixture was cut from (same sha256 as
 | --- | --- | --- | --- | --- | --- | --- |
 | 401636915 | 2024 | regular, 10 | Arizona State (9) at Oklahoma State (197) | 42-21 ASU | 164 | one of sdv-py's 12 oracle games; week W - 1 of the snapshot test |
 | 401636917 | 2024 | regular, 11 | UCF (2116) at Arizona State (9) | 35-31 ASU | 170 | week W of the snapshot test |
-| 401636934 | 2024 | regular, 13 | Texas Tech (2641) at Oklahoma State (197) | 56-48 Texas Tech | 210 | another sdv-py oracle game; a win on a 0.13 share, so the `luck_wins` and `luck_z` orders differ |
+| 401636934 | 2024 | regular, 13 | Texas Tech (2641) at Oklahoma State (197) | 56-48 Texas Tech | 210 | another sdv-py oracle game; a win on a 0.17 share, so the `luck_wins` and `luck_z` orders differ |
 | 401677182 | 2024 | postseason, 1 | Peach Bowl, Texas (251) vs Arizona State (9, listed home) | 39-31 Texas (2OT) | 199 | a bowl: ESPN numbers the postseason from week 1 again |
 | 401309543 | 2021 | regular, 1 | Norfolk State (2450) at Toledo (2649) | 49-10 Toledo | 49 | under the snap floor: the feed holds 11 Toledo and 18 Norfolk State scrimmage snaps |
 | 401282705 | 2021 | regular, 2 | Toledo (2649) at Notre Dame (87) | 32-29 Notre Dame | 189 | Toledo's next game, scored, so its count is 1 and not 2 |
@@ -39,37 +39,43 @@ scores are the hand check on the win count.
 
 ## Hand numbers
 
-Shares are `sportsdataverse.analytics.paper_index.paper_index_games` at sdv-py `21549eec` on the
-fixture rows. The two oracle games are also Game on Paper's own module on the same
-rows: sdv-py's `tests/fixtures/paper_index/gop_compute_cfb.json` gives Oklahoma State's
-`homeShare` as `0.2907412420199904` in 401636915 and `0.8674356066221223` in 401636934.
+Shares are `sportsdataverse.analytics.paper_index.paper_index_games` at sdv-py `caa538d4`
+(sportsdataverse-py #1661: Game on Paper's 2026-12-14 cfb refit on the rev 23 pbp, holdout
+2024-2025 Brier 0.0668 with every fit gate passing) on the fixture rows. They were pinned at
+sdv-py `21549eec` before; the rows are unchanged, the weights are not. The two oracle games
+are also Game on Paper's own module on the same rows: `game-on-paper-app` `6f961d28`
+(`python/paper_index.py`, the refit, game-on-paper-app#848) run as sdv-py's
+`tests/fixtures/paper_index/README.md` runs it (`compute(rows.rename({"pos_team_id":
+"pos_team"}), home, away, "cfb")`) gives Oklahoma State's `homeShare` as
+`0.3189225710666615` in 401636915 and `0.8321679706563448` in 401636934, within 1e-15 of
+the port.
 
 | team | game | won | `paper_share` |
 | --- | --- | --- | --- |
-| Arizona State | 401636915 (week 10) | yes | 0.70925875798001 |
-| Arizona State | 401636917 (week 11) | yes | 0.12240098401069241 |
-| Arizona State | 401677182 (Peach Bowl) | no | 0.11377000178908554 |
-| Texas Tech | 401636934 (week 13) | yes | 0.13256439337787726 |
-| Toledo | 401282705 (at Notre Dame) | no | 0.5748213286851482 |
+| Arizona State | 401636915 (week 10) | yes | 0.6810774289333384 |
+| Arizona State | 401636917 (week 11) | yes | 0.14429761531697294 |
+| Arizona State | 401677182 (Peach Bowl) | no | 0.11293202841086192 |
+| Texas Tech | 401636934 (week 13) | yes | 0.16783202934365457 |
+| Toledo | 401282705 (at Notre Dame) | no | 0.6035737065562536 |
 
-Arizona State, season: `deserved_wins` = 0.70925875798001 + 0.12240098401069241 +
-0.11377000178908554 = 0.945429743779788; wins = 2; `luck_wins` = 2 - 0.945429743779788
-= 1.054570256220212; variance = 0.206211 + 0.107419 + 0.100826 = 0.414456, so `luck_z`
-= 1.054570 / sqrt(0.414456) = 1.638084.
+Arizona State, season: `deserved_wins` = 0.6810774289333384 + 0.14429761531697294 +
+0.11293202841086192 = 0.9383070726611733; wins = 2; `luck_wins` = 2 - 0.9383070726611733
+= 1.0616929273388267; variance = 0.217211 + 0.123476 + 0.100178 = 0.440865, so `luck_z`
+= 1.061693 / sqrt(0.440865) = 1.598991.
 
 The 2024 season over the five fixture teams, each metric in its own order (rank 1 first):
 
 | team | games | wins | `deserved_wins` | `luck_wins` | `luck_wins_rank` | `luck_z` | `luck_z_rank` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Arizona State | 3 | 2 | 0.945430 | 1.054570 | 1 | 1.638084 | 2 |
-| Texas Tech | 1 | 1 | 0.132564 | 0.867436 | 2 | 2.558027 | 1 |
-| Texas | 1 | 1 | 0.886230 | 0.113770 | 3 | 0.358295 | 3 |
-| UCF | 1 | 0 | 0.877599 | -0.877599 | 4 | -2.677661 | 5 |
-| Oklahoma State | 2 | 0 | 1.158177 | -1.158177 | 5 | -2.043553 | 4 |
+| Arizona State | 3 | 2 | 0.938307 | 1.061693 | 1 | 1.598991 | 2 |
+| Texas Tech | 1 | 1 | 0.167832 | 0.832168 | 2 | 2.226733 | 1 |
+| Texas | 1 | 1 | 0.887068 | 0.112932 | 3 | 0.356804 | 3 |
+| UCF | 1 | 0 | 0.855702 | -0.855702 | 4 | -2.435184 | 5 |
+| Oklahoma State | 2 | 0 | 1.151091 | -1.151091 | 5 | -1.926865 | 4 |
 
-Texas Tech's `luck_z` is sqrt(0.867436 / 0.132564) = 2.558027: one win on a small
+Texas Tech's `luck_z` is sqrt(0.832168 / 0.167832) = 2.226733: one win on a small
 share is fewer wins of luck than Arizona State's three games and more standard
-deviations. Oklahoma State's two losses (shares 0.290741 and 0.867436) are the reverse
+deviations. Oklahoma State's two losses (shares 0.318923 and 0.832168) are the reverse
 against UCF's one.
 
 Snapshots (regular season, `week <= W`, inclusive): `through_week` 1-9 hold none of
@@ -78,4 +84,4 @@ State has one game through week 12 and two from week 13. The bowl is in the seas
 table only.
 
 Toledo 2021: one game counted. The 49-10 win is not scored, so it adds neither a game
-nor a win: `paper_index_games_n` = 1, `luck_wins` = 0 - 0.5748213286851482.
+nor a win: `paper_index_games_n` = 1, `luck_wins` = 0 - 0.6035737065562536.

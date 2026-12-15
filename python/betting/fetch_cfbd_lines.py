@@ -48,7 +48,7 @@ def _api_key() -> str:
                 break
     if not key:
         raise SystemExit(
-            "CFB_DATA_API_KEY not set and no cfb-raw/.env fallback found -- "
+            f"CFB_DATA_API_KEY not set and no fallback at {_ENV_FALLBACK} (set CFB_RAW_ROOT) -- "
             "export a CFBD bearer token before fetching."
         )
     return key

@@ -25,6 +25,8 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from betting._paths import legacy_data_root
+
 # Match pbp_full EXACTLY (verified MAE 0.00000 against start.spread_time):
 #   spread_time = pos_team_spread * exp(SPREAD_TIME_DECAY * elapsed_share)
 # NOTE the sign: pbp_full uses +pos_team_spread (NOT the -1.0 * form that appears in
@@ -151,7 +153,7 @@ def apply_spread_backfill(pbp: pl.DataFrame, spreads: pl.DataFrame) -> tuple[pl.
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="cfb_model_build.model_training.spread_backfill")
     ap.add_argument("--pbp", default="artifacts/pbp_full.parquet")
-    ap.add_argument("--odds", default="../../cfbfastR-data/betting/parquet/cfb_line_odds.parquet")
+    ap.add_argument("--odds", default=str(legacy_data_root() / "betting/parquet/cfb_line_odds.parquet"))
     ap.add_argument("--out", default="artifacts/pbp_full_spreadfilled.parquet")
     ap.add_argument("--validate", action="store_true",
                     help="report consensus-vs-ESPN agreement on games that already have a spread")

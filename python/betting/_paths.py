@@ -12,9 +12,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-_SIBLINGS = (
-    Path(__file__).resolve().parents[3]
-)  # betting -> python -> this repo -> siblings
+# betting -> python -> this repo -> siblings. Env values are absolute, or relative to python/ (the modules run as
+# `cd python && uv run python -m betting.<module>`). Roots resolve at import: set the env var before running.
+_SIBLINGS = Path(__file__).resolve().parents[3]
 
 
 def raw_root() -> Path:

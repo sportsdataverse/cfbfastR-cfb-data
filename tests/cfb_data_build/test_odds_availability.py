@@ -48,6 +48,17 @@ def test_a_non_default_total_without_raw_odds_is_a_market_one(game):
     assert _betting_flag(game, lambda b: b.update(odds_full={}, over_under=55.0)).to_list() == [False]
 
 
+def test_a_stringified_total_is_read(game):
+    """322430041's aux stores its total as "[47.]" (8,306 banked auxes do): read as 47.0, a market
+    total, as cfb-raw's _odds_scalar reads it; the default "[55.5]" without raw odds is not one."""
+    g = copy.deepcopy(game)
+    g["betting"].update(odds_full={}, over_under="[47.]", game_spread="[-7.5]", home_team_spread="[-7.5]")
+    row = reshape_betting(g).row(0, named=True)
+    assert (row["over_under"], row["game_spread"], row["home_team_spread"]) == (47.0, -7.5, -7.5)
+    assert row["over_under_available"] is True
+    assert _betting_flag(game, lambda b: b.update(odds_full={}, over_under="[55.5]")).to_list() == [False]
+
+
 def test_the_persisted_flag_wins(game):
     assert _betting_flag(
         game, lambda b: b.update(over_under_available=False)

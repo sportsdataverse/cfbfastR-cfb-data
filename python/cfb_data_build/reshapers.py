@@ -219,15 +219,35 @@ def reshape_betting(game: dict[str, Any]) -> pl.DataFrame:
         "game_id": int(game["id"]),
         "season": int(game["season"]),
         "week": int(game["week"]) if game.get("week") is not None else None,
-        "game_spread": _num(b.get("game_spread")),
-        "over_under": _num(b.get("over_under")),
+        "game_spread": _odds_num(b.get("game_spread")),
+        "over_under": _odds_num(b.get("over_under")),
         "home_favorite": _bool(b.get("home_favorite")),
-        "home_team_spread": _num(b.get("home_team_spread")),
+        "home_team_spread": _odds_num(b.get("home_team_spread")),
         "game_spread_available": _bool(b.get("game_spread_available")),
         "over_under_available": _over_under_available(b),
         "odds_source": _chr(b.get("odds_source")),
     }
     return pl.from_dicts([row], infer_schema_length=None)
+
+
+def _odds_num(v: Any) -> float | None:
+    """A persisted odds number, or None.
+
+    Older auxes store it as a stringified one-element array (``"[47.]"``, ``"[-7.5]"``) or a JSON
+    list, which ``_num`` read as null (8,306 of 23,024 banked auxes). Mirrors cfb-raw's
+    ``_odds_scalar`` and the R reshaper's ``.odds_num``.
+    """
+    if isinstance(v, (list, tuple)):
+        v = v[0] if v else None
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip().strip("[]").split(",")[0].strip()
+    try:
+        return float(s) if s else None
+    except ValueError:
+        return None
 
 
 def _over_under_available(b: dict[str, Any]) -> bool:
@@ -241,7 +261,7 @@ def _over_under_available(b: dict[str, Any]) -> bool:
     the core odds endpoint's items were not always banked. A null ``over_under`` is never a
     market total. cfbfastR-cfb-raw's ``over_under_available`` reads the same way.
     """
-    total = _num(b.get("over_under"))
+    total = _odds_num(b.get("over_under"))
     if total is None:
         return False
     flag = _bool(b.get("over_under_available"))
@@ -255,7 +275,7 @@ def _over_under_available(b: dict[str, Any]) -> bool:
         *((full.get("items") or []) if isinstance(full, dict) else (full or [])),
     ]
     return total not in _DEFAULT_TOTALS or any(
-        isinstance(i, dict) and _num(i.get("overUnder")) is not None for i in items
+        isinstance(i, dict) and _odds_num(i.get("overUnder")) is not None for i in items
     )
 
 

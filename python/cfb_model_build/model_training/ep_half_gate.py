@@ -37,6 +37,7 @@ import argparse
 import hashlib
 import json
 import platform
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -225,7 +226,23 @@ def env() -> dict:
         "seed": int(C.EP_PARAMS.get("seed", 0)),
         "nthread": TRAIN_NTHREAD,
         "python": platform.python_version(),
+        **code_version(),
     }
+
+
+def code_version() -> dict:
+    """The commit this module ran from and whether the checkout had uncommitted changes (None off git)."""
+    here = Path(__file__).resolve().parent
+
+    def git(*args: str) -> str | None:
+        try:
+            return subprocess.run(["git", *args], cwd=here, capture_output=True, text=True, check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None
+
+    sha = git("rev-parse", "HEAD")
+    status = git("status", "--porcelain", "--untracked-files=no")
+    return {"code_sha": sha, "code_dirty": None if status is None else bool(status)}
 
 
 def down_of(df: pl.DataFrame) -> np.ndarray:
@@ -307,10 +324,13 @@ def run_loso(pbp: str, record: str, log=print) -> dict:
     order = pl.concat([df.filter(pl.col("season") == s) for s in sorted(df["season"].unique().to_list())])
     period = order["period"].to_numpy().astype(int)
     secs = order[C.EP_SOURCE["TimeSecsRem"]].to_numpy().astype(float)
+    label = order["label"].to_numpy().astype(int)
+    season = order["season"].to_numpy().astype(int)
     out = {}
     for a, fs in ARMS.items():
         res = loso_cv(df, "ep", log=log, ep_feature_set=fs)
-        out[a] = {"pooled": res["pooled"], "per_season": res["per_season"], "regions": loso_regions(res["oof"], period, secs)}
+        regions = loso_regions(res["oof"], period, secs, label, season)
+        out[a] = {"pooled": res["pooled"], "per_season": res["per_season"], "regions": regions}
     out["env"] = env()
     rec = json.loads(Path(record).read_text(encoding="utf-8"))
     rec["loso"] = out
@@ -318,9 +338,19 @@ def run_loso(pbp: str, record: str, log=print) -> dict:
     return rec
 
 
-def loso_regions(oof: pl.DataFrame, period: np.ndarray, secs: np.ndarray) -> dict:
-    """Report-only (not a gate): the holdout's G1a/G2b calibration measures on the LOSO out-of-fold EP."""
-    if not np.array_equal(oof["realized"].to_numpy(), SCORES[oof["y"].to_numpy().astype(int)]) or len(period) != oof.height:
+def loso_regions(
+    oof: pl.DataFrame, period: np.ndarray, secs: np.ndarray, label: np.ndarray, season: np.ndarray
+) -> dict:
+    """Report-only (not a gate): the holdout's G1a/G2b calibration measures on the LOSO out-of-fold EP.
+
+    ``period``/``secs``/``label``/``season`` are the corpus columns in ``loso_cv``'s scoring order; the
+    out-of-fold labels and seasons must equal them row for row.
+    """
+    if (
+        len(period) != oof.height
+        or not np.array_equal(oof["y"].to_numpy().astype(int), label)
+        or not np.array_equal(oof["season"].to_numpy().astype(int), season)
+    ):
         raise ValueError("LOSO out-of-fold frame does not line up with the corpus order")
     ep, real = oof["ep_pred"].to_numpy(), oof["realized"].to_numpy()
     eoh = end_of_half(period, secs)

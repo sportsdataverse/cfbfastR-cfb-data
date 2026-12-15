@@ -80,6 +80,45 @@ def test_compare_of_identical_arms_is_zero():
     for block in r["logloss"].values():
         assert block["diff_cand_minus_inc"] == {"point": 0.0, "lo_2.5": 0.0, "hi_97.5": 0.0}
     assert r["end_of_half_cal_err"]["diff_cand_minus_inc"]["hi_97.5"] == 0.0
+    assert r["rest_ep_cal_mae"]["diff_cand_minus_inc"] == {"point": 0.0, "lo_2.5": 0.0, "hi_97.5": 0.0}
+
+
+def test_compare_credits_the_better_arm():
+    """cand puts 0.9 on the realized class, inc is uniform: cand's log loss must win, with an interval below 0."""
+    rng = np.random.default_rng(1)
+    y = rng.integers(0, 7, 600)
+    inc = np.full((600, 7), 1 / 7)
+    cand = np.full((600, 7), 0.1 / 6)
+    cand[np.arange(600), y] = 0.9
+    frame = {
+        "game": np.repeat(np.arange(60), 10),
+        "period": np.tile([1, 2, 3, 4], 150),
+        "secs": np.tile([60.0, 60.0, 900.0, 60.0], 150),
+        "y": y,
+        "P_inc": inc,
+        "P_cand": cand,
+    }
+    r = g.compare(frame, g.boot_weights(60, n_boot=50))
+    for block in r["logloss"].values():
+        assert block["cand"] < block["inc"]
+        assert block["diff_cand_minus_inc"]["hi_97.5"] < 0
+
+
+def test_loso_cv_passes_the_feature_set(monkeypatch):
+    from cfb_model_build.model_training import validate
+
+    seen = []
+    real = train_ep
+
+    def spy(df, nrounds=C.EP_NROUNDS, *, feature_set="shipped"):
+        seen.append(feature_set)
+        return real(df, nrounds=2, feature_set=feature_set)
+
+    monkeypatch.setattr("cfb_model_build.model_training.train_ep.train_ep", spy)
+    df = _frame().with_columns(season=pl.Series(np.arange(280) % 2 + 2024))
+    res = validate.loso_cv(df, "ep", log=lambda *_: None, ep_feature_set="half")
+    assert seen == ["half", "half"]
+    assert res["oof"].height == 280
 
 
 def test_committed_record_rederives_its_decision():
@@ -97,6 +136,7 @@ def test_committed_record_rederives_its_decision():
         "G4_loso_cal": False,
         "G4_loso_logloss": True,
     }
+    assert rec["margins"] == {"logloss": g.LOGLOSS_MARGIN, "cal": g.CAL_MARGIN, "loso_cal_mae_bound": g.LOSO_CAL_MAE_BOUND}
     assert rec["corpus"]["sha256"] == "2792b17e8a15c1d7d5dd02721e66a1a9bad2c7e19bcca0e0c9f436bcb6de2410"
     assert rec["arms"]["cand"]["features"] == C.EP_HALF_FEATURES
     assert rec["env"]["device"] == "cuda" and rec["candidate"]["card"]["xgb_device"] == "cuda"

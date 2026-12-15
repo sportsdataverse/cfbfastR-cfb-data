@@ -248,6 +248,7 @@ def main(argv=None) -> int:
 
         _cmd = ("--stage 1 " if _stage1 else "") + args.cmd
         _cmd += f" --variant {args.variant}" if args.cmd == "train-wp" else ""
+        _cmd += f" --features {args.features}" if args.cmd == "train-ep" and args.features != "shipped" else ""
         write_xgb_model_card(
             args.out, model_type=_mtype, label=_label, model=model, n_rows=_n_rows,
             hyperparams=dict(_params or {}),

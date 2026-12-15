@@ -11,6 +11,35 @@ test_that("reshape_betting -> one self-describing game row", {
   expect_equal(df$game_id, as.integer(g$id))
 })
 
+test_that("over_under_available: never NA, TRUE only for a market total (ACC-2026-0112)", {
+  # 401628455's 55.5 is ESPN BET's total in odds_full$items, the same value as the default
+  expect_identical(reshape_betting(g)$over_under_available, TRUE)
+  edit <- function(...) {
+    h <- g
+    v <- list(...)
+    for (n in names(v)) h$betting[n] <- list(v[[n]])
+    reshape_betting(h)
+  }
+  expect_identical(edit(odds_full = list())$over_under_available, FALSE)
+  expect_identical(edit(over_under_available = FALSE)$over_under_available, FALSE)
+  # 322590152's aux: a 51.0 core-odds total whose items were not banked is still a market one
+  expect_identical(edit(odds_full = list(), over_under = 51)$over_under_available, TRUE)
+  expect_identical(edit(odds_full = list(), over_under = 55)$over_under_available, FALSE)
+  expect_identical(edit(odds_full = list(), over_under_available = TRUE)$over_under_available, TRUE)
+  # 322430041's aux stores its total as "[47.]": read as 47, a market total (cfb-raw's _odds_scalar)
+  df <- edit(odds_full = list(), over_under = "[47.]", game_spread = "[-7.5]")
+  expect_identical(c(df$over_under, df$game_spread), c(47, -7.5))
+  expect_identical(df$over_under_available, TRUE)
+  expect_identical(edit(odds_full = list(), over_under = "[55.5]")$over_under_available, FALSE)
+  pick <- list(list(provider = list(id = "58"), spread = -48.5, overUnder = 55.5))
+  expect_identical(edit(odds_full = list(), pickcenter = pick)$over_under_available, TRUE)
+  # a missing over_under is NA, never `$`-matched to over_under_available
+  b <- g; b$betting[["over_under"]] <- NULL; b$betting$over_under_available <- TRUE
+  df <- reshape_betting(b)
+  expect_identical(df$over_under, NA_real_)
+  expect_identical(df$over_under_available, FALSE)
+})
+
 test_that("reshape_schedule_row -> one game-meta row with team ids", {
   df <- reshape_schedule_row(g)
   expect_equal(nrow(df), 1L)

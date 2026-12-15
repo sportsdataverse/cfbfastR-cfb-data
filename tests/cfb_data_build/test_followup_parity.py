@@ -31,7 +31,7 @@ CASES: list[tuple[str, tuple[int, int], bool]] = [
     ("drives", (24, 20), False),
     ("game_rosters", (230, 71), False),
     ("rosters", (230, 64), True),
-    ("betting", (1, 9), False),
+    ("betting", (1, 10), False),
     ("schedules", (1, 20), False),
     ("linescores", (8, 5), False),
     ("power_index", (2, 4), False),

@@ -231,8 +231,13 @@ def env() -> dict:
 
 
 def code_version() -> dict:
-    """The commit this module ran from and whether the checkout had uncommitted changes (None off git)."""
+    """The commit this module ran from and whether its Python tree had uncommitted changes (None off git).
+
+    Dirtiness is scoped to the ``python/`` tree, so the gate record this module rewrites does not count.
+    """
     here = Path(__file__).resolve().parent
+    if "site-packages" in here.parts:  # an installed copy: the enclosing checkout says nothing about it
+        return {"code_sha": None, "code_dirty": None}
 
     def git(*args: str) -> str | None:
         try:
@@ -241,7 +246,7 @@ def code_version() -> dict:
             return None
 
     sha = git("rev-parse", "HEAD")
-    status = git("status", "--porcelain", "--untracked-files=no")
+    status = git("status", "--porcelain", "--untracked-files=no", "--", str(here.parents[1]))
     return {"code_sha": sha, "code_dirty": None if status is None else bool(status)}
 
 

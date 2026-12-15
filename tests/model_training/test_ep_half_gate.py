@@ -121,6 +121,47 @@ def test_loso_cv_passes_the_feature_set(monkeypatch):
     assert res["oof"].height == 280
 
 
+def _oof(label, season, ep):
+    return pl.DataFrame({"season": season, "y": label, "ep_pred": ep, "realized": g.SCORES[label]})
+
+
+def test_loso_regions_refuses_a_misaligned_frame():
+    label = np.array([0, 6, 2, 1])
+    season = np.array([2024, 2024, 2025, 2025])
+    period = np.array([2, 1, 4, 3])
+    secs = np.array([10.0, 1000.0, 20.0, 1000.0])
+    ok = g.loso_regions(_oof(label, season, g.SCORES[label].astype(float)), period, secs, label, season)
+    assert ok["end_of_half_cal_err"] == 0.0 and ok["rest_ep_cal_mae"] == 0.0 and ok["n_end_of_half"] == 2
+    off = _oof(label, season, g.SCORES[label] + 1.0)
+    assert g.loso_regions(off, period, secs, label, season)["end_of_half_cal_err"] == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="line up"):
+        g.loso_regions(_oof(label[::-1], season, g.SCORES[label[::-1]]), period, secs, label, season)
+    with pytest.raises(ValueError, match="line up"):
+        g.loso_regions(_oof(label, season[::-1], g.SCORES[label]), period, secs, label, season)
+
+
+def test_card_names_the_feature_set(tmp_path, monkeypatch):
+    from cfb_model_build.model_training import cli
+
+    from cfb_model_build.model_training import train_ep as te
+
+    pbp = tmp_path / "pbp.parquet"
+    _frame(70).with_columns(season=pl.lit(2024)).write_parquet(pbp)
+    monkeypatch.setattr(cli, "add_winner", lambda df: df)
+    monkeypatch.setattr(te, "train_ep", lambda df, **kw: train_ep(df, nrounds=2, **kw))
+    out = tmp_path / "ep.ubj"
+    assert cli.main(["train-ep", "--pbp", str(pbp), "--out", str(out), "--features", "half"]) == 0
+    card = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert card["features"] == C.EP_HALF_FEATURES
+    assert "train-ep --features half" in card["in_sample_reason"]
+
+
+def test_code_version_reports_the_checkout():
+    v = g.code_version()
+    assert set(v) == {"code_sha", "code_dirty"}
+    assert v["code_sha"] is None or len(v["code_sha"]) == 40
+
+
 def test_committed_record_rederives_its_decision():
     """The 2026-12-15 run (models/ep/ep_half.gate.json): the half feature FAILED its pre-registered gates."""
     rec = json.loads(RECORD.read_text(encoding="utf-8"))

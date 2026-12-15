@@ -79,9 +79,10 @@ booster bytes to match the pinned candidate sha256.
 The half feature fixes the end-of-half bias it targeted: on the holdout the last 15 s of Q2 read 1.21 against
 1.30 realized (8-feature arm 1.04), and the last 15 s of Q4 0.63 against 0.58 (8-feature arm 0.84). LOSO
 end-of-half CE drops from 0.254 to 0.028 (report-only). But it costs calibration across the rest of the game,
-in LOSO as well as on the holdout (LOSO rest-of-game `ep_cal_mae` 0.0144 -> 0.0209, report-only). An
-exploratory per-bin look, not in the record, put most of the holdout loss in the negative-EP bins. That cost is
-what G2b and G4a were written to catch, so the shipped 8-feature booster stays. A second design (for example a
+in LOSO as well as on the holdout (LOSO rest-of-game `ep_cal_mae` 0.0144 -> 0.0209, report-only; these LOSO
+region numbers came from the first `loso_regions` guard, which checked only the row count, before the label
+and season alignment guard was added). That cost is what G2b and G4a were written to catch, so the shipped
+8-feature booster stays. A second design (for example a
 half feature with a calibration fix) needs its own pre-registration, and the 2024-2026 holdout is now spent for
 it. G4a should then be stated relative to the incumbent's LOSO value, which itself sits at 0.01403.
 

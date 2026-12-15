@@ -30,6 +30,7 @@ OUT = raw_root() / "cfb/odds_consensus.parquet"
 
 
 def build() -> dict:
+    require(OUT.parent, "CFB_RAW_ROOT")  # the raw checkout's cfb/: never create it under a wrong root
     cons = load_consensus_spreads(str(require(ODDS, "CFBFASTR_DATA_ROOT")))  # [game_id, home_spread, over_under]
     out = (
         cons.filter(pl.col("home_spread").is_not_null())
@@ -53,7 +54,6 @@ def build() -> dict:
         )
         .unique(subset="game_id")
     )
-    require(OUT.parent, "CFB_RAW_ROOT")  # the raw checkout's cfb/: never create it under a wrong root
     out.write_parquet(OUT)
     summary = {
         "games": len(out),

@@ -33,10 +33,11 @@ from pathlib import Path
 
 import polars as pl
 
+from betting._paths import legacy_data_root, raw_root, require
+
 _HERE = Path(__file__).resolve().parent
-_ROOT = _HERE.parents[3]  # .../sdv-dev
-ARCHIVE = _ROOT / "cfbfastR-dev/cfbfastR-data/betting/parquet/cfb_line_odds.parquet"
-SCHED = _ROOT / "cfbfastR-dev/cfbfastR-cfb-raw/cfb/cfb_schedule_master.parquet"
+ARCHIVE = legacy_data_root() / "betting/parquet/cfb_line_odds.parquet"
+SCHED = raw_root() / "cfb/cfb_schedule_master.parquet"
 CACHE = _HERE / ".cache" / "cfbd_lines"
 OUT_PARQUET = ARCHIVE
 OUT_CSV = ARCHIVE.parent.parent / "csv" / "cfb_line_odds.csv.gz"
@@ -92,7 +93,7 @@ def _norm(name: str | None) -> str | None:
 # schedule_master: the team-id authority + the (season, names) -> game_id map
 # ---------------------------------------------------------------------------
 def load_sched() -> pl.DataFrame:
-    sch = pl.read_parquet(SCHED).select(
+    sch = pl.read_parquet(require(SCHED, "CFB_RAW_ROOT")).select(
         "game_id", "season", "week", "season_type",
         "home_id", "away_id", "home_location", "away_location",
     ).with_columns(
@@ -236,7 +237,7 @@ _FINAL_COLS = ["id", "game_id", "season", "game_desc", "date_time", "market_type
 def build(dry_run: bool = False) -> dict:
     sch = load_sched()
     # Read the pristine 2006-2019 archive, never the (overwritten) output -- see SOURCE.
-    arc = pl.read_parquet(SOURCE if SOURCE.exists() else ARCHIVE)
+    arc = pl.read_parquet(SOURCE if SOURCE.exists() else require(ARCHIVE, "CFBFASTR_DATA_ROOT"))
     arc, arc_stats = key_archive(arc, sch)
 
     cfbd = normalize_cfbd()

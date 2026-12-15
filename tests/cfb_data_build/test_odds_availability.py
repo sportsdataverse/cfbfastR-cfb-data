@@ -107,6 +107,8 @@ def test_consensus_flags_its_filled_totals(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(mod, "load_consensus_spreads", lambda _: cons)
     monkeypatch.setattr(mod, "OUT", tmp_path / "odds_consensus.parquet")
+    (tmp_path / "cfb_line_odds.parquet").touch()  # the input guard only needs it to exist
+    monkeypatch.setattr(mod, "ODDS", tmp_path / "cfb_line_odds.parquet")
     summary = build()
     out = pl.read_parquet(tmp_path / "odds_consensus.parquet").sort("game_id")
     assert out["overUnder"].to_list() == [55.5, 55.5]

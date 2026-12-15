@@ -56,6 +56,13 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--out", required=True)
         if name == "train-wp":
             s.add_argument("--variant", choices=["spread", "naive"], default="spread")
+        if name == "train-ep":
+            s.add_argument(
+                "--features",
+                choices=sorted(C.EP_FEATURE_SETS),
+                default="shipped",
+                help="EP feature set; 'half' is the ACC-2026-0311 candidate (models/ep/PREREG_ep_half.md)",
+            )
     q = sub.add_parser(
         "train-qbr",
         help="fit xQBR on the served adv_passing features, gate it vs the incumbent (exit 3 = no arm passed)",
@@ -115,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     lo.add_argument(
         "--oof-out", help="optional path to write the out-of-fold predictions parquet"
     )
+    lo.add_argument("--ep-features", choices=sorted(C.EP_FEATURE_SETS), default="shipped")
     h = sub.add_parser(
         "hpo", help="hyperparameter search (TPE) gated on the shipped metric"
     )
@@ -183,7 +191,7 @@ def main(argv=None) -> int:
         if args.cmd == "train-ep":
             from .train_ep import train_ep
 
-            model = train_ep(df)
+            model = train_ep(df, feature_set=args.features)
         elif args.cmd == "train-wp":
             from .train_wp import train_wp
 
@@ -281,7 +289,7 @@ def main(argv=None) -> int:
         from .validate import loso_cv
 
         df = add_winner(pl.read_parquet(args.pbp))
-        res = loso_cv(df, args.model)
+        res = loso_cv(df, args.model, ep_feature_set=args.ep_features)
         pooled = " ".join(
             f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
             for k, v in res["pooled"].items()

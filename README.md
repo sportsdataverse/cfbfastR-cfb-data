@@ -95,6 +95,11 @@ bash scripts/10_build_recruiting.sh --dataset team_talent --start 2020 --end 202
 (`CFB_RAW_ROOT`, default `../cfbfastR-cfb-raw`); `returning_production` reads
 the ESPN player box and needs no store.
 
+The betting builders (`python/betting/`, run as `cd python && uv run python -m betting.<module>`) find their
+sibling checkouts beside this repo on both the Windows (`cfbfastR-dev/`) and droplet (`/mnt/sdv_repos/`)
+layouts. Override with `CFB_RAW_ROOT` (cfbfastR-cfb-raw) and `CFBFASTR_DATA_ROOT` (cfbfastR-data, the line
+archive); a missing root raises naming the variable.
+
 ## Automation
 
 Triggered by a `repository_dispatch` from `cfbfastR-cfb-raw` on every push (the commit

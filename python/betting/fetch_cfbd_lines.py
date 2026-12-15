@@ -25,11 +25,13 @@ from pathlib import Path
 
 import requests
 
+from betting._paths import raw_root
+
 _BASE_URL = "https://api.collegefootballdata.com"
 _CACHE = Path(__file__).resolve().parent / ".cache" / "cfbd_lines"
 # cfb-raw ships the shared CFBD key in its .env; fall back to it when the env var
 # isn't already exported.
-_ENV_FALLBACK = Path(__file__).resolve().parents[3] / "cfbfastR-cfb-raw" / ".env"
+_ENV_FALLBACK = raw_root() / ".env"
 
 # Regular season weeks run 1-15 (occasionally 16 for a late championship slate);
 # empty weeks return [] and are cached as such. Postseason is a single bucket.
@@ -46,7 +48,7 @@ def _api_key() -> str:
                 break
     if not key:
         raise SystemExit(
-            "CFB_DATA_API_KEY not set and no cfb-raw/.env fallback found -- "
+            f"CFB_DATA_API_KEY not set and no fallback at {_ENV_FALLBACK} (set CFB_RAW_ROOT) -- "
             "export a CFBD bearer token before fetching."
         )
     return key

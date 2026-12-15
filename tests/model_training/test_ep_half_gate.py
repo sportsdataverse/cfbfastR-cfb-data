@@ -1,0 +1,102 @@
+"""EP half feature (ACC-2026-0311): the opt-in feature set, the gate's helpers and the committed record."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+
+from cfb_model_build.model_training import constants as C
+from cfb_model_build.model_training import ep_half_gate as g
+from cfb_model_build.model_training.cli import build_parser
+from cfb_model_build.model_training.features import ep_matrix
+from cfb_model_build.model_training.train_ep import train_ep
+
+RECORD = Path(__file__).resolve().parents[2] / "models" / "ep" / "ep_half.gate.json"
+
+
+def _frame(n=280):
+    rng = np.random.default_rng(311)
+    rows = {src: rng.random(n) for src in C.EP_SOURCE.values()}
+    rows.update(label=rng.integers(0, 7, n), ScoreDiff_W=rng.random(n), period=np.arange(n) % 4 + 1)
+    return pl.DataFrame(rows)
+
+
+def test_half_feature_set_is_the_shipped_eight_plus_the_half():
+    assert C.EP_FEATURE_SETS["shipped"] == C.EP_FEATURES
+    assert C.EP_HALF_FEATURES == [*C.EP_FEATURES, "is_second_half"]
+
+
+def test_ep_matrix_half_reads_the_period():
+    df = _frame(8)
+    X, y, w = ep_matrix(df, feature_set="half")
+    assert list(X.columns) == C.EP_HALF_FEATURES
+    assert X["is_second_half"].tolist() == [0, 0, 1, 1, 0, 0, 1, 1]
+    X8, _, _ = ep_matrix(df)
+    assert list(X8.columns) == C.EP_FEATURES  # the default stays the shipped contract
+    with pytest.raises(ValueError, match="Unknown EP feature set"):
+        ep_matrix(df, feature_set="period")
+    with pytest.raises(ValueError, match="era_onehot"):
+        ep_matrix(df, feature_set="half", era_onehot=True)
+
+
+def test_train_ep_half_fits_nine_features():
+    m = train_ep(_frame(), nrounds=3, feature_set="half")
+    assert list(m.feature_names) == C.EP_HALF_FEATURES
+
+
+def test_cli_train_ep_defaults_to_the_shipped_set():
+    p = build_parser()
+    assert p.parse_args(["train-ep", "--out", "x.ubj"]).features == "shipped"
+    assert p.parse_args(["train-ep", "--out", "x.ubj", "--features", "half"]).features == "half"
+    assert p.parse_args(["loso", "--model", "ep", "--ep-features", "half"]).ep_features == "half"
+
+
+def test_end_of_half_cells():
+    period = np.array([2, 2, 2, 2, 4, 4, 1, 3, 2])
+    secs = np.array([0, 15, 16, 120, 1, 105.5, 10, 10, 121])
+    assert g.eoh_cell(period, secs).tolist() == [0, 0, 1, 7, 8, 15, -1, -1, -1]
+
+
+def test_cal_err_is_n_weighted_gap():
+    n = np.array([2.0, 0.0, 6.0])
+    # cell means: EP 1.0 vs 2.0 (gap 1), empty, EP 0.5 vs 0.0 (gap 0.5)
+    assert g.cal_err(n, np.array([2.0, 0.0, 3.0]), np.array([4.0, 0.0, 0.0])) == pytest.approx((2 * 1 + 6 * 0.5) / 8)
+
+
+def test_compare_of_identical_arms_is_zero():
+    rng = np.random.default_rng(0)
+    P = rng.dirichlet(np.ones(7), 500)
+    frame = {
+        "game": np.repeat(np.arange(50), 10),
+        "period": rng.integers(1, 5, 500),
+        "secs": rng.integers(0, 900, 500).astype(float),
+        "y": rng.integers(0, 7, 500),
+        "P_inc": P,
+        "P_cand": P,
+    }
+    r = g.compare(frame, g.boot_weights(50, n_boot=20))
+    for block in r["logloss"].values():
+        assert block["diff_cand_minus_inc"] == {"point": 0.0, "lo_2.5": 0.0, "hi_97.5": 0.0}
+    assert r["end_of_half_cal_err"]["diff_cand_minus_inc"]["hi_97.5"] == 0.0
+
+
+def test_committed_record_rederives_its_decision():
+    """The 2026-12-15 run (models/ep/ep_half.gate.json): the half feature FAILED its pre-registered gates."""
+    rec = json.loads(RECORD.read_text(encoding="utf-8"))
+    d = g.decide(rec)
+    assert d == rec["decision"]
+    assert d["passed"] is False
+    assert d["gates"] == {
+        "G1_eoh_cal": True,
+        "G1_eoh_logloss": True,
+        "G2_rest_logloss": True,
+        "G2_rest_cal": False,
+        "G3_all_logloss": True,
+        "G4_loso_cal": False,
+        "G4_loso_logloss": True,
+    }
+    assert rec["corpus"]["sha256"] == "2792b17e8a15c1d7d5dd02721e66a1a9bad2c7e19bcca0e0c9f436bcb6de2410"
+    assert rec["arms"]["cand"]["features"] == C.EP_HALF_FEATURES
+    assert rec["env"]["device"] == "cuda" and rec["candidate"]["card"]["xgb_device"] == "cuda"

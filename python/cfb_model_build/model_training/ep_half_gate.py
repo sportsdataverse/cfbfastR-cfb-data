@@ -302,15 +302,35 @@ def run_loso(pbp: str, record: str, log=print) -> dict:
     from .validate import loso_cv
 
     df = load(pbp)
+    # loso_cv scores the seasons in sorted order and keeps each season's row order, so the out-of-fold
+    # frame lines up with this one
+    order = pl.concat([df.filter(pl.col("season") == s) for s in sorted(df["season"].unique().to_list())])
+    period = order["period"].to_numpy().astype(int)
+    secs = order[C.EP_SOURCE["TimeSecsRem"]].to_numpy().astype(float)
     out = {}
     for a, fs in ARMS.items():
         res = loso_cv(df, "ep", log=log, ep_feature_set=fs)
-        out[a] = {"pooled": res["pooled"], "per_season": res["per_season"]}
+        out[a] = {"pooled": res["pooled"], "per_season": res["per_season"], "regions": loso_regions(res["oof"], period, secs)}
     out["env"] = env()
     rec = json.loads(Path(record).read_text(encoding="utf-8"))
     rec["loso"] = out
     write(rec, record)
     return rec
+
+
+def loso_regions(oof: pl.DataFrame, period: np.ndarray, secs: np.ndarray) -> dict:
+    """Report-only (not a gate): the holdout's G1a/G2b calibration measures on the LOSO out-of-fold EP."""
+    if not np.array_equal(oof["realized"].to_numpy(), SCORES[oof["y"].to_numpy().astype(int)]) or len(period) != oof.height:
+        raise ValueError("LOSO out-of-fold frame does not line up with the corpus order")
+    ep, real = oof["ep_pred"].to_numpy(), oof["realized"].to_numpy()
+    eoh = end_of_half(period, secs)
+    cell = eoh_cell(period, secs)
+    n = np.bincount(cell[eoh], minlength=N_EOH_CELLS).astype(float)
+    ce = cal_err(n, np.bincount(cell[eoh], ep[eoh], N_EOH_CELLS), np.bincount(cell[eoh], real[eoh], N_EOH_CELLS))
+    b = ep_bin(ep[~eoh])
+    nb = np.bincount(b, minlength=15).astype(float)
+    rc = cal_err(nb, np.bincount(b, ep[~eoh], 15), np.bincount(b, real[~eoh], 15))
+    return {"end_of_half_cal_err": float(ce), "rest_ep_cal_mae": float(rc), "n_end_of_half": int(eoh.sum())}
 
 
 def record_candidate(model: str, record: str) -> dict:

@@ -61,3 +61,25 @@ booster bytes to match the pinned candidate sha256.
 - Candidate: `train-ep --features half` on the full corpus (CUDA), pinned by sha256 in the record. It is
   not published: a release asset, a card upload or an sdv-py bundle swap needs the owner's go.
 - If any gate fails, the record says so and nothing is promoted; the gates are not re-tuned.
+
+## Outcome (2026-12-15, appended after the run; nothing above was edited)
+
+**FAIL: not promoted.** `ep_half_gate check --record models/ep/ep_half.gate.json` re-derives:
+
+| gate | result | numbers (cand - inc; 95% game-clustered interval) |
+|---|---|---|
+| G1a end-of-half CE | pass | 0.298 -> 0.155, diff -0.143 [-0.197, -0.093] |
+| G1b end-of-half log loss | pass | 0.9949 -> 0.9083, diff -0.0866 [-0.0931, -0.0798] |
+| G2a rest log loss | pass | 1.2568 -> 1.2421, diff -0.0147 [-0.0165, -0.0127] |
+| **G2b rest rounded-EP calibration** | **FAIL** | 0.158 -> 0.172, diff +0.0146 [+0.0056, +0.0243]; upper > 0.01 |
+| G3 whole-holdout log loss | pass | 1.2241 -> 1.2005, diff -0.0237 [-0.0257, -0.0214] |
+| **G4a LOSO ep_cal_mae** | **FAIL** | 0.0279 > 0.014 (the 8-feature recipe measures 0.0140) |
+| G4b LOSO mlogloss | pass | 1.2274 -> 1.2068; lower in all 23 seasons |
+
+The half feature fixes the end-of-half bias it targeted: on the holdout the last 15 s of Q2 read 1.21 against
+1.30 realized (8-feature arm 1.04), and the last 15 s of Q4 0.63 against 0.58 (8-feature arm 0.84). LOSO
+end-of-half CE drops from 0.254 to 0.028 (report-only). But it costs calibration across the rest of the game,
+in LOSO as well as on the holdout, mostly in the negative-EP bins (holdout bins -3 and -4: gaps +0.61/+0.53
+against +0.53/+0.25). That cost is what G2b and G4a were written to catch, so the shipped 8-feature booster
+stays. A second design (for example a half feature with a calibration fix) needs its own pre-registration,
+and the 2024-2026 holdout is now spent for it.

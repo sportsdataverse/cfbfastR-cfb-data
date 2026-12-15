@@ -1,0 +1,898 @@
+{
+  "task": "ACC-2026-0311",
+  "prereg": "models/ep/PREREG_ep_half.md",
+  "written_utc": "2026-12-15T20:47:17+00:00",
+  "corpus": {
+    "path": "pbp_full.parquet",
+    "sha256": "2792b17e8a15c1d7d5dd02721e66a1a9bad2c7e19bcca0e0c9f436bcb6de2410",
+    "rows": 2336419
+  },
+  "train_seasons": [
+    2004,
+    2023
+  ],
+  "holdout_seasons": [
+    2024,
+    2025,
+    2026
+  ],
+  "n_train_rows": 1944035,
+  "recipe": {
+    "params": {
+      "booster": "gbtree",
+      "objective": "multi:softprob",
+      "eval_metric": "mlogloss",
+      "num_class": 7,
+      "eta": 0.025,
+      "gamma": 1,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "max_depth": 5,
+      "min_child_weight": 1
+    },
+    "nrounds": 525
+  },
+  "arms": {
+    "inc": {
+      "feature_set": "shipped",
+      "features": [
+        "TimeSecsRem",
+        "yards_to_goal",
+        "distance",
+        "down_1",
+        "down_2",
+        "down_3",
+        "down_4",
+        "pos_score_diff_start"
+      ]
+    },
+    "cand": {
+      "feature_set": "half",
+      "features": [
+        "TimeSecsRem",
+        "yards_to_goal",
+        "distance",
+        "down_1",
+        "down_2",
+        "down_3",
+        "down_4",
+        "pos_score_diff_start",
+        "is_second_half"
+      ]
+    }
+  },
+  "env": {
+    "xgboost_version": "3.2.0",
+    "device": "cuda",
+    "seed": 0,
+    "nthread": 1,
+    "python": "3.14.2",
+    "fit_seconds": {
+      "inc": 22.5,
+      "cand": 23.6
+    }
+  },
+  "bootstrap": {
+    "unit": "game",
+    "n_boot": 2000,
+    "seed": 311,
+    "upper_pct": 97.5
+  },
+  "margins": {
+    "logloss": 0.0005,
+    "cal": 0.01,
+    "loso_cal_mae_bound": 0.014
+  },
+  "holdout": {
+    "n_games": 2577,
+    "n_rows": 392384,
+    "logloss": {
+      "end_of_half": {
+        "n": 48996,
+        "inc": 0.9948975183769205,
+        "cand": 0.908282796682662,
+        "diff_cand_minus_inc": {
+          "point": -0.0866147216942585,
+          "lo_2.5": -0.09310633793249948,
+          "hi_97.5": -0.07982673582011243
+        }
+      },
+      "rest": {
+        "n": 343388,
+        "inc": 1.2568024027794198,
+        "cand": 1.2421356847546996,
+        "diff_cand_minus_inc": {
+          "point": -0.014666718024720258,
+          "lo_2.5": -0.016516653904755544,
+          "hi_97.5": -0.012656522747776396
+        }
+      },
+      "all": {
+        "n": 392384,
+        "inc": 1.224099000713625,
+        "cand": 1.200448317012953,
+        "diff_cand_minus_inc": {
+          "point": -0.02365068370067212,
+          "lo_2.5": -0.02573996688822318,
+          "hi_97.5": -0.02138849610648791
+        }
+      }
+    },
+    "end_of_half_cal_err": {
+      "inc": 0.2977563880343271,
+      "cand": 0.1545148817241427,
+      "diff_cand_minus_inc": {
+        "point": -0.14324150631018437,
+        "lo_2.5": -0.1967827439286308,
+        "hi_97.5": -0.09280546242766619
+      }
+    },
+    "rest_ep_cal_mae": {
+      "inc": 0.15767667633165058,
+      "cand": 0.17227371291221252,
+      "diff_cand_minus_inc": {
+        "point": 0.01459703658056194,
+        "lo_2.5": 0.0056117667627148945,
+        "hi_97.5": 0.024259551840475683
+      }
+    }
+  },
+  "tables": {
+    "end_of_half_all_snaps": [
+      {
+        "cell": "Q2 0-15s",
+        "n": 5073,
+        "realized": 1.2974571259609697,
+        "se": 0.03160549271427338,
+        "ep_inc": 1.0401647660366187,
+        "ep_cand": 1.2065131868515961,
+        "ep_shipped_in_sample": 1.0579613359903828
+      },
+      {
+        "cell": "Q2 15-30s",
+        "n": 3910,
+        "realized": 2.046291560102302,
+        "se": 0.047506657627856254,
+        "ep_inc": 1.5993065712672723,
+        "ep_cand": 1.8064667875888691,
+        "ep_shipped_in_sample": 1.6474170192361322
+      },
+      {
+        "cell": "Q2 30-45s",
+        "n": 3554,
+        "realized": 2.052898142937535,
+        "se": 0.05607535804307543,
+        "ep_inc": 1.6087495207639861,
+        "ep_cand": 1.8791366597651267,
+        "ep_shipped_in_sample": 1.6486310194122615
+      },
+      {
+        "cell": "Q2 45-60s",
+        "n": 3341,
+        "realized": 2.059862316671655,
+        "se": 0.06256049128603296,
+        "ep_inc": 1.491609519090858,
+        "ep_cand": 1.7506710239451984,
+        "ep_shipped_in_sample": 1.5506454498894975
+      },
+      {
+        "cell": "Q2 60-75s",
+        "n": 3097,
+        "realized": 1.9463997416855021,
+        "se": 0.07039251383321635,
+        "ep_inc": 1.5885171269068,
+        "ep_cand": 1.8475172897330565,
+        "ep_shipped_in_sample": 1.6207554032103695
+      },
+      {
+        "cell": "Q2 75-90s",
+        "n": 2792,
+        "realized": 2.044054441260745,
+        "se": 0.07796065366934954,
+        "ep_inc": 1.6379393002424352,
+        "ep_cand": 1.8698904251420094,
+        "ep_shipped_in_sample": 1.6773504672310837
+      },
+      {
+        "cell": "Q2 90-105s",
+        "n": 2680,
+        "realized": 1.826865671641791,
+        "se": 0.08373558075093282,
+        "ep_inc": 1.4856377224303017,
+        "ep_cand": 1.6959692202538097,
+        "ep_shipped_in_sample": 1.5277110119511004
+      },
+      {
+        "cell": "Q2 105-120s",
+        "n": 5008,
+        "realized": 2.065894568690096,
+        "se": 0.06316290523165921,
+        "ep_inc": 1.765108195633991,
+        "ep_cand": 1.982983218765513,
+        "ep_shipped_in_sample": 1.7949624172077823
+      },
+      {
+        "cell": "Q4 0-15s",
+        "n": 2596,
+        "realized": 0.5781972265023112,
+        "se": 0.037297082621205804,
+        "ep_inc": 0.8441354084441316,
+        "ep_cand": 0.6291277005805866,
+        "ep_shipped_in_sample": 0.84816552143755
+      },
+      {
+        "cell": "Q4 15-30s",
+        "n": 1919,
+        "realized": 1.1302761855132881,
+        "se": 0.05786810593005168,
+        "ep_inc": 1.3810502718761308,
+        "ep_cand": 1.0528325734557427,
+        "ep_shipped_in_sample": 1.425650066537623
+      },
+      {
+        "cell": "Q4 30-45s",
+        "n": 2044,
+        "realized": 1.1120352250489236,
+        "se": 0.05637026758650958,
+        "ep_inc": 1.5258970713138726,
+        "ep_cand": 1.076949353670072,
+        "ep_shipped_in_sample": 1.5647033518630318
+      },
+      {
+        "cell": "Q4 45-60s",
+        "n": 2010,
+        "realized": 1.4616915422885572,
+        "se": 0.06490586603762119,
+        "ep_inc": 1.5539191841136148,
+        "ep_cand": 1.2121798415900886,
+        "ep_shipped_in_sample": 1.6116346408261066
+      },
+      {
+        "cell": "Q4 60-75s",
+        "n": 2416,
+        "realized": 1.4644039735099337,
+        "se": 0.059495469483449116,
+        "ep_inc": 1.7163658470655556,
+        "ep_cand": 1.296937024569275,
+        "ep_shipped_in_sample": 1.7579199734216655
+      },
+      {
+        "cell": "Q4 75-90s",
+        "n": 1803,
+        "realized": 1.7077093732667776,
+        "se": 0.07809072516995563,
+        "ep_inc": 1.7052818312684956,
+        "ep_cand": 1.4248218275641176,
+        "ep_shipped_in_sample": 1.7382181460794544
+      },
+      {
+        "cell": "Q4 90-105s",
+        "n": 1931,
+        "realized": 1.4810978767477991,
+        "se": 0.07536517957069301,
+        "ep_inc": 1.6213441592498323,
+        "ep_cand": 1.3859961546349282,
+        "ep_shipped_in_sample": 1.6632672351445164
+      },
+      {
+        "cell": "Q4 105-120s",
+        "n": 4822,
+        "realized": 1.7440895893819992,
+        "se": 0.049576233960655726,
+        "ep_inc": 1.8081626432998827,
+        "ep_cand": 1.5346117412691527,
+        "ep_shipped_in_sample": 1.83922606158459
+      },
+      {
+        "cell": "Q1 other snaps",
+        "n": 92690,
+        "realized": 1.7022116733196677,
+        "se": 0.019017615068138653,
+        "ep_inc": 1.6483442374914579,
+        "ep_cand": 1.637472376636336,
+        "ep_shipped_in_sample": 1.6628019425581166
+      },
+      {
+        "cell": "Q2 other snaps",
+        "n": 80164,
+        "realized": 1.7840302380120752,
+        "se": 0.01912833454915724,
+        "ep_inc": 1.744266391793416,
+        "ep_cand": 1.7281975494312374,
+        "ep_shipped_in_sample": 1.7580027326084469
+      },
+      {
+        "cell": "Q3 other snaps",
+        "n": 91050,
+        "realized": 1.7424052718286656,
+        "se": 0.01936688529199893,
+        "ep_inc": 1.630420338115963,
+        "ep_cand": 1.6475052325426938,
+        "ep_shipped_in_sample": 1.6407974276233983
+      },
+      {
+        "cell": "Q4 other snaps",
+        "n": 79484,
+        "realized": 1.8645765185446128,
+        "se": 0.018177258562787547,
+        "ep_inc": 1.741006351613574,
+        "ep_cand": 1.7531374842801237,
+        "ep_shipped_in_sample": 1.7532888162001963
+      }
+    ],
+    "end_of_half_c2_slice_downs1to3_ytg15to40": [
+      {
+        "cell": "Q2 0-15s",
+        "n": 1234,
+        "realized": 2.2244732576985413,
+        "se": 0.06405474696587582,
+        "ep_inc": 1.6725478476323359,
+        "ep_cand": 2.0313852252779703,
+        "ep_shipped_in_sample": 1.6979013081149368
+      },
+      {
+        "cell": "Q2 15-30s",
+        "n": 1040,
+        "realized": 3.226923076923077,
+        "se": 0.09060419133738164,
+        "ep_inc": 2.4093214904312776,
+        "ep_cand": 2.8534411937184463,
+        "ep_shipped_in_sample": 2.491165463111499
+      },
+      {
+        "cell": "Q2 30-45s",
+        "n": 957,
+        "realized": 3.4952978056426334,
+        "se": 0.10359857357018264,
+        "ep_inc": 2.61790108093753,
+        "ep_cand": 3.155698118309465,
+        "ep_shipped_in_sample": 2.6888700446966594
+      },
+      {
+        "cell": "Q2 45-60s",
+        "n": 826,
+        "realized": 3.7421307506053267,
+        "se": 0.11310798715477702,
+        "ep_inc": 2.6552935115710334,
+        "ep_cand": 3.223710767031164,
+        "ep_shipped_in_sample": 2.7292896202822945
+      },
+      {
+        "cell": "Q2 60-75s",
+        "n": 717,
+        "realized": 3.700139470013947,
+        "se": 0.1328057462956292,
+        "ep_inc": 2.7445476622961302,
+        "ep_cand": 3.339851076478089,
+        "ep_shipped_in_sample": 2.801885971474906
+      },
+      {
+        "cell": "Q2 75-90s",
+        "n": 636,
+        "realized": 3.7547169811320753,
+        "se": 0.14631389130539982,
+        "ep_inc": 2.861730335720552,
+        "ep_cand": 3.4286770881613995,
+        "ep_shipped_in_sample": 2.8907458557019
+      },
+      {
+        "cell": "Q2 90-105s",
+        "n": 420,
+        "realized": 3.7642857142857142,
+        "se": 0.18088040122150412,
+        "ep_inc": 2.8956055613154605,
+        "ep_cand": 3.474931539450682,
+        "ep_shipped_in_sample": 2.956038897467408
+      },
+      {
+        "cell": "Q2 105-120s",
+        "n": 1175,
+        "realized": 3.5838297872340426,
+        "se": 0.11584870904255357,
+        "ep_inc": 2.8514063448632045,
+        "ep_cand": 3.4094580154733714,
+        "ep_shipped_in_sample": 2.934160803356827
+      },
+      {
+        "cell": "Q4 0-15s",
+        "n": 636,
+        "realized": 0.9528301886792453,
+        "se": 0.08128774802303793,
+        "ep_inc": 1.447269765708902,
+        "ep_cand": 0.9963704785946536,
+        "ep_shipped_in_sample": 1.4514024433728019
+      },
+      {
+        "cell": "Q4 15-30s",
+        "n": 493,
+        "realized": 1.8052738336713996,
+        "se": 0.12981132435400858,
+        "ep_inc": 2.2184704722684514,
+        "ep_cand": 1.5745559537937832,
+        "ep_shipped_in_sample": 2.2914396390374305
+      },
+      {
+        "cell": "Q4 30-45s",
+        "n": 576,
+        "realized": 1.640625,
+        "se": 0.11644141524984346,
+        "ep_inc": 2.4028030657804416,
+        "ep_cand": 1.5609629097728417,
+        "ep_shipped_in_sample": 2.4705983354443157
+      },
+      {
+        "cell": "Q4 45-60s",
+        "n": 499,
+        "realized": 2.1282565130260522,
+        "se": 0.14084756243343088,
+        "ep_inc": 2.592715272119341,
+        "ep_cand": 1.8507095646962037,
+        "ep_shipped_in_sample": 2.6667811379472455
+      },
+      {
+        "cell": "Q4 60-75s",
+        "n": 634,
+        "realized": 1.8832807570977919,
+        "se": 0.11718796572702951,
+        "ep_inc": 2.6064951568268695,
+        "ep_cand": 1.8081475697799876,
+        "ep_shipped_in_sample": 2.6702127598105867
+      },
+      {
+        "cell": "Q4 75-90s",
+        "n": 447,
+        "realized": 2.610738255033557,
+        "se": 0.16277550211355807,
+        "ep_inc": 2.755974641460572,
+        "ep_cand": 2.079378674899743,
+        "ep_shipped_in_sample": 2.7775212439502797
+      },
+      {
+        "cell": "Q4 90-105s",
+        "n": 429,
+        "realized": 2.0606060606060606,
+        "se": 0.16601331936875088,
+        "ep_inc": 2.813300269242799,
+        "ep_cand": 2.209404542743716,
+        "ep_shipped_in_sample": 2.86659393357634
+      },
+      {
+        "cell": "Q4 105-120s",
+        "n": 1291,
+        "realized": 2.5484120836560806,
+        "se": 0.09589827448820473,
+        "ep_inc": 2.690642099440048,
+        "ep_cand": 2.108880100201803,
+        "ep_shipped_in_sample": 2.7728731261322492
+      },
+      {
+        "cell": "Q1 other snaps",
+        "n": 17385,
+        "realized": 3.8821972965199887,
+        "se": 0.0337656001179749,
+        "ep_inc": 3.6497986228370296,
+        "ep_cand": 3.6609668765981485,
+        "ep_shipped_in_sample": 3.6740978541542266
+      },
+      {
+        "cell": "Q2 other snaps",
+        "n": 16345,
+        "realized": 3.659161823187519,
+        "se": 0.034376717644978766,
+        "ep_inc": 3.4648960844852406,
+        "ep_cand": 3.58784179869099,
+        "ep_shipped_in_sample": 3.4837301499658553
+      },
+      {
+        "cell": "Q3 other snaps",
+        "n": 17564,
+        "realized": 3.7427693008426326,
+        "se": 0.034991944744255314,
+        "ep_inc": 3.6564820883055282,
+        "ep_cand": 3.640547817881075,
+        "ep_shipped_in_sample": 3.6802868421418493
+      },
+      {
+        "cell": "Q4 other snaps",
+        "n": 17258,
+        "realized": 3.440143701471781,
+        "se": 0.033478278433523974,
+        "ep_inc": 3.377383777125422,
+        "ep_cand": 3.239672173056418,
+        "ep_shipped_in_sample": 3.4012874997684053
+      }
+    ]
+  },
+  "shipped": {
+    "file": "ep_model.ubj",
+    "sha256": "88fb8ceebca9601be076616c241ec96f77806cd4ba3f3c684a0928fc50c6859b",
+    "in_sample_on_holdout": true
+  },
+  "loso": {
+    "inc": {
+      "pooled": {
+        "mlogloss": 1.227424967583262,
+        "accuracy": 0.5017023915658964,
+        "ep_cal_mae": 0.014032866226207925,
+        "mean_pred_ep": 1.6933305173472524,
+        "mean_realized": 1.6934471085879717
+      },
+      "per_season": [
+        {
+          "season": 2004,
+          "n": 60655,
+          "mlogloss": 1.2386842966079712,
+          "accuracy": 0.5011787981205177
+        },
+        {
+          "season": 2005,
+          "n": 87055,
+          "mlogloss": 1.2613825798034668,
+          "accuracy": 0.49229797254609153
+        },
+        {
+          "season": 2006,
+          "n": 95175,
+          "mlogloss": 1.244856357574463,
+          "accuracy": 0.49777777777777776
+        },
+        {
+          "season": 2007,
+          "n": 90870,
+          "mlogloss": 1.2571150064468384,
+          "accuracy": 0.487872785297678
+        },
+        {
+          "season": 2008,
+          "n": 100211,
+          "mlogloss": 1.2375335693359375,
+          "accuracy": 0.500174631527477
+        },
+        {
+          "season": 2009,
+          "n": 93131,
+          "mlogloss": 1.2475306987762451,
+          "accuracy": 0.4889993664837702
+        },
+        {
+          "season": 2010,
+          "n": 91961,
+          "mlogloss": 1.221526861190796,
+          "accuracy": 0.5041919944324225
+        },
+        {
+          "season": 2011,
+          "n": 99562,
+          "mlogloss": 1.2215818166732788,
+          "accuracy": 0.5040175970751893
+        },
+        {
+          "season": 2012,
+          "n": 102749,
+          "mlogloss": 1.2223018407821655,
+          "accuracy": 0.5023406553835074
+        },
+        {
+          "season": 2013,
+          "n": 106122,
+          "mlogloss": 1.2164229154586792,
+          "accuracy": 0.5106104295056633
+        },
+        {
+          "season": 2014,
+          "n": 106163,
+          "mlogloss": 1.1959186792373657,
+          "accuracy": 0.511308082853725
+        },
+        {
+          "season": 2015,
+          "n": 98511,
+          "mlogloss": 1.2358776330947876,
+          "accuracy": 0.495112220970247
+        },
+        {
+          "season": 2016,
+          "n": 94406,
+          "mlogloss": 1.225721836090088,
+          "accuracy": 0.5001906658475097
+        },
+        {
+          "season": 2017,
+          "n": 94488,
+          "mlogloss": 1.218644142150879,
+          "accuracy": 0.5040640081280162
+        },
+        {
+          "season": 2018,
+          "n": 92536,
+          "mlogloss": 1.2247759103775024,
+          "accuracy": 0.5060516987983055
+        },
+        {
+          "season": 2019,
+          "n": 88394,
+          "mlogloss": 1.2092657089233398,
+          "accuracy": 0.5028621852161912
+        },
+        {
+          "season": 2020,
+          "n": 66415,
+          "mlogloss": 1.214141607284546,
+          "accuracy": 0.5070390724986825
+        },
+        {
+          "season": 2021,
+          "n": 117832,
+          "mlogloss": 1.2336928844451904,
+          "accuracy": 0.5050156154525086
+        },
+        {
+          "season": 2022,
+          "n": 125955,
+          "mlogloss": 1.2340210676193237,
+          "accuracy": 0.49809852725179626
+        },
+        {
+          "season": 2023,
+          "n": 131844,
+          "mlogloss": 1.216504693031311,
+          "accuracy": 0.503633081520585
+        },
+        {
+          "season": 2024,
+          "n": 135255,
+          "mlogloss": 1.2167600393295288,
+          "accuracy": 0.5055561716757236
+        },
+        {
+          "season": 2025,
+          "n": 133164,
+          "mlogloss": 1.2261161804199219,
+          "accuracy": 0.5049562944940074
+        },
+        {
+          "season": 2026,
+          "n": 123965,
+          "mlogloss": 1.2246729135513306,
+          "accuracy": 0.500818779494212
+        }
+      ],
+      "regions": {
+        "end_of_half_cal_err": 0.25415684078620193,
+        "rest_ep_cal_mae": 0.014377373008832904,
+        "n_end_of_half": 229119
+      }
+    },
+    "cand": {
+      "pooled": {
+        "mlogloss": 1.206789590143766,
+        "accuracy": 0.5092733794751712,
+        "ep_cal_mae": 0.027930299683339516,
+        "mean_pred_ep": 1.6937479918666931,
+        "mean_realized": 1.6934471085879717
+      },
+      "per_season": [
+        {
+          "season": 2004,
+          "n": 60655,
+          "mlogloss": 1.2244325876235962,
+          "accuracy": 0.5063226444645949
+        },
+        {
+          "season": 2005,
+          "n": 87055,
+          "mlogloss": 1.2418663501739502,
+          "accuracy": 0.4983631037849635
+        },
+        {
+          "season": 2006,
+          "n": 95175,
+          "mlogloss": 1.2234400510787964,
+          "accuracy": 0.5036196480168111
+        },
+        {
+          "season": 2007,
+          "n": 90870,
+          "mlogloss": 1.2390562295913696,
+          "accuracy": 0.49383735006052604
+        },
+        {
+          "season": 2008,
+          "n": 100211,
+          "mlogloss": 1.217005729675293,
+          "accuracy": 0.5084671343465288
+        },
+        {
+          "season": 2009,
+          "n": 93131,
+          "mlogloss": 1.229217767715454,
+          "accuracy": 0.4949157638165595
+        },
+        {
+          "season": 2010,
+          "n": 91961,
+          "mlogloss": 1.2003543376922607,
+          "accuracy": 0.5128043409706289
+        },
+        {
+          "season": 2011,
+          "n": 99562,
+          "mlogloss": 1.201988935470581,
+          "accuracy": 0.5102649605271088
+        },
+        {
+          "season": 2012,
+          "n": 102749,
+          "mlogloss": 1.2028441429138184,
+          "accuracy": 0.509854110502292
+        },
+        {
+          "season": 2013,
+          "n": 106122,
+          "mlogloss": 1.1948720216751099,
+          "accuracy": 0.5173950735945422
+        },
+        {
+          "season": 2014,
+          "n": 106163,
+          "mlogloss": 1.1760914325714111,
+          "accuracy": 0.517393065380594
+        },
+        {
+          "season": 2015,
+          "n": 98511,
+          "mlogloss": 1.2168172597885132,
+          "accuracy": 0.5020150034006354
+        },
+        {
+          "season": 2016,
+          "n": 94406,
+          "mlogloss": 1.2045509815216064,
+          "accuracy": 0.5109421011376396
+        },
+        {
+          "season": 2017,
+          "n": 94488,
+          "mlogloss": 1.203059196472168,
+          "accuracy": 0.5088265176530353
+        },
+        {
+          "season": 2018,
+          "n": 92536,
+          "mlogloss": 1.202526569366455,
+          "accuracy": 0.5136271289011844
+        },
+        {
+          "season": 2019,
+          "n": 88394,
+          "mlogloss": 1.1887634992599487,
+          "accuracy": 0.5094802814670679
+        },
+        {
+          "season": 2020,
+          "n": 66415,
+          "mlogloss": 1.1915441751480103,
+          "accuracy": 0.5151095385078672
+        },
+        {
+          "season": 2021,
+          "n": 117832,
+          "mlogloss": 1.2120141983032227,
+          "accuracy": 0.5135192477425488
+        },
+        {
+          "season": 2022,
+          "n": 125955,
+          "mlogloss": 1.216286063194275,
+          "accuracy": 0.5047675757214878
+        },
+        {
+          "season": 2023,
+          "n": 131844,
+          "mlogloss": 1.192941665649414,
+          "accuracy": 0.5146157580170505
+        },
+        {
+          "season": 2024,
+          "n": 135255,
+          "mlogloss": 1.1938780546188354,
+          "accuracy": 0.5144209086540239
+        },
+        {
+          "season": 2025,
+          "n": 133164,
+          "mlogloss": 1.2027817964553833,
+          "accuracy": 0.5135246763389505
+        },
+        {
+          "season": 2026,
+          "n": 123965,
+          "mlogloss": 1.1996606588363647,
+          "accuracy": 0.5106602670108499
+        }
+      ],
+      "regions": {
+        "end_of_half_cal_err": 0.027761173349461307,
+        "rest_ep_cal_mae": 0.02089983588297054,
+        "n_end_of_half": 229119
+      }
+    },
+    "env": {
+      "xgboost_version": "3.2.0",
+      "device": "cuda",
+      "seed": 0,
+      "nthread": 1,
+      "python": "3.14.2"
+    }
+  },
+  "candidate": {
+    "file": "ep_half_candidate.ubj",
+    "sha256": "0233a1853517601ad5324ff9fa6ef8e6db4335308dd0c325ee74bc4f7cb6bfb3",
+    "features": [
+      "TimeSecsRem",
+      "yards_to_goal",
+      "distance",
+      "down_1",
+      "down_2",
+      "down_3",
+      "down_4",
+      "pos_score_diff_start",
+      "is_second_half"
+    ],
+    "card_sha256": "11663437302344aaffabefe460ac9e0455e6f8a8c9e9a10e070e1c987b58454f",
+    "card": {
+      "model_type": "ep",
+      "xgboost_version": "3.2.0",
+      "objective": "multi:softprob",
+      "features": [
+        "TimeSecsRem",
+        "yards_to_goal",
+        "distance",
+        "down_1",
+        "down_2",
+        "down_3",
+        "down_4",
+        "pos_score_diff_start",
+        "is_second_half"
+      ],
+      "n_features": 9,
+      "label": "next_score_label",
+      "training_seasons": [
+        2004,
+        2026
+      ],
+      "n_training_rows": 2336419,
+      "hyperparameters": {
+        "booster": "gbtree",
+        "objective": "multi:softprob",
+        "eval_metric": "mlogloss",
+        "num_class": 7,
+        "eta": 0.025,
+        "gamma": 1,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "max_depth": 5,
+        "min_child_weight": 1
+      },
+      "source": "cfb_final_json",
+      "trained_date": "2026-12-15",
+      "xgb_device": "cuda",
+      "num_boost_round": 525,
+      "training_frame": "python\\pbp_full.parquet",
+      "in_sample": true,
+      "in_sample_reason": "Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training train-ep on the whole training_frame (pbp_full.parquet: 2,336,419 rows, 2004-2026). No season was withheld, so every score this booster produces on 2004-2026 is in-sample. n_training_rows = 2,336,419. Out-of-season error is leave-one-season-out CV (python -m cfb_model_build.model_training loso --model ep), not a holdout of this artifact."
+    }
+  },
+  "decision": {
+    "gates": {
+      "G1_eoh_cal": true,
+      "G1_eoh_logloss": true,
+      "G2_rest_logloss": true,
+      "G2_rest_cal": false,
+      "G3_all_logloss": true,
+      "G4_loso_cal": false,
+      "G4_loso_logloss": true
+    },
+    "passed": false
+  }
+}

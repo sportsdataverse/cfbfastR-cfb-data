@@ -530,12 +530,21 @@ def apply_pbp_output_schema(df: pl.DataFrame, output: str = "default") -> pl.Dat
     return df.select(known + unknown)
 
 
+#: The per-game odds provenance flags sdv-py writes on every play (True = a market line).
+PBP_ODDS_FLAGS: tuple[str, ...] = ("gameSpreadAvailable", "overUnderAvailable")
+
+
 def build_pbp_frame(game: dict[str, Any], output: str = "default") -> pl.DataFrame:
     """Build the conformed pbp frame for one game (reshape ``plays`` -> schema).
 
     Port of ``conform_pbp(reshape_pbp(g))`` -- the generic flatten of the
     ``plays`` block followed by the canonical output schema.
     """
-    return apply_pbp_output_schema(
+    frame = apply_pbp_output_schema(
         flat_block_frame(game.get("plays"), game), output=output
     )
+    # one dtype at the boundary: a game whose flag is null on every play (a final.json from
+    # before sdv-py resolved it) inferred a Null column, and the whole season published
+    # overUnderAvailable as type null (ACC-2026-0112)
+    casts = [pl.col(c).cast(pl.Boolean) for c in PBP_ODDS_FLAGS if c in frame.columns]
+    return frame.with_columns(casts) if casts else frame

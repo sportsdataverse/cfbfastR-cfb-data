@@ -10,12 +10,14 @@ import this package, hence a precomputed parquet is the bridge).
 The consensus math reuses the validated ``spread_backfill.load_consensus_spreads``
 (``home_spread`` POSITIVE == home favored), then maps to the CFBPlayProcess
 ``odds_override`` contract: ``gameSpread`` is the magnitude, ``homeFavorite`` the
-side, ``overUnder`` the total (default 55.5 when a game has spread but no total).
+side, ``overUnder`` the total (default 55.5 when a game has spread but no total),
+``overUnderAvailable`` False exactly when that total is the 55.5 fill.
 
 Usage::
 
     uv run python -m betting.build_odds_consensus
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -39,8 +41,18 @@ def build() -> dict:
             homeFavorite=pl.col("home_spread") > 0,
             overUnder=pl.col("over_under").fill_null(55.5),
             gameSpreadAvailable=pl.lit(True),
+            # False when the 55.5 above is the fill, not a market total: the reprocess passes it as
+            # odds_override["overUnderAvailable"], so the published flag is never null (ACC-2026-0112)
+            overUnderAvailable=pl.col("over_under").is_not_null(),
         )
-        .select("game_id", "gameSpread", "overUnder", "homeFavorite", "gameSpreadAvailable")
+        .select(
+            "game_id",
+            "gameSpread",
+            "overUnder",
+            "homeFavorite",
+            "gameSpreadAvailable",
+            "overUnderAvailable",
+        )
         .unique(subset="game_id")
     )
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -48,6 +60,7 @@ def build() -> dict:
     summary = {
         "games": len(out),
         "home_fav_share": round(out["homeFavorite"].mean(), 3),
+        "total_filled": int((~out["overUnderAvailable"]).sum()),
         "spread_median": float(out["gameSpread"].median()),
         "out": str(OUT),
     }

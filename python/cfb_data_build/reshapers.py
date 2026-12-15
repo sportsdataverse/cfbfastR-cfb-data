@@ -90,7 +90,9 @@ def reshape_qa(game: dict[str, Any]) -> pl.DataFrame:
     """
     from cfb_data_build.qa import QA_SCHEMA, game_qa_row
 
-    row = game_qa_row(game, processing_version=game.get("processing_version") or "unknown")
+    row = game_qa_row(
+        game, processing_version=game.get("processing_version") or "unknown"
+    )
     df = pl.DataFrame([{k: row.get(k) for k in QA_SCHEMA}], schema=QA_SCHEMA)
     return stamp_identity(df, game, week=True)
 
@@ -222,9 +224,43 @@ def reshape_betting(game: dict[str, Any]) -> pl.DataFrame:
         "home_favorite": _bool(b.get("home_favorite")),
         "home_team_spread": _num(b.get("home_team_spread")),
         "game_spread_available": _bool(b.get("game_spread_available")),
+        "over_under_available": _over_under_available(b),
         "odds_source": _chr(b.get("odds_source")),
     }
     return pl.from_dicts([row], infer_schema_length=None)
+
+
+def _over_under_available(b: dict[str, Any]) -> bool:
+    """True only when the betting aux saw a market total, never null (ACC-2026-0112).
+
+    cfb-raw's ``capture_betting`` persists ``over_under_available`` from the processor's
+    flag. An aux banked before that key is read off the raw odds payloads it keeps: a
+    non-null ``overUnder`` on a ``pickcenter`` / ``odds`` provider or a core-odds item
+    (``odds_core_items``, ``odds_full.items``). Without one, a total other than a processor
+    default (55.5; 55.0 on the pickcenter path before sdv-py R828-3) still came from a market:
+    the core odds endpoint's items were not always banked. A null ``over_under`` is never a
+    market total. cfbfastR-cfb-raw's ``over_under_available`` reads the same way.
+    """
+    total = _num(b.get("over_under"))
+    if total is None:
+        return False
+    flag = _bool(b.get("over_under_available"))
+    if flag is not None:
+        return flag
+    full = b.get("odds_full")
+    items = [
+        *(b.get("pickcenter") or []),
+        *(b.get("odds") or []),
+        *(b.get("odds_core_items") or []),
+        *((full.get("items") or []) if isinstance(full, dict) else (full or [])),
+    ]
+    return total not in _DEFAULT_TOTALS or any(
+        isinstance(i, dict) and _num(i.get("overUnder")) is not None for i in items
+    )
+
+
+#: The totals the processor has filled in when no market had one.
+_DEFAULT_TOTALS = (55.5, 55.0)
 
 
 # --- schedules (R/espn_cfb_10) -------------------------------------------------

@@ -11,6 +11,25 @@ test_that("reshape_betting -> one self-describing game row", {
   expect_equal(df$game_id, as.integer(g$id))
 })
 
+test_that("over_under_available: never NA, TRUE only for a market total (ACC-2026-0112)", {
+  # 401628455's 55.5 is ESPN BET's total in odds_full$items, the same value as the default
+  expect_identical(reshape_betting(g)$over_under_available, TRUE)
+  edit <- function(...) {
+    h <- g
+    v <- list(...)
+    for (n in names(v)) h$betting[n] <- list(v[[n]])
+    reshape_betting(h)
+  }
+  expect_identical(edit(odds_full = list())$over_under_available, FALSE)
+  expect_identical(edit(over_under_available = FALSE)$over_under_available, FALSE)
+  # 322590152's aux: a 51.0 core-odds total whose items were not banked is still a market one
+  expect_identical(edit(odds_full = list(), over_under = 51)$over_under_available, TRUE)
+  expect_identical(edit(odds_full = list(), over_under = 55)$over_under_available, FALSE)
+  expect_identical(edit(odds_full = list(), over_under_available = TRUE)$over_under_available, TRUE)
+  b <- g; b$betting$over_under <- NULL; b$betting$over_under_available <- TRUE
+  expect_identical(reshape_betting(b)$over_under_available, FALSE)
+})
+
 test_that("reshape_schedule_row -> one game-meta row with team ids", {
   df <- reshape_schedule_row(g)
   expect_equal(nrow(df), 1L)

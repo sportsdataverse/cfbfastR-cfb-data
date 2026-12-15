@@ -1163,6 +1163,7 @@ One row per game.
 | home_favorite | logical | TRUE when the home team is the betting favorite, FALSE when the away team is favored. Derived from the sign/side of the resolved spread. |
 | home_team_spread | double | Resolved spread expressed from the home team's perspective (negative when home is favored; matches `game_spread` when `home_favorite` is TRUE). |
 | game_spread_available | logical | TRUE when a usable spread/total was resolved for the game, FALSE when no odds were available (in which case the numeric odds fields fall back to defaults / NA). |
+| over_under_available | logical | TRUE only when a market total was found for the game; FALSE when `over_under` is the 55.5 default (no provider carried a total), never NA. Read from the persisted flag, else from the raw odds payloads the betting aux keeps (pickcenter, odds, core-odds items), else TRUE for a total other than a processor default (55.5, or 55.0 on older builds). |
 | odds_source | character | Provenance of the resolved odds, indicating which upstream payload the scalar fields were taken from: `summary_pickcenter` (ESPN summary pickcenter), `core_odds_api` (ESPN core odds API items), `default` (hardcoded fallback when no odds found), or `injected` (manually supplied/override). |
 
 _Release tag: `espn_cfb_betting`_

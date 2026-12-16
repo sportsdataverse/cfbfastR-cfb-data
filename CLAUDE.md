@@ -177,7 +177,8 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   one (the NBA feed files rows back to January under the next season, so a season-label flip would
   otherwise duplicate a year). Only one season back is checked.
   Everything else (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date`
-  like injuries, except that a same-day re-run fetching FEWER rows keeps the day already published.
+  like injuries, except that a same-day re-run that is partial or has
+  FEWER rows keeps the day already published.
 - **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds}`, `yahoo_nfl_injuries`,
   `yahoo_{nfl,nba}_odds`, `yahoo_nfl_transactions`; asset `<dataset>_{season}.parquet`.
   `{season}` is the rows' own `season` for ESPN transactions / coaches / futures; event odds and all
@@ -187,16 +188,25 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   futures 16, event odds 64 (today + 7 dates x 8 leagues), Yahoo 35 (32 are per-team transaction
   pages), plus one previous-season asset read per ledger league. College coaches (cfb/mbb/wbb,
   ~1,034 Core v2 requests at 1s) run **Mondays only** (UTC); a league named with `-l` runs any day.
-- **Isolation and exit code:** each league is its own call and `try` (the library raises an HTTP
-  400 as `ValueError`, which its multi-league `_gather` does not isolate). The step exits 1, after
-  the others are written and published, for a FAILED league (raised, or a ledger feed listing
-  nothing) or a PARTIAL one (any library `UserWarning`: dropped pages / teams / coaches, or an id it
-  could not read; the rows are still written, since a day cannot be re-taken). A partial re-run that
-  the same-day guard kept out changed nothing and is not reported. A zero-row snapshot day is a WARNING, never
-  written, and does not fail the step (an empty futures board is a real observation).
-- **Known gaps (sdv-py, not this stage):** Yahoo's `transaction_key` hashes the comment, so an
-  edited comment mints a second row; a null ESPN `team_id` collapses that date's keys; the ESPN
-  pager reads back only to yesterday, so a multi-day outage on a busy feed can miss older pages.
+- **Isolation and exit code:** each league is its own call and `try`. The step exits 1, after the
+  others are written and published, for a FAILED league (raised; a ledger feed, or Yahoo's injuries
+  in season, listing nothing; an ESPN transactions read that stopped early) or a PARTIAL one (any
+  library `UserWarning`: dropped teams / coaches, or an id it could not read; the rows are still
+  written, since a day cannot be re-taken). A partial re-run that the same-day guard kept out
+  changed nothing and is not reported. Any other zero-row snapshot day is a WARNING, never written,
+  and does not fail the step (an empty futures board is a real observation). The injuries and
+  depth-chart stages exit 1 for a failed league too.
+- **An early stop is never written.** After missed days the ESPN transactions fetch reads back to
+  the last day the ledger holds. If a page fails on the way, writing the rest would stamp today on
+  the ledger and the next run would see no gap, losing those days. So nothing is written, and the
+  next run reads back from the same day. A feed that simply ran out is written (nothing older exists).
+- **Recovery copy.** `--clobber` deletes the old asset before uploading, so a failed upload can lose
+  a season's history. Every run keeps `python/out/` as a workflow artifact for 30 days; restore from
+  it with `gh run download` and `gh release upload --clobber` before the next scheduled run.
+- **Known gaps (sdv-py, not this stage):** a Yahoo row without a player or type id is keyed on its
+  comment, so editing that comment mints a second row; an ESPN row without a `team_id` is keyed on
+  the abbreviation, name or description, so its key changes if the id is filled in later; the ESPN
+  feed looks filed by calendar year, so the first run of January may miss late-December rows.
 - Tests: `tests/test_daily_snapshots.py`, on real captures in `tests/fixtures/daily_snapshots/`.
 
 ## Inputs / outputs

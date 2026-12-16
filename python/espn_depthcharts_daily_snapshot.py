@@ -216,12 +216,15 @@ def build(
     fetch: Optional[Callable[[str, Any], pl.DataFrame]] = None,
     prior_reader: Optional[Callable[..., Optional[pl.DataFrame]]] = None,
     repo: str = REPO,
+    failed: Optional[list[str]] = None,
 ) -> dict[str, int]:
     """Snapshot each league and append it to that league's release asset.
 
     Returns ``{"<tag>/<asset>": total_rows}`` for the leagues that produced rows.
     A league that errors, or that returns zero slots, is skipped and logged --
     never written, so an ESPN outage cannot publish a hole in the time series.
+    A league that errors anywhere -- the fetch, the prior read, the merge, the write --
+    is also added to ``failed`` when the caller passes it.
     """
     fetch = fetch or fetch_league
     prior_reader = prior_reader or read_prior
@@ -239,28 +242,29 @@ def build(
                     coverage,
                     today.height,
                 )
+            if today.is_empty():
+                logger.info("depthcharts_empty league=%s as_of=%s -- not written", league, as_of)
+                continue
+            season = today["season"][0]
+            asset = f"depthcharts_{season}.parquet"
+            merged = append_snapshot(prior_reader(tag, asset, repo=repo), today, SORT_KEYS)
+            dest = out / tag / asset
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            merged.write_parquet(dest)
+            written[f"{tag}/{asset}"] = merged.height
+            logger.info(
+                "depthcharts_write league=%s as_of=%s teams=%s new=%s total=%s days=%s",
+                league,
+                as_of,
+                today["team_id"].n_unique(),
+                today.height,
+                merged.height,
+                merged["as_of_date"].n_unique(),
+            )
         except Exception as exc:  # noqa: BLE001 - one bad league never sinks the run
             logger.warning("depthcharts_skip league=%s error=%s", league, str(exc)[:160])
-            continue
-        if today.is_empty():
-            logger.info("depthcharts_empty league=%s as_of=%s -- not written", league, as_of)
-            continue
-        season = today["season"][0]
-        asset = f"depthcharts_{season}.parquet"
-        merged = append_snapshot(prior_reader(tag, asset, repo=repo), today, SORT_KEYS)
-        dest = out / tag / asset
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        merged.write_parquet(dest)
-        written[f"{tag}/{asset}"] = merged.height
-        logger.info(
-            "depthcharts_write league=%s as_of=%s teams=%s new=%s total=%s days=%s",
-            league,
-            as_of,
-            today["team_id"].n_unique(),
-            today.height,
-            merged.height,
-            merged["as_of_date"].n_unique(),
-        )
+            if failed is not None:
+                failed.append(league)
     return written
 
 
@@ -289,15 +293,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = _parser().parse_args(argv)
     out = Path(args.out)
-    written = build(select_leagues(args.leagues), out, repo=args.repo)
+    failed: list[str] = []
+    written = build(select_leagues(args.leagues), out, repo=args.repo, failed=failed)
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")
     if not written:
         print("no league produced rows -- nothing written, nothing published")
-        return 0
-    if args.publish or args.dry_run:
-        return 1 if _publish(out, written, args.repo, dry_run=args.dry_run) else 0
-    return 0
+    elif (args.publish or args.dry_run) and _publish(out, written, args.repo, dry_run=args.dry_run):
+        return 1
+    if failed:
+        print(f"FAILED for {failed} -- that day is missing until a re-run today; see the warnings above")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

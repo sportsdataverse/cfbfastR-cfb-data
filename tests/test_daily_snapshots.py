@@ -16,7 +16,7 @@ import copy
 import dataclasses
 import json
 import warnings
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import daily_snapshots as snap
@@ -253,6 +253,123 @@ def test_the_transactions_fetch_passes_since_date(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    ("surface", "wrapper", "args", "kwargs"),
+    [
+        ("espn_futures", "espn_futures_snapshot", ("nfl",), {}),
+        ("espn_event_odds", "espn_event_odds_snapshot", ("nfl",), {"days": 7}),
+        ("yahoo_injuries", "yahoo_injuries_snapshot", ("nfl",), {}),
+        ("yahoo_odds", "yahoo_odds_snapshot", ("nfl",), {}),
+        (
+            "yahoo_transactions",
+            "yahoo_transactions_snapshot",
+            ("nfl", snap.YAHOO_TRANSACTION_TEAMS["nfl"]),
+            {},
+        ),
+    ],
+)
+def test_each_surface_asks_the_library_for_the_whole_league(
+    monkeypatch, surface, wrapper, args, kwargs
+):
+    calls = []
+    monkeypatch.setattr(snap, wrapper, lambda *a, **kw: calls.append((a, kw)))
+    snap.SURFACES[surface].fetch("nfl", TUE)
+    assert calls == [(args, {"as_of_date": TUE, **kwargs})]
+
+
+@pytest.mark.parametrize("season", [2025, 2026, 2027])
+def test_the_gap_is_read_from_whichever_season_asset_exists(tmp_path, season):
+    """The feed's label runs a year either side of the calendar: the 2027 NBA ledger is
+    written in 2026, and on January 1 the newest NFL ledger is last year's."""
+    store = _Store()
+    name = f"transactions_{season}.parquet"
+    store.assets[("espn_nfl_transactions", name)] = _espn_tx(_nfl_tx_day_before(), MON)
+    calls = []
+    later = date(2026, 12, 20)
+    _run(
+        "espn_transactions",
+        lambda *a: calls.append(a) or _espn_tx(_load("transactions_nfl.json"), later),
+        tmp_path,
+        as_of=later,
+        prior_reader=store.read,
+    )
+    assert calls == [("nfl", later, MON)]
+
+
+def _pages(monkeypatch, *answers):
+    """Serve the real transactions pager these answers, one per request."""
+    import sportsdataverse.espn_daily_snapshots as lib
+
+    queue = list(answers)
+
+    def get(*_a, **_k):
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(lib, "_get", get)
+    monkeypatch.setattr(lib.time, "sleep", lambda _s: None)
+
+
+def _feed_page(index: int, count: int) -> dict:
+    return {**_load("transactions_nfl.json"), "pageIndex": index, "pageCount": count}
+
+
+def test_a_page_that_fails_on_the_way_back_loses_no_days(tmp_path, monkeypatch):
+    """Through the library's real pager. After an outage page 2 fails: writing page 1 would
+    stamp today on the ledger, so the next run would see no gap and never read those days."""
+    from sportsdataverse.errors import AssetFetchError
+
+    fetch = snap.SURFACES["espn_transactions"].fetch
+    page = _feed_page(1, 6)
+    oldest = _espn_tx(page, TUE)["transaction_date"].min().date()
+    last_held = oldest - timedelta(days=5)
+    store = _Store()
+    store.assets[("espn_nfl_transactions", "transactions_2026.parquet")] = _espn_tx(
+        _nfl_tx_day_before(), last_held
+    )
+    _pages(monkeypatch, page, AssetFetchError("HTTP 502"))
+    result = _run("espn_transactions", fetch, tmp_path, prior_reader=store.read)
+    assert result == ({}, ["nfl"], [])
+
+    calls = []
+    _run(
+        "espn_transactions",
+        lambda *a: calls.append(a) or _espn_tx(page, WED),
+        tmp_path,
+        as_of=WED,
+        prior_reader=store.read,
+    )
+    assert calls == [("nfl", WED, last_held)]
+
+
+def test_a_feed_that_ran_out_is_written_and_reported(tmp_path, monkeypatch):
+    """Nothing older exists to ask for, so waiting would block the ledger every day."""
+    fetch = snap.SURFACES["espn_transactions"].fetch
+    page = _feed_page(1, 1)
+    store = _Store()
+    store.assets[("espn_nfl_transactions", "transactions_2026.parquet")] = _espn_tx(
+        _nfl_tx_day_before(), date(2026, 1, 2)
+    )
+    _pages(monkeypatch, page)
+    written, failed, partial = _run(
+        "espn_transactions", fetch, tmp_path, prior_reader=store.read
+    )
+    assert (list(written), failed, partial) == ([TX_ASSET], [], ["nfl"])
+
+
+def test_an_unreadable_id_does_not_block_the_ledger(tmp_path):
+    from sportsdataverse.errors import SchemaDriftWarning
+
+    def fetch(*_):
+        warnings.warn("id is not an integer", SchemaDriftWarning, stacklevel=1)
+        return _today_tx()
+
+    written, failed, partial = _run("espn_transactions", fetch, tmp_path)
+    assert (list(written), failed, partial) == ([TX_ASSET], [], ["nfl"])
+
+
 def test_ledger_is_a_union_rows_paged_off_the_feed_survive():
     full = _espn_tx(_load("transactions_nfl.json"), TUE)
     # the next day the feed lists only two of these entries (the rest paged past)
@@ -294,7 +411,7 @@ def test_ledger_same_day_rerun_is_idempotent_and_today_wins():
     assert rerun.height == 6  # NE (absent from the re-run) is kept, not retracted
 
 
-def test_ledger_tiebreak_inside_one_fetch_prefers_the_longer_entry():
+def test_ledger_tiebreak_inside_one_fetch_prefers_the_longer_entry(tmp_path):
     """Two pages read mid-append can list one (date, team) entry twice with different
     wording; the library dedupes on (key, description), so both reach the producer."""
     both = pl.concat(
@@ -304,9 +421,8 @@ def test_ledger_tiebreak_inside_one_fetch_prefers_the_longer_entry():
         ]
     )
     assert both.height == 11
-    ledger = snap.merge_ledger(
-        None, both, "transaction_key", ["transaction_date", "team_id"], "description"
-    )
+    _run("espn_transactions", lambda *_: both, tmp_path)
+    ledger = pl.read_parquet(tmp_path / TX_ASSET)
     assert ledger.height == 6
     chi = ledger.filter(pl.col("team_abbreviation") == "CHI")["description"][0]
     assert chi.count("Signed") == 2
@@ -627,6 +743,24 @@ def test_an_empty_snapshot_day_is_never_written(tmp_path, surface, frame):
     assert not list(tmp_path.rglob("*.parquet"))
 
 
+def test_an_empty_day_with_a_warning_is_partial(tmp_path):
+    def fetch(*_):
+        warnings.warn("espn_futures_snapshot: 2 of 2 fetches failed", stacklevel=1)
+        return _futures(TUE).clear()
+
+    assert _run("espn_futures", fetch, tmp_path) == ({}, [], ["nfl"])
+
+
+@pytest.mark.parametrize(("as_of", "failed"), [(TUE, ["nfl"]), (date(2026, 5, 4), [])])
+def test_no_yahoo_injuries_in_season_is_a_failure(tmp_path, as_of, failed):
+    """Yahoo answers a broken query with HTTP 200 and ``data: null``."""
+    empty = parse_yahoo_injuries_snapshot(
+        _load("shangrila_league_injuries_nfl.json"), league="nfl", as_of_date=as_of
+    ).clear()
+    result = _run("yahoo_injuries", lambda *_: empty, tmp_path, as_of=as_of)
+    assert result == ({}, failed, [])
+
+
 def test_one_failing_league_never_costs_the_others(tmp_path):
     frame = _futures(TUE)
 
@@ -815,20 +949,37 @@ def test_a_failed_league_fails_the_step_after_the_rest_publish(
 
 def test_a_partial_league_publishes_and_fails_the_step(tmp_path, monkeypatch, capsys):
     def fetch(*_):
-        warnings.warn(
-            "espn_transactions_snapshot(nfl): page 2 of 6 failed", stacklevel=1
-        )
-        return _today_tx()
+        warnings.warn("espn_futures_snapshot: 1 of 2 fetches failed", stacklevel=1)
+        return _futures(TUE)
 
-    _patch_surface(monkeypatch, "espn_transactions", fetch)
-    uploads = _record_uploads(monkeypatch, ["espn_nfl_transactions"])
+    _patch_surface(monkeypatch, "espn_futures", fetch)
+    uploads = _record_uploads(monkeypatch, ["espn_nfl_futures"])
 
-    rc = snap.main(
-        ["espn_transactions", "-l", "nfl", "--out", str(tmp_path), "--publish"]
-    )
+    rc = snap.main(["espn_futures", "-l", "nfl", "--out", str(tmp_path), "--publish"])
     assert rc == 1
-    assert uploads == [("espn_nfl_transactions", ["transactions_2026.parquet"])]
+    assert uploads == [("espn_nfl_futures", ["futures_2026.parquet"])]
     assert "PARTIAL for ['nfl']" in capsys.readouterr().out
+
+
+def test_a_failed_upload_fails_the_step(tmp_path, monkeypatch):
+    import sportsdataverse.release as rel
+
+    _patch_surface(monkeypatch, "espn_transactions", _today_tx)
+    _record_uploads(monkeypatch, ["espn_nfl_transactions"])
+    monkeypatch.setattr(rel, "sportsdataverse_upload", lambda *a, **k: False)
+    argv = ["espn_transactions", "-l", "nfl", "--out", str(tmp_path), "--publish"]
+    assert snap.main(argv) == 1
+
+
+def test_naming_a_weekly_league_runs_it_any_day(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        snap, "build", lambda *a, **kw: (seen.update(kw) or {}, [], [])
+    )
+    snap.main(["espn_coaches", "-l", "mbb", "--out", str(tmp_path)])
+    assert seen["force_weekly"] is True
+    snap.main(["espn_coaches", "--out", str(tmp_path)])
+    assert seen["force_weekly"] is False
 
 
 def test_leagues_a_surface_does_not_publish_are_skipped(tmp_path, monkeypatch, capsys):
@@ -943,3 +1094,38 @@ def test_a_partial_rerun_the_guard_kept_out_is_not_reported(tmp_path):
 
     written, failed, partial = _run("espn_futures", fetch, tmp_path, prior=prior)
     assert (written, failed, partial) == ({}, [], [])
+
+
+def test_a_partial_rerun_never_replaces_a_held_day_even_with_as_many_rows(tmp_path):
+    sort = list(snap.SURFACES["espn_futures"].sort_keys)
+    prior = inj.append_snapshot(None, _futures(TUE), sort)
+
+    def fetch(*_):
+        warnings.warn("espn_futures_snapshot: 1 of 2 fetches failed", stacklevel=1)
+        return _futures(TUE)
+
+    assert _run("espn_futures", fetch, tmp_path, prior=prior) == ({}, [], [])
+
+
+@pytest.mark.parametrize("stage", [inj, depth])
+def test_a_league_the_older_stages_lose_fails_the_step(tmp_path, monkeypatch, stage):
+    """Neither a failed fetch nor an unreadable prior asset may end green, and one league's
+    prior read must not stop the others."""
+    frame = pl.DataFrame({"season": [2026], "as_of_date": [TUE], "team_id": [1]})
+    monkeypatch.setattr(stage, "athlete_id_coverage", lambda _f: 1.0)
+    if stage is inj:
+        monkeypatch.setattr(inj, "explode", lambda *_: frame)
+        monkeypatch.setattr(inj, "fetch_league", lambda league: {})
+    else:
+        monkeypatch.setattr(depth, "cast_ids", lambda f: f)
+        monkeypatch.setattr(depth, "fetch_league", lambda league, _a: frame)
+
+    def prior(tag, *_a, **_k):
+        if "_nfl_" in tag:
+            raise RuntimeError("HTTP 502 reading the prior asset")
+
+    monkeypatch.setattr(stage, "read_prior", prior)
+    monkeypatch.setattr(stage, "append_snapshot", lambda _p, today, *_s: today)
+    assert stage.main(["-l", "nfl", "nba", "--out", str(tmp_path)]) == 1
+    assert [p.parent.name.split("_")[1] for p in tmp_path.rglob("*.parquet")] == ["nba"]
+    assert stage.main(["-l", "nba", "--out", str(tmp_path)]) == 0

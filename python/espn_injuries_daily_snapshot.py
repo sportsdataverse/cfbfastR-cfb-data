@@ -232,12 +232,15 @@ def build(
     fetch: Optional[Callable[[str], dict[str, Any]]] = None,
     prior_reader: Optional[Callable[..., Optional[pl.DataFrame]]] = None,
     repo: str = REPO,
+    failed: Optional[list[str]] = None,
 ) -> dict[str, int]:
     """Snapshot each league and append it to that league's release asset.
 
     Returns ``{"<tag>/<asset>": total_rows}`` for the leagues that produced
     rows. A league that errors, or that returns zero athlete rows, is skipped
     and logged -- never written.
+    A league that errors anywhere -- the fetch, the prior read, the merge, the write --
+    is also added to ``failed`` when the caller passes it.
     """
     # resolved here, not bound as default args, so a caller (or a test) can
     # swap either seam by patching the module attribute
@@ -258,29 +261,30 @@ def build(
                     coverage,
                     today.height,
                 )
+            if today.is_empty():
+                logger.info(
+                    "injuries_empty league=%s as_of=%s -- not written", league, as_of
+                )
+                continue
+            season = today["season"][0]
+            asset = f"injuries_{season}.parquet"
+            merged = append_snapshot(prior_reader(tag, asset, repo=repo), today)
+            dest = out / tag / asset
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            merged.write_parquet(dest)
+            written[f"{tag}/{asset}"] = merged.height
+            logger.info(
+                "injuries_write league=%s as_of=%s new=%s total=%s days=%s",
+                league,
+                as_of,
+                today.height,
+                merged.height,
+                merged["as_of_date"].n_unique(),
+            )
         except Exception as exc:  # noqa: BLE001 - best-effort: one bad league never sinks the run
             logger.warning("injuries_skip league=%s error=%s", league, str(exc)[:160])
-            continue
-        if today.is_empty():
-            logger.info(
-                "injuries_empty league=%s as_of=%s -- not written", league, as_of
-            )
-            continue
-        season = today["season"][0]
-        asset = f"injuries_{season}.parquet"
-        merged = append_snapshot(prior_reader(tag, asset, repo=repo), today)
-        dest = out / tag / asset
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        merged.write_parquet(dest)
-        written[f"{tag}/{asset}"] = merged.height
-        logger.info(
-            "injuries_write league=%s as_of=%s new=%s total=%s days=%s",
-            league,
-            as_of,
-            today.height,
-            merged.height,
-            merged["as_of_date"].n_unique(),
-        )
+            if failed is not None:
+                failed.append(league)
     return written
 
 
@@ -450,15 +454,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     args = _parser().parse_args(argv)
     out = Path(args.out)
-    written = build(args.leagues, out, repo=args.repo)
+    failed: list[str] = []
+    written = build(args.leagues, out, repo=args.repo, failed=failed)
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")
     if not written:
         print("no league produced rows -- nothing written, nothing published")
-        return 0
-    if args.publish or args.dry_run:
-        return 1 if _publish(out, written, args.repo, dry_run=args.dry_run) else 0
-    return 0
+    elif (args.publish or args.dry_run) and _publish(out, written, args.repo, dry_run=args.dry_run):
+        return 1
+    if failed:
+        print(f"FAILED for {failed} -- that day is missing until a re-run today; see the warnings above")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

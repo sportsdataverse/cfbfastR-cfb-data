@@ -176,3 +176,16 @@ jobs:
           LEAGUES: ${{ inputs.leagues }}
         run: |
           uv run --no-sync python daily_snapshots.py yahoo_transactions ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+
+      # `gh release upload --clobber` deletes the old asset before it sends the new one, so
+      # an upload that then fails leaves the release with no history at all, and the next run
+      # reads that 404 as a first run. This copy is the way back: `gh run download <run id>`,
+      # then `gh release upload <tag> <file> --clobber` before the next scheduled run.
+      - name: Keep a copy of every built asset
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-snapshots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: python/out/
+          if-no-files-found: ignore
+          retention-days: 30

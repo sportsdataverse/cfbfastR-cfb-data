@@ -13,8 +13,8 @@ Two merge shapes:
 * **append** (coaches, futures, event odds, Yahoo injuries and odds): today's rows
   replace any rows already stamped with today's ``as_of_date``; earlier days stay. The
   endpoint reports current state only, so the ``as_of_date`` series *is* the dataset.
-  One guard on top of the injuries contract: a same-day re-run that fetched FEWER rows
-  than the day already holds keeps the day it has (a partial re-fetch must not
+  One guard on top of the injuries contract: a same-day re-run that is partial, or
+  fetched FEWER rows than the day already holds, keeps the day it has (it must not
   overwrite a complete morning snapshot that can never be re-taken).
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
   and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days; the
@@ -69,9 +69,9 @@ cast happens here.
 Isolation and visibility: each league is fetched in its own call and its own ``try``, so
 one league raising (including an HTTP 400, which the library raises as ``ValueError``)
 never costs the others, and each surface is its own workflow step. The step exits 1,
-after every other league has been written and published, when a league FAILED (raised,
-or a ledger feed listed nothing, which a live transactions feed never does) or was
-PARTIAL (the library warned: it kept some pages / teams / coaches and dropped others, or
+after every other league has been written and published, when a league FAILED (raised;
+a ledger feed, or Yahoo's injuries in season, listed nothing; or an ESPN transactions read
+stopped early, which is not written so that the next run reads back over it) or was PARTIAL (the library warned: it kept some pages / teams / coaches and dropped others, or
 could not read an id; the rows are still written, because a day cannot be re-taken). A snapshot
 league that returns zero rows is logged as a warning and never written -- a zero-row
 asset is never published (ledger L54) -- but does not fail the step: an empty futures
@@ -107,6 +107,7 @@ from espn_injuries_daily_snapshot import (
     conform_to,
     read_prior,
 )
+from sportsdataverse.errors import SchemaDriftWarning
 from sportsdataverse.espn_snapshots import (
     ESPN_COACH_LEAGUES,
     ESPN_EVENT_ODDS_LEAGUES,
@@ -176,6 +177,8 @@ class Surface:
     ledger_tiebreak: str | None = None
     #: after missed days, ``fetch`` also takes the last day collected and reads back to it
     reads_back: bool = False
+    #: months in which zero rows is a broken answer, not a quiet day
+    never_empty_months: tuple[int, ...] = ()
     #: leagues that run only on :data:`WEEKLY_WEEKDAY` unless named explicitly
     weekly_leagues: tuple[str, ...] = ()
     #: name the asset by the rows' ``season`` (False: always by :func:`current_season`)
@@ -254,6 +257,7 @@ SURFACES: dict[str, Surface] = {
                 "injury_type_id",
             ),
             season_from_rows=False,
+            never_empty_months=(9, 10, 11, 12, 1),
         ),
         Surface(
             name="yahoo_odds",
@@ -292,6 +296,22 @@ SURFACES: dict[str, Surface] = {
         ),
     )
 }
+
+
+def stopped_early(caught: list[warnings.WarningMessage]) -> str | None:
+    """The warning that says a ``reads_back`` fetch stopped before the day it had to reach.
+
+    Two warnings do not mean that: an id the library could not read, and a feed that ran
+    out (nothing older exists to ask for). Any other one counts, unknown wording included:
+    refusing a good read costs a red run, accepting a short one loses the days for good.
+    """
+    for w in caught:
+        if not issubclass(w.category, UserWarning):
+            continue
+        if issubclass(w.category, SchemaDriftWarning) or "the feed ran out" in str(w.message):
+            continue
+        return str(w.message)
+    return None
 
 
 def current_season(league: str) -> int:
@@ -457,6 +477,10 @@ def build(
                 logger.warning(
                     "%s_partial league=%s %s", surface.name, league, note[:300]
                 )
+            if surface.reads_back and (why := stopped_early(caught)):
+                # writing these rows would stamp today on the ledger, and the next run would
+                # see no gap to read back over; unwritten, it starts from the last day held
+                raise ValueError(f"not written, the next run reads back instead: {why}")
             # PARTIAL unless the same-day guard kept an already-published day instead
             kept_published_day = False
             if today.is_empty():
@@ -464,6 +488,8 @@ def build(
                     raise ValueError(
                         "the feed listed no rows -- a live transactions feed never does"
                     )
+                if as_of.month in surface.never_empty_months:
+                    raise ValueError("no rows in season -- a broken answer, not a quiet day")
                 logger.warning(
                     "%s_empty league=%s as_of=%s -- not written",
                     surface.name,
@@ -513,10 +539,10 @@ def build(
                     continue
                 prior = prior_of(tag, asset)
                 held = _same_day_rows(prior, as_of)
-                if part.height < held:
+                if part.height < held or (held and notes):
                     logger.warning(
-                        "%s_rerun_kept league=%s asset=%s held=%s fetched=%s -- a"
-                        " same-day re-run that fetched fewer rows keeps the day it has",
+                        "%s_rerun_kept league=%s asset=%s held=%s fetched=%s -- a same-day"
+                        " re-run that is partial or has fewer rows keeps the day it has",
                         surface.name,
                         league,
                         asset,

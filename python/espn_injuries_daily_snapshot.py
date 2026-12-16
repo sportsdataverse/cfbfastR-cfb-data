@@ -284,7 +284,9 @@ def build(
             if prior is not None:
                 # ESPN's list is not stable within a day: on 2026-12-16 a later read left out
                 # 14 NHL players still on injured reserve. Who was listed today stays listed.
-                today = carry_over(prior, today, "athlete_id")
+                # By name only if this read lost ids, or every player would be listed twice.
+                player = "athlete_id" if coverage == 1.0 else "athlete_display_name"
+                today = carry_over(prior, today, player)
             merged = append_snapshot(prior, today)
             dest = out / tag / asset
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -480,7 +482,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     elif (args.publish or args.dry_run) and _publish(out, written, args.repo, dry_run=args.dry_run):
         return 1
     if failed:
-        print(f"FAILED for {failed} -- that day is missing until a re-run today; see the warnings above")
+        print(f"FAILED for {failed} -- not saved by this run; re-run it today if no other run saved the day. See the warnings above")
     return 1 if failed else 0
 
 

@@ -1326,8 +1326,10 @@ def test_the_schedule_leaves_a_day_of_delay_and_the_report_runs_last():
 def test_a_smaller_same_day_read_drops_nobody_already_listed(tmp_path, monkeypatch, stage):
     """2026-12-16: the second NHL read left out 14 players still on injured reserve."""
 
+    per_team = 4 if stage is inj else 1  # injuries keep players, depth charts whole teams
+
     def rows(n: int, day: date, name: str) -> pl.DataFrame:
-        frame = pl.DataFrame({"as_of_date": [day] * n, "athlete_id": range(n), "team_id": range(n)})
+        frame = pl.DataFrame({"as_of_date": [day] * n, "athlete_id": range(n), "team_id": [i // per_team for i in range(n)]})
         frame = frame.with_columns(season=2026, league=pl.lit("nfl"), athlete_display_name=pl.lit(name))
         missing = [pl.lit(None).alias(c) for c in stage.SCHEMA if c not in frame.columns]
         return frame.with_columns(missing).cast(stage.SCHEMA).select(list(stage.SCHEMA))
@@ -1405,3 +1407,17 @@ def test_a_same_day_odds_rerun_keeps_games_it_no_longer_lists_pregame(tmp_path, 
     assert list(written.values()) == [9]
     # every game read has started: the day stands as it is, and that is not a failure
     assert run(rows(WED, 2.0, {1: under_way})) == ({}, [], [])
+
+
+def test_a_read_that_lost_its_player_ids_does_not_list_everyone_twice(tmp_path, monkeypatch):
+    """ESPN omits the id; it comes from a link whose shape can change between two runs."""
+    frame = pl.DataFrame({"athlete_id": [1, 2], "athlete_display_name": ["A", "B"]})
+    frame = frame.with_columns(as_of_date=pl.lit(WED), season=2026, league=pl.lit("nhl"))
+    frame = frame.with_columns(pl.lit(None).alias(c) for c in inj.SCHEMA if c not in frame.columns)
+    held = frame.cast(inj.SCHEMA).select(list(inj.SCHEMA))
+    later = held.head(1).with_columns(pl.lit(None, dtype=pl.Int64).alias("athlete_id"))
+    monkeypatch.setattr(inj, "explode", lambda payload, league, as_of: payload)
+    written = inj.build(
+        ["nhl"], tmp_path, as_of=WED, fetch=lambda _: later, prior_reader=lambda *a, **k: held
+    )
+    assert list(written.values()) == [2]

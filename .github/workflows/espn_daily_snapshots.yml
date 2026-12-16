@@ -32,7 +32,7 @@ name: ESPN Daily Snapshots
 # ESPN publishes only the current state with no archive.
 #
 # Why 00:17 UTC: GitHub starts this job hours late (median 4 hours in September,
-# 15 in December 2026, about 22 at worst), and rows are stamped with the UTC day their
+# 15 in December 2026, about 23 at worst), and rows are stamped with the UTC day their
 # step starts on. From the old 13:00 slot a delay past 11 hours crossed midnight and
 # that day was never collected (2026-11-23, 11-30, 12-07, 12-09). From 00:17 a
 # delay has to pass 23 h 43 min to do that. :17 avoids the top of the hour, when

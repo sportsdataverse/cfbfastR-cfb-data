@@ -200,7 +200,7 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   next run reads back from the same day. A feed that ran out on its last page is written;
   an empty page before the last one is an early stop.
 - **Start time: 00:17 UTC, and rows carry the UTC day, not the hour.** GitHub starts the job hours
-  late (median 15 in December 2026, about 22 at worst). From the old 13:00 slot a long delay crossed
+  late (median 15 in December 2026, about 23 at worst). From the old 13:00 slot a long delay crossed
   midnight and the day was lost (11-23, 11-30, 12-07, 12-09); from 00:17 it stays on its own day.
   `as_of_date` D can therefore be read any time from 7:17 PM Eastern on D-1 to 7 PM on D (an hour
   later in daylight time). Don't move the job back toward midday. What each source sees on an ON-TIME run:
@@ -235,6 +235,8 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   comment, so editing that comment mints a second row; an ESPN row without a `team_id` is keyed on
   the abbreviation, name or description, so its key changes if the id is filled in later; the ESPN
   feed looks filed by calendar year, so the first run of January may miss late-December rows.
+  Injuries and depth charts name the asset by ESPN's season label: if it changes between two runs on
+  one day, that day is in both seasons' files.
 - Tests: `tests/test_daily_snapshots.py`, on real captures in `tests/fixtures/daily_snapshots/`.
 
 ## Inputs / outputs

@@ -197,10 +197,35 @@ def append_snapshot(
     """
     sort_keys = sort_keys or SORT_KEYS
     if prior is None or prior.is_empty():
-        return today.sort(sort_keys)
+        return today.sort(sort_keys, maintain_order=True)
     as_of = today["as_of_date"][0]
     keep = prior.filter(pl.col("as_of_date") != as_of)
     merged = pl.concat([keep, today], how="diagonal_relaxed")
+    # sort AFTER the cast, never before: `diagonal_relaxed` promotes a prior Utf8
+    # id column to Utf8, and sorting there is lexical -- "10" lands before "2" and
+    # the cast to Int64 preserves that wrong order.
+    return conform_to(merged, today).sort(sort_keys, maintain_order=True)
+
+
+def carry_over(prior: pl.DataFrame, today: pl.DataFrame, entity: str) -> pl.DataFrame:
+    """Add to a PARTIAL re-run the same day's held rows whose ``entity`` it did not fetch.
+
+    A partial fetch drops whole teams or events, and which ones differs between runs, so
+    neither run alone is the complete day. Rows the re-run did fetch win.
+    """
+    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])
+    held = held.with_columns(pl.col(entity).cast(today.schema[entity]))
+    missed = held.join(today.select(entity).unique(), on=entity, how="anti", nulls_equal=True)
+    return conform_to(pl.concat([today, missed], how="diagonal_relaxed"), today)
+
+
+def conform_to(merged: pl.DataFrame, today: pl.DataFrame) -> pl.DataFrame:
+    """Normalize a prior-plus-today concat back to TODAY's columns and dtypes.
+
+    Shared by :func:`append_snapshot` and the ledger merge in ``daily_snapshots.py``
+    so the retired-column and dtype rules live in one place. A column present only
+    in the prior asset is logged as it is dropped, never silently.
+    """
     retired = [c for c in merged.columns if c not in today.columns]
     if retired:
         logger.warning(
@@ -208,10 +233,7 @@ def append_snapshot(
             " the current schema",
             retired,
         )
-    # sort AFTER the cast, never before: `diagonal_relaxed` promotes a prior Utf8
-    # id column to Utf8, and sorting there is lexical -- "10" lands before "2" and
-    # the cast to Int64 preserves that wrong order.
-    return merged.select(today.columns).cast(dict(today.schema)).sort(sort_keys)
+    return merged.select(today.columns).cast(dict(today.schema))
 
 
 def build(
@@ -222,12 +244,15 @@ def build(
     fetch: Optional[Callable[[str], dict[str, Any]]] = None,
     prior_reader: Optional[Callable[..., Optional[pl.DataFrame]]] = None,
     repo: str = REPO,
+    failed: Optional[list[str]] = None,
 ) -> dict[str, int]:
     """Snapshot each league and append it to that league's release asset.
 
     Returns ``{"<tag>/<asset>": total_rows}`` for the leagues that produced
     rows. A league that errors, or that returns zero athlete rows, is skipped
     and logged -- never written.
+    A league that errors anywhere -- the fetch, the prior read, the merge, the write --
+    is also added to ``failed`` when the caller passes it.
     """
     # resolved here, not bound as default args, so a caller (or a test) can
     # swap either seam by patching the module attribute
@@ -248,30 +273,56 @@ def build(
                     coverage,
                     today.height,
                 )
+            if today.is_empty():
+                logger.info(
+                    "injuries_empty league=%s as_of=%s -- not written", league, as_of
+                )
+                continue
+            season = today["season"][0]
+            asset = f"injuries_{season}.parquet"
+            merged = append_snapshot(prior_reader(tag, asset, repo=repo), today)
+            dest = out / tag / asset
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            merged.write_parquet(dest)
+            written[f"{tag}/{asset}"] = merged.height
+            logger.info(
+                "injuries_write league=%s as_of=%s new=%s total=%s days=%s",
+                league,
+                as_of,
+                today.height,
+                merged.height,
+                merged["as_of_date"].n_unique(),
+            )
         except Exception as exc:  # noqa: BLE001 - best-effort: one bad league never sinks the run
             logger.warning("injuries_skip league=%s error=%s", league, str(exc)[:160])
-            continue
-        if today.is_empty():
-            logger.info(
-                "injuries_empty league=%s as_of=%s -- not written", league, as_of
-            )
-            continue
-        season = today["season"][0]
-        asset = f"injuries_{season}.parquet"
-        merged = append_snapshot(prior_reader(tag, asset, repo=repo), today)
-        dest = out / tag / asset
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        merged.write_parquet(dest)
-        written[f"{tag}/{asset}"] = merged.height
-        logger.info(
-            "injuries_write league=%s as_of=%s new=%s total=%s days=%s",
-            league,
-            as_of,
-            today.height,
-            merged.height,
-            merged["as_of_date"].n_unique(),
-        )
+            if failed is not None:
+                failed.append(league)
     return written
+
+
+def release_notes(tag: str) -> str:
+    """The body of a release this stage cuts, worded for the tag's host and shape.
+
+    The ESPN Daily Snapshots workflow also feeds ``yahoo_*`` tags and two transaction
+    LEDGERS (``*_transactions``), which are deduplicated unions rather than one
+    snapshot per day; describing those as ESPN append-only snapshots would
+    misdescribe the release's own assets.
+    """
+    host = "Yahoo" if tag.startswith("yahoo_") else "ESPN"
+    if tag.endswith("_transactions"):
+        body = (
+            f"`{tag}` -- daily {host} transaction ledger. The feed lists recent "
+            "transactions only, so each run unions what it lists into the season asset, "
+            "one row per `transaction_key`; the row kept for a key is the one with the "
+            "latest `as_of_date` (the most recently observed wording)."
+        )
+    else:
+        body = (
+            f"`{tag}` -- daily append-only {host} snapshots. The endpoint reports current "
+            "state only, so history exists only because it is snapshotted: every row "
+            "carries `as_of_date` and each run appends to the season asset."
+        )
+    return body + "\n\nCreated automatically by the ESPN Daily Snapshots stage in `cfbfastR-cfb-data`."
 
 
 def _create_release(tag: str, repo: str) -> bool:
@@ -288,12 +339,7 @@ def _create_release(tag: str, repo: str) -> bool:
     ``_publish`` is built to avoid, so both are reported and counted like any
     other failed create.
     """
-    notes = (
-        f"`{tag}` -- daily append-only ESPN snapshots. The endpoint reports current "
-        "state only, so history exists only because it is snapshotted: every row "
-        "carries `as_of_date` and each run appends to the season asset.\n\n"
-        "Created automatically by the ESPN Daily Snapshots stage in `cfbfastR-cfb-data`."
-    )
+    notes = release_notes(tag)
     try:
         proc = subprocess.run(
             ["gh", "release", "create", tag, "--repo", repo, "--title", tag, "--notes", notes],
@@ -420,15 +466,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     args = _parser().parse_args(argv)
     out = Path(args.out)
-    written = build(args.leagues, out, repo=args.repo)
+    failed: list[str] = []
+    written = build(args.leagues, out, repo=args.repo, failed=failed)
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")
     if not written:
         print("no league produced rows -- nothing written, nothing published")
-        return 0
-    if args.publish or args.dry_run:
-        return 1 if _publish(out, written, args.repo, dry_run=args.dry_run) else 0
-    return 0
+    elif (args.publish or args.dry_run) and _publish(out, written, args.repo, dry_run=args.dry_run):
+        return 1
+    if failed:
+        print(f"FAILED for {failed} -- that day is missing until a re-run today; see the warnings above")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

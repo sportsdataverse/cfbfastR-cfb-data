@@ -25,6 +25,8 @@ parquet/csv/rds. Sibling of `cfbfastR-cfb-raw` (Python/uv).
 - `uv run python python/espn_depthcharts_daily_snapshot.py [-l nfl ...] [--publish]` — daily
   ESPN depth-chart snapshot, NFL/NBA/MLB, plus NHL when `SDV_DEPTHCHARTS_NHL=1` (see "ESPN depth
   charts" below).
+- `uv run python python/daily_snapshots.py <surface> [-l nfl ...] [--publish|--dry-run]` — the
+  transaction ledgers and the other daily ESPN / Yahoo surfaces (see "Daily snapshot surfaces" below).
 
 ## Conventions
 - **R reshape is reshape, not re-enrich.** The R pipeline (`R/espn_cfb_0N_*.R`) reads a
@@ -136,9 +138,10 @@ overwrite, never write a zero-row asset. It **reuses** the injuries stage's
 - **`team_transactions` is DEAD** — `{}` (zero top-level keys) on 10 of 10 probes
   across six leagues. It is deliberately not wired. If it ever returns, transactions
   are timestamped *events*: the right shape is an append-on-new-id event log, not a
-  daily state snapshot.
+  daily state snapshot. The LEAGUE-level `transactions?limit=500` feed is alive (probed
+  2026-12-15) and feeds that event log: see "Daily snapshot surfaces" below.
 - **`season_coaches` is season-scoped**, so a daily snapshot is repeated bytes.
-  Weekly if ever, never daily.
+  `daily_snapshots.py espn_coaches` runs the cheap pro lists daily and the college lists weekly.
 - **Cost + pacing:** one request per team, sequential, 1.5s apart — 92 requests,
   ~2.5 minutes (124 and ~3.2 minutes with NHL on). ESPN 403s under aggressive rate; do not parallelise it.
 - **`position_slot` is load-bearing.** NFL's "3WR 1TE" group ships wr1/wr2/wr3, all
@@ -150,6 +153,61 @@ overwrite, never write a zero-row asset. It **reuses** the injuries stage's
 - Output: `espn_{league}_depthcharts` / `depthcharts_{season}.parquet`. Build-only by
   default; `--publish` uploads, `--dry-run` plans. Tests:
   `tests/test_espn_depthcharts_snapshot.py` (offline, no network).
+
+## Daily snapshot surfaces — transaction ledgers, coaches, futures, odds, Yahoo
+
+`python/daily_snapshots.py <surface>`, one registry-driven driver for seven surfaces (one
+workflow step each in `espn_daily_snapshots.yml`). Fetch and flatten live in
+`sportsdataverse.espn_snapshots`; this stage reuses the injuries stage's `append_snapshot` /
+`conform_to` / `read_prior` / `_publish` and owns only the merge, the season asset and cadence.
+
+**Runs on sdv-py main, not `uv.lock`.** The workflow installs main over the frozen sync. The lock
+stays behind on purpose: the CFB builds run from it, and moving it changes what they publish, so it
+moves with an approved reprocess. Until it does, `tests/test_daily_snapshots.py` cannot be collected
+on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv pip install
+"sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py.git@main"`, then
+`uv run --no-sync pytest tests/test_daily_snapshots.py`.
+
+- **Two merge shapes.** `espn_transactions` and `yahoo_transactions` are LEDGERS: the season asset
+  is the union of every day's rows, one row per `(league, transaction_key)`, the newest
+  `as_of_date` winning (ESPN files one entry per team per day and appends later moves to its
+  description, so the newest observation is the complete one; within one day the fresh fetch, then
+  the longer text, wins). A key that pages off the feed keeps its last row, and a key already in the
+  PREVIOUS season's asset is updated there and relabelled with that season, not copied into the new
+  one (the NBA feed files rows back to January under the next season, so a season-label flip would
+  otherwise duplicate a year). Only one season back is checked.
+  Everything else (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date`
+  like injuries, except that a same-day re-run with FEWER rows keeps the
+  day already published, and a partial re-run keeps the held rows of the coaches, events or futures it missed.
+- **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds}`, `yahoo_nfl_injuries`,
+  `yahoo_{nfl,nba}_odds`, `yahoo_nfl_transactions`; asset `<dataset>_{season}.parquet`.
+  `{season}` is the rows' own `season` for ESPN transactions / coaches / futures; event odds and all
+  Yahoo surfaces use sdv-py's `most_recent_<league>_season()` (date math, no request) -- Yahoo's own
+  label differs (it calls the 2026-27 NBA season 2026; ESPN and every SDV loader say 2027).
+- **Cost (sequential, paced):** transactions 5+/day, coaches ~148/day for the 5 pro leagues,
+  futures 16, event odds 64 (today + 7 dates x 8 leagues), Yahoo 35 (32 are per-team transaction
+  pages), plus two to four release-asset reads per ledger league. College coaches (cfb/mbb/wbb,
+  ~1,034 Core v2 requests at 1s) run **Mondays only** (UTC); a league named with `-l` runs any day.
+- **Isolation and exit code:** each league is its own call and `try`. The step exits 1, after the
+  others are written and published, for a FAILED league (raised; a ledger feed, but for ESPN's in early January, or
+  Yahoo's injuries in season, listing nothing; an ESPN transactions read that stopped early) or a PARTIAL one (any
+  library `UserWarning`: dropped teams / coaches, or an id it could not read; the rows are still
+  written, since a day cannot be re-taken). Any other zero-row snapshot day is a WARNING, never written,
+  and does not fail the step (an empty futures board is a real observation). The injuries and
+  depth-chart stages exit 1 for a failed league too.
+- **An early stop is never written.** After missed days the ESPN transactions fetch reads back to
+  the last day the ledger holds. If a page fails on the way, writing the rest would stamp today on
+  the ledger and the next run would see no gap, losing those days. So nothing is written, and the
+  next run reads back from the same day. A feed that ran out on its last page is written;
+  an empty page before the last one is an early stop.
+- **Recovery copy.** `--clobber` deletes the old asset before uploading, so a failed upload can lose
+  a season's history. Every run keeps `python/out/` as a workflow artifact for 30 days; restore from
+  it with `gh run download` and `gh release upload --clobber` before the next scheduled run.
+- **Known gaps (sdv-py, not this stage):** a Yahoo row without a player or type id is keyed on its
+  comment, so editing that comment mints a second row; an ESPN row without a `team_id` is keyed on
+  the abbreviation, name or description, so its key changes if the id is filled in later; the ESPN
+  feed looks filed by calendar year, so the first run of January may miss late-December rows.
+- Tests: `tests/test_daily_snapshots.py`, on real captures in `tests/fixtures/daily_snapshots/`.
 
 ## Inputs / outputs
 - Input: `https://raw.githubusercontent.com/sportsdataverse/cfbfastR-cfb-raw/main/cfb/json/final/{id}.json`

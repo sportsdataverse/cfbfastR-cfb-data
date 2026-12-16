@@ -36,6 +36,9 @@ ESPN's ``transactions`` endpoint (the third item costed alongside this one) is *
 10 probes across six leagues, most recently 2026-09-02. It is not wired here and
 should not be -- and if it ever returns, transactions are timestamped *events*,
 so the right shape is an append-on-new-id event log, not a daily state snapshot.
+(The probes above hit the per-team endpoint. The LEAGUE-level
+``transactions?limit=500`` feed is alive -- re-probed 2026-12-15 -- and is wired
+as exactly that event log, the ledger in ``daily_snapshots.py``.)
 
 The flatten lives in ``sportsdataverse.espn_snapshots.parse_depthchart_snapshot``
 so there is one implementation; this stage owns only the producer-specific parts
@@ -63,6 +66,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import warnings
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,10 +78,12 @@ from sportsdataverse.espn_snapshots import (
     espn_depthcharts_snapshot,
 )
 
+from espn_injuries_daily_snapshot import LEAGUES as WORKFLOW_LEAGUES
 from espn_injuries_daily_snapshot import (
     REPO,
     _publish,
     append_snapshot,
+    carry_over,
     read_prior,
 )
 
@@ -158,12 +164,16 @@ def select_leagues(requested: Optional[list[str]], environ: Optional[Mapping[str
     if not requested:
         return list(enabled)
     for league in requested:
-        if league not in enabled:
+        if league in enabled:
+            continue
+        if league in OPT_IN_LEAGUES:
             logger.warning(
                 "depthcharts_switch_off league=%s -- set %s=1 to include it",
                 league,
-                OPT_IN_LEAGUES.get(league, "?"),
+                OPT_IN_LEAGUES[league],
             )
+        else:
+            logger.info("depthcharts_skip league=%s -- ESPN publishes none", league)
     return [league for league in requested if league in enabled]
 
 
@@ -208,12 +218,17 @@ def build(
     fetch: Optional[Callable[[str, Any], pl.DataFrame]] = None,
     prior_reader: Optional[Callable[..., Optional[pl.DataFrame]]] = None,
     repo: str = REPO,
+    failed: Optional[list[str]] = None,
 ) -> dict[str, int]:
     """Snapshot each league and append it to that league's release asset.
 
     Returns ``{"<tag>/<asset>": total_rows}`` for the leagues that produced rows.
     A league that errors, or that returns zero slots, is skipped and logged --
     never written, so an ESPN outage cannot publish a hole in the time series.
+    A league that errors anywhere -- the fetch, the prior read, the merge, the write --
+    is also added to ``failed`` when the caller passes it. So is one whose fetch the
+    library warned about (dropped teams, an unreadable id): its rows are written, merged
+    with any already held for today.
     """
     fetch = fetch or fetch_league
     prior_reader = prior_reader or read_prior
@@ -222,7 +237,15 @@ def build(
     for league in leagues:
         tag = f"espn_{league}_depthcharts"
         try:
-            today = cast_ids(fetch(league, as_of))
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                today = cast_ids(fetch(league, as_of))
+            # the library warns and drops a team it could not read
+            notes = [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+            for note in notes:
+                logger.warning("depthcharts_partial league=%s %s", league, note[:300])
+            if notes and failed is not None:
+                failed.append(league)
             coverage = athlete_id_coverage(today)
             if coverage < 1.0:
                 logger.warning(
@@ -231,28 +254,32 @@ def build(
                     coverage,
                     today.height,
                 )
+            if today.is_empty():
+                logger.info("depthcharts_empty league=%s as_of=%s -- not written", league, as_of)
+                continue
+            season = today["season"][0]
+            asset = f"depthcharts_{season}.parquet"
+            prior = prior_reader(tag, asset, repo=repo)
+            if notes and prior is not None:
+                today = carry_over(prior, today, "team_id")
+            merged = append_snapshot(prior, today, SORT_KEYS)
+            dest = out / tag / asset
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            merged.write_parquet(dest)
+            written[f"{tag}/{asset}"] = merged.height
+            logger.info(
+                "depthcharts_write league=%s as_of=%s teams=%s new=%s total=%s days=%s",
+                league,
+                as_of,
+                today["team_id"].n_unique(),
+                today.height,
+                merged.height,
+                merged["as_of_date"].n_unique(),
+            )
         except Exception as exc:  # noqa: BLE001 - one bad league never sinks the run
             logger.warning("depthcharts_skip league=%s error=%s", league, str(exc)[:160])
-            continue
-        if today.is_empty():
-            logger.info("depthcharts_empty league=%s as_of=%s -- not written", league, as_of)
-            continue
-        season = today["season"][0]
-        asset = f"depthcharts_{season}.parquet"
-        merged = append_snapshot(prior_reader(tag, asset, repo=repo), today, SORT_KEYS)
-        dest = out / tag / asset
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        merged.write_parquet(dest)
-        written[f"{tag}/{asset}"] = merged.height
-        logger.info(
-            "depthcharts_write league=%s as_of=%s teams=%s new=%s total=%s days=%s",
-            league,
-            as_of,
-            today["team_id"].n_unique(),
-            today.height,
-            merged.height,
-            merged["as_of_date"].n_unique(),
-        )
+            if failed is not None and league not in failed:
+                failed.append(league)
     return written
 
 
@@ -262,7 +289,8 @@ def _parser() -> argparse.ArgumentParser:
         "-l",
         "--leagues",
         nargs="+",
-        choices=ALL_LEAGUES,
+        # every league the shared workflow input may name; select_leagues drops the rest
+        choices=WORKFLOW_LEAGUES,
         default=None,
         help=(
             "leagues to snapshot (default: nfl nba mlb, plus each opt-in league whose switch is on; "
@@ -280,15 +308,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = _parser().parse_args(argv)
     out = Path(args.out)
-    written = build(select_leagues(args.leagues), out, repo=args.repo)
+    failed: list[str] = []
+    written = build(select_leagues(args.leagues), out, repo=args.repo, failed=failed)
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")
     if not written:
         print("no league produced rows -- nothing written, nothing published")
-        return 0
-    if args.publish or args.dry_run:
-        return 1 if _publish(out, written, args.repo, dry_run=args.dry_run) else 0
-    return 0
+    elif (args.publish or args.dry_run) and _publish(out, written, args.repo, dry_run=args.dry_run):
+        return 1
+    if failed:
+        print(f"FAILED for {failed} -- today is missing or incomplete; re-run it today (see the warnings above)")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

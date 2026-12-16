@@ -174,10 +174,11 @@ def read_prior(tag: str, asset: str, *, repo: str = REPO) -> Optional[pl.DataFra
     url = f"https://github.com/{repo}/releases/download/{tag}/{asset}"
     for wait in (5, 15, None):
         try:
-            resp = requests.get(url, timeout=120)
+            # bounded so that every league stalling still fits the step's 30 minutes
+            resp = requests.get(url, timeout=(10, 45))
             if resp.status_code < 500 or wait is None:
                 break
-        except (requests.ConnectionError, requests.Timeout):
+        except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
             if wait is None:
                 raise
         time.sleep(wait)

@@ -17,7 +17,7 @@ import dataclasses
 import io
 import json
 import warnings
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import daily_snapshots as snap
@@ -1456,6 +1456,7 @@ def test_a_player_who_comes_off_the_list_is_gone_the_next_day(tmp_path, monkeypa
     """B stays on the day that listed them and is not carried into the next one."""
     monkeypatch.setattr(inj, "explode", lambda payload, league, as_of: payload)
     release: dict[str, pl.DataFrame] = {}
+    failed: list[str] = []
 
     def run(day: date, names: str) -> dict[str, int]:
         written = stage.build(
@@ -1464,6 +1465,7 @@ def test_a_player_who_comes_off_the_list_is_gone_the_next_day(tmp_path, monkeypa
             as_of=day,
             fetch=lambda *_: _players(stage, day, names),
             prior_reader=lambda tag, asset, **_: release.get(f"{tag}/{asset}"),
+            failed=failed,
         )
         release.update({key: pl.read_parquet(tmp_path / key) for key in written})
         return written
@@ -1472,7 +1474,7 @@ def test_a_player_who_comes_off_the_list_is_gone_the_next_day(tmp_path, monkeypa
     run(TUE, "A")  # a second run the same day no longer lists B
     run(WED, "A")
     run(WED, "AC")
-    assert run(WED, "") == {}  # an empty answer writes nothing over the day
+    assert run(WED, "") == {} and not failed  # an empty answer writes nothing over the day
     (asset,) = release.values()
     days = asset.group_by("as_of_date").agg(pl.col("athlete_display_name").sort())
     assert dict(days.iter_rows()) == {TUE: ["A", "B"], WED: ["A", "C"]}
@@ -1490,7 +1492,7 @@ def test_an_empty_same_day_answer_never_replaces_the_rows_held(tmp_path, name, p
             warnings.warn("some pages failed", stacklevel=1)
         return held.clear()
 
-    written, _, _ = snap.build(
+    written, failed, _ = snap.build(
         surface,
         ["nba"],
         tmp_path,
@@ -1500,32 +1502,38 @@ def test_an_empty_same_day_answer_never_replaces_the_rows_held(tmp_path, name, p
         season_resolver=lambda _: 2027,
     )
     assert written == {} and not list(tmp_path.rglob("*.parquet"))
+    assert failed == (["nba"] if WED.month in surface.never_empty_months else [])
 
 
 def test_a_ledgers_first_read_takes_the_whole_feed(tmp_path):
     """The first run kept one page: 500 of 2,585 NFL rows on 2026-12-16."""
     surface = snap.SURFACES["espn_transactions"]
-    rows = parse_transactions_snapshot(_load("transactions_nfl.json"), league="nfl", as_of_date=WED)
+    page = parse_transactions_snapshot(_load("transactions_nfl.json"), league="nfl", as_of_date=WED)
+    first_week = page.with_columns(transaction_date=pl.lit(datetime(2026, 1, 2, 8, tzinfo=UTC)))
     asked = []
 
-    def run(prior, message=None, **kwargs):
+    def run(prior, rows, message):
         def fetch(league, as_of, since=None):
             asked.append(since)
             if message:
                 warnings.warn(message, stacklevel=1)
-            return rows
+            return rows.cast(page.schema)
 
-        return snap.build(
-            surface, ["nfl"], tmp_path, as_of=WED, fetch=fetch, prior_reader=lambda *a, **k: prior, **kwargs
+        written, failed, partial = snap.build(
+            surface, ["nfl"], tmp_path, as_of=WED, fetch=fetch, prior_reader=lambda *a, **k: prior
         )
+        return bool(written), failed, partial
 
     end = "the feed ran out at page 6 of 6 before since_date=2026-01-01; older rows may be missing"
-    written, failed, partial = run(None, end)
-    assert written and not failed and not partial  # the feed's end is what was asked for
-    assert run(None, end.replace("page 6", "page 4"))[1] == ["nfl"]  # cut short: not written
-    run(rows)  # a ledger that is up to date asks for nothing more
-    run(rows, since=date(2026, 1, 1))  # unless told to
-    assert asked == [date(2026, 1, 1), date(2026, 1, 1), None, date(2026, 1, 1)]
+    # the feed's end is what was asked for
+    assert run(None, first_week, end) == (True, [], [])
+    # an empty last page gives the same warning, but the rows stop in December
+    assert run(None, page, end) == (True, [], ["nfl"])
+    # cut short before the last page: not written
+    assert run(None, page, end.replace("page 6", "page 4")) == (False, ["nfl"], [])
+    # a ledger that is up to date asks for nothing more
+    assert run(page, page, None) == (True, [], [])
+    assert asked == [date(2026, 1, 1)] * 3 + [None]
 
 
 def test_reading_the_published_file_survives_a_brief_outage(monkeypatch):
@@ -1556,7 +1564,9 @@ def test_reading_the_published_file_survives_a_brief_outage(monkeypatch):
         monkeypatch.setattr(inj.requests, "get", get)
         return inj.read_prior("t", "a.parquet")
 
+    dropped = inj.requests.exceptions.ChunkedEncodingError()  # cut off mid-download
     assert serve(inj.requests.ReadTimeout(), 503, 200).height == 1 and waits == [5, 15]
+    assert serve(dropped, 200).height == 1
     # still down after three tries is an error, never "nothing published yet"
     with pytest.raises(inj.requests.ReadTimeout):
         serve(*[inj.requests.ReadTimeout()] * 3)

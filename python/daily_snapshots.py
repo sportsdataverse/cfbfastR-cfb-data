@@ -168,7 +168,7 @@ YAHOO_TRANSACTION_TEAMS: dict[str, tuple[str, ...]] = {
 #: Internal column naming the season asset a row is written to; never published.
 _ASSET_SEASON = "_asset_season"
 
-#: ``(league, as_of)``, plus the last day collected for a ``reads_back`` surface with a gap
+#: ``(league, as_of)``, plus the day to read back to for a ``reads_back`` surface that needs one
 Fetch = Callable[..., pl.DataFrame]
 
 
@@ -190,7 +190,7 @@ class Surface:
     ledger_key: str | None = None
     #: within one ``as_of_date``, the longer text in this column wins (more moves listed)
     ledger_tiebreak: str | None = None
-    #: after missed days, ``fetch`` also takes the last day collected and reads back to it
+    #: after missed days, or with no ledger yet, ``fetch`` also takes the day to read back to
     reads_back: bool = False
     #: months in which zero rows is a broken answer, not a quiet day
     never_empty_months: tuple[int, ...] = ()
@@ -440,7 +440,6 @@ def build(
     season_resolver: Callable[[str], int] | None = None,
     repo: str = REPO,
     force_weekly: bool = False,
-    since: date | None = None,
     sleep: Callable[[float], None] | None = None,
 ) -> tuple[dict[str, int], list[str], list[str]]:
     """Snapshot each league and merge it into its season asset(s).
@@ -449,8 +448,7 @@ def build(
     anywhere -- the fetch, a prior read, the merge, the write -- or whose ledger feed
     lists nothing is named in ``failed`` and the loop moves on; one the library fetched
     only partly (it warned) is written and named in ``partial``. A snapshot league with
-    zero rows is skipped and logged. Nothing empty is ever written. ``since`` makes a
-    ``reads_back`` surface read back to that day whatever its ledger holds.
+    zero rows is skipped and logged. Nothing empty is ever written.
     """
     fetch = fetch or surface.fetch
     prior_reader = prior_reader or read_prior
@@ -490,8 +488,6 @@ def build(
         missed since, January 1 (as far as the feed goes) if there is no ledger yet."""
         if not surface.reads_back:
             return ()
-        if since:
-            return (since,)
         tag = surface.tag.format(league=league)
         # newest first: a feed's season label is the as_of year or one either side of it
         for season in (as_of.year + 1, as_of.year, as_of.year - 1):
@@ -527,9 +523,12 @@ def build(
             notes = [
                 str(w.message) for w in caught if issubclass(w.category, UserWarning)
             ]
-            if reach == (date(as_of.year, 1, 1),):
-                # the whole feed was asked for, so reaching its end is the expected answer
-                notes = [note for note in notes if not feed_ended(note)]
+            if reach == (new_year := date(as_of.year, 1, 1),) and not today.is_empty():
+                # the whole feed was asked for, so its end is the expected answer -- if that
+                # end is early January; an empty last page gives the same warning
+                oldest = today["transaction_date"].min()
+                if oldest and oldest.date() <= new_year + timedelta(days=NEW_FEED_DAYS):
+                    notes = [note for note in notes if not feed_ended(note)]
             for note in notes:
                 logger.warning(
                     "%s_partial league=%s %s", surface.name, league, note[:300]
@@ -646,12 +645,6 @@ def _parser() -> argparse.ArgumentParser:
             " it does not publish are skipped; named leagues run even off their weekly day)"
         ),
     )
-    ap.add_argument(
-        "--since",
-        type=date.fromisoformat,
-        default=None,
-        help="espn_transactions: read back to this day (this year's January 1 = the whole feed)",
-    )
     ap.add_argument("--out", default="out/daily_snapshots", help="output directory")
     ap.add_argument("--repo", default=REPO, help="release repo")
     ap.add_argument("--publish", action="store_true", help="upload the built assets")
@@ -682,7 +675,6 @@ def main(argv: list[str] | None = None) -> int:
         as_of=datetime.now(UTC).date(),
         repo=args.repo,
         force_weekly=args.leagues is not None,
-        since=args.since,
     )
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")

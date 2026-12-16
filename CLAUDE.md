@@ -23,7 +23,8 @@ parquet/csv/rds. Sibling of `cfbfastR-cfb-raw` (Python/uv).
 - `uv run python python/espn_injuries_daily_snapshot.py [-l nfl ...] [--publish]` — daily
   ESPN injuries snapshot, all 8 leagues (see "ESPN injuries" below). Build-only by default.
 - `uv run python python/espn_depthcharts_daily_snapshot.py [-l nfl ...] [--publish]` — daily
-  ESPN depth-chart snapshot, NFL/NBA/MLB only (see "ESPN depth charts" below).
+  ESPN depth-chart snapshot, NFL/NBA/MLB, plus NHL when `SDV_DEPTHCHARTS_NHL=1` (see "ESPN depth
+  charts" below).
 
 ## Conventions
 - **R reshape is reshape, not re-enrich.** The R pipeline (`R/espn_cfb_0N_*.R`) reads a
@@ -112,17 +113,26 @@ deliberately cross-league even though this is the CFB producer.
 - Build-only by default; `--publish` uploads, `--dry-run` plans. Tests:
   `tests/test_espn_injuries_snapshot.py` (offline, no network).
 
-## ESPN depth charts — daily append snapshot (NFL / NBA / MLB only)
+## ESPN depth charts — daily append snapshot (NFL / NBA / MLB; NHL behind a switch)
 
 `python/espn_depthcharts_daily_snapshot.py`, the second cross-league current-state
 snapshot in this repo. Same contract as injuries: append with `as_of_date`, never
 overwrite, never write a zero-row asset. It **reuses** the injuries stage's
 `read_prior` / `append_snapshot` / `_publish` rather than copying them.
 
-- **Only three leagues have data.** `nfl` (3 groups/team), `nba` and `mlb` (1 each).
-  `nhl`, `wnba` and `cfb` answer HTTP 200 with the `depthchart` key **absent
-  entirely** — ESPN publishes no depth chart for them (probed live 2026-09-02, 3
-  teams each). Wiring them would cost 122 requests a day for zero rows.
+- **Three leagues by default.** `nfl` (3 groups/team), `nba` and `mlb` (1 each).
+  `wnba` and `cfb` answer HTTP 200 with the `depthchart` key **absent entirely** —
+  ESPN publishes no depth chart for them (probed live 2026-09-02, 3 teams each), so
+  they are not wired.
+- **NHL is wired but OFF by default.** It was absent on 2026-09-02 too, but ESPN
+  publishes it again as of 2026-12-15 (3 groups/team: Default, Power Play, Penalty
+  Kill; 32 teams, so 32 more requests a day). The stage includes `nhl` only when
+  `SDV_DEPTHCHARTS_NHL` is `1` or `true`; otherwise it drops it even when `-l` names
+  it, because the workflow's `leagues` input is shared with injuries. In CI the
+  switch is the repository variable `SDV_DEPTHCHARTS_NHL` (unset = off). Output:
+  `espn_nhl_depthcharts` / `depthcharts_{season}.parquet` (2027 = 2026-27). The
+  real-capture test is `test_real_nhl_capture_builds_through_the_stage`, on
+  `tests/fixtures/espn_depthcharts/` (provenance README there).
 - **`team_transactions` is DEAD** — `{}` (zero top-level keys) on 10 of 10 probes
   across six leagues. It is deliberately not wired. If it ever returns, transactions
   are timestamped *events*: the right shape is an append-on-new-id event log, not a
@@ -130,7 +140,7 @@ overwrite, never write a zero-row asset. It **reuses** the injuries stage's
 - **`season_coaches` is season-scoped**, so a daily snapshot is repeated bytes.
   Weekly if ever, never daily.
 - **Cost + pacing:** one request per team, sequential, 1.5s apart — 92 requests,
-  ~2.5 minutes. ESPN 403s under aggressive rate; do not parallelise it.
+  ~2.5 minutes (124 and ~3.2 minutes with NHL on). ESPN 403s under aggressive rate; do not parallelise it.
 - **`position_slot` is load-bearing.** NFL's "3WR 1TE" group ships wr1/wr2/wr3, all
   carrying position id 1 / abbreviation WR. The grain is
   `(as_of_date, league, team_id, group_id, position_slot, depth_rank)` — dropping the

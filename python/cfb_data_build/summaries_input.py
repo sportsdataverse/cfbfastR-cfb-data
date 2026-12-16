@@ -163,6 +163,7 @@ def game_luck_counts(df: pl.DataFrame) -> pl.DataFrame | None:
             game_fumbles_lost=on("fumble_lost").sum().cast(pl.Int64),
         )
     )
+    # fg_made as flagged: the 16 kicks drive_points denies (2005-07, 2009, 2012) still count as made here
     fg = (
         df.filter(on("fg_attempt") & ~nullified)
         .group_by(pl.col("game_id"), team("fg_team").alias("pos_team_id"))

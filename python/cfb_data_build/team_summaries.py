@@ -659,7 +659,7 @@ def _drives(plays: pl.DataFrame, group: str, *, ascending: bool) -> pl.DataFrame
 
 def _summarize_drives(plays: pl.DataFrame) -> pl.DataFrame:
     """Offense and defense :func:`_drives` joined on the team, plus their margins."""
-    if "drive_pts" not in plays.columns:  # not from prepare_plays_input: an R-captured frame
+    if "drive_pts" not in plays.columns:  # a frame that skipped prepare_plays_input
         plays = with_drive_points(plays, drive="drive_id", team="pos_team_id")
     plays = plays.join(_drive_owners(plays), on="drive_id", how="left")
     off_dr = _suffix_nonkey(

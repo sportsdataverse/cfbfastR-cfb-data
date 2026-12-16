@@ -95,9 +95,9 @@ deliberately cross-league even though this is the CFB producer.
   keep one owner rather than becoming eight near-identical stages across eight `-data`
   repos. This stage fills that tag and seven siblings.
 - **APPEND, not overwrite.** The endpoint reports current state with no history — the
-  `as_of_date` series *is* the dataset. Each run reads the prior release asset, drops any
-  rows already stamped with today's date, and re-uploads the merged history, so re-running
-  the same day replaces that day rather than duplicating it.
+  `as_of_date` series *is* the dataset. Each run reads the prior release asset, replaces the
+  rows of every player it lists today, and re-uploads the merged history, so re-running the
+  same day never duplicates it; a player only the earlier run listed stays.
 - **Never publish an empty snapshot.** A league returning zero athlete rows is logged and
   skipped; no zero-row asset is written. mbb/wbb hit this every offseason day, by design.
 - **The flatten lives in sdv-py, not here.** `sportsdataverse.espn_snapshots.parse_injuries_snapshot`
@@ -200,32 +200,34 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   next run reads back from the same day. A feed that ran out on its last page is written;
   an empty page before the last one is an early stop.
 - **Start time: 00:17 UTC, and rows carry the UTC day, not the hour.** GitHub starts the job hours
-  late (median 15 in December 2026, 22.6 at worst). From the old 13:00 slot a long delay crossed
+  late (median 15 in December 2026, about 22 at worst). From the old 13:00 slot a long delay crossed
   midnight and the day was lost (11-23, 11-30, 12-07, 12-09); from 00:17 it stays on its own day.
   `as_of_date` D can therefore be read any time from 7:17 PM Eastern on D-1 to 7 PM on D (an hour
   later in daylight time). Don't move the job back toward midday. What each source sees on an ON-TIME run:
-  - NFL injuries: the practice report published that afternoon, so nothing is lost.
+  - NFL injuries: the report teams file in the afternoon is out by then. ESPN lists at most 25
+    players per team here (`limit` changes nothing), so this file is never the full report.
   - ESPN event odds: the Eastern date plus 7 days. Evening games may be under way; filter on
     `status_state == "pre"`. Finished games list no odds.
   - Yahoo NBA odds: only the current night's slate, partly under way; filter on `game_status`. The
     next day's games are missed unless the run starts late enough for Yahoo to have moved on.
   - ESPN transactions: entries added later that evening arrive on the next run, because a page of 500
     reaches back weeks (the busiest league-day seen is 29 entries).
-  - sdv-db loads these files at 15:00 UTC; Game on Paper shows the last injury list stamped on or
-    before the game day, which on an on-time run is the evening before's.
-- **Two runs on one UTC day never duplicate it.** The later read replaces the day, except:
-  - odds: games only the earlier run listed stay, and a game that has started since keeps the
-    rows it had (the slate moves on during the day);
-  - depth charts: a team the later read does not list stays;
-  - injuries: the day stays when the later read has under half its rows (the list shrinks
-    normally, so a smaller one is fine); the league is reported FAILED;
-  - coaches, futures, Yahoo injuries: the day stays when the later read has fewer rows.
-- **A dispatch can cancel the scheduled run.** GitHub keeps one waiting run per concurrency group, so
-  don't start a run by hand, even a dry run, while a scheduled one is waiting.
+  - Readers: sdv-db's daily load (injuries and depth charts) reads the whole file at 15:00 UTC, 07:00
+    on Saturdays. Game on Paper uses the injuries only for NBA and WNBA finals: the last list stamped
+    on or before the game day, which after an on-time run is the evening before's.
+- **Two runs on one UTC day make one day.** The later read wins, except:
+  - injuries and depth charts: a player / team the later read does not list keeps the rows held.
+    ESPN's lists are not stable within a day (2026-12-16: a later NHL read left out 14 players
+    still on injured reserve), so a day is everyone listed on it;
+  - odds: the same for games, and a game that has started since or lists fewer rows keeps the rows
+    it had (the slate moves on during the day);
+  - coaches, futures, Yahoo injuries: the day stays when the later read has fewer rows, unless the
+    library warned that the read was partial, in which case the two are merged.
 - **Missing days.** The last step, `python/snapshot_gaps.py`, lists in the job summary every UTC day
   absent from the files that run built (Mondays only for college coaches; not the ledgers, which
   read back), with a warning on the run page for a day lost since the previous snapshot. It also
-  lists files holding a single day: normal for a new tag or season, otherwise the history was lost.
+  warns about files holding a single day: normal for a new tag or season, otherwise the history was
+  lost.
 - **Recovery copy.** `--clobber` deletes the old asset before uploading, so a failed upload can lose
   a season's history. Every run keeps `python/out/` as a workflow artifact for 30 days; restore from
   it with `gh run download` and `gh release upload --clobber` before the next scheduled run.

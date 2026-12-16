@@ -207,25 +207,10 @@ def append_snapshot(
     return conform_to(merged, today).sort(sort_keys, maintain_order=True)
 
 
-def require_whole_day(prior: Optional[pl.DataFrame], today: pl.DataFrame) -> None:
-    """Raise when a same-day re-run reads under half the rows that day already holds.
-
-    The re-run replaces the day, and a later list is normally the better one: players come
-    off it. Losing half of it within a day is a broken read, and the day it would replace
-    cannot be re-taken.
-    """
-    if prior is None or prior.is_empty():
-        return
-    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0]).height
-    # ponytail: one fixed ratio; a per-team check if a real read ever fails between 50 and 100%
-    if today.height * 2 < held:
-        raise ValueError(f"read {today.height} rows, today already holds {held} -- keeping those")
-
-
 def carry_over(prior: pl.DataFrame, today: pl.DataFrame, entity: str) -> pl.DataFrame:
-    """Add to a PARTIAL re-run the same day's held rows whose ``entity`` it did not fetch.
+    """Add to a re-run the same day's held rows whose ``entity`` it did not fetch.
 
-    A partial fetch drops whole teams or events, and which ones differs between runs, so
+    A read can drop whole players, teams or events, and which ones differs between runs, so
     neither run alone is the complete day. Rows the re-run did fetch win.
     """
     held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])
@@ -296,7 +281,10 @@ def build(
             season = today["season"][0]
             asset = f"injuries_{season}.parquet"
             prior = prior_reader(tag, asset, repo=repo)
-            require_whole_day(prior, today)
+            if prior is not None:
+                # ESPN's list is not stable within a day: on 2026-12-16 a later read left out
+                # 14 NHL players still on injured reserve. Who was listed today stays listed.
+                today = carry_over(prior, today, "athlete_id")
             merged = append_snapshot(prior, today)
             dest = out / tag / asset
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -492,7 +480,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     elif (args.publish or args.dry_run) and _publish(out, written, args.repo, dry_run=args.dry_run):
         return 1
     if failed:
-        print(f"FAILED for {failed} -- today is missing, or kept from an earlier run; see the warnings above")
+        print(f"FAILED for {failed} -- that day is missing until a re-run today; see the warnings above")
     return 1 if failed else 0
 
 

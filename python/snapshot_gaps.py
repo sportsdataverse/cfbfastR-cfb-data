@@ -104,7 +104,8 @@ def report(out: Path) -> tuple[str, list[str]]:
     elif not gaps:
         lines.append(f"No new gap in the {files} files built by this run.")
     for gap, names in zip(gaps, new.values()):
-        lines += [f"**{gap}.** No run started that day, the league failed, or the source listed nothing.", ""]
+        lines += [f"**{gap}.** Nothing was saved: no run finished, the league or its upload failed,"]
+        lines += ["or the source listed nothing.", ""]
         lines += [f"- `{name}`" for name in names] + [""]
     if unreadable:
         lines += ["", "**Could not be read:**", ""] + [f"- {name}" for name in unreadable]
@@ -116,7 +117,10 @@ def report(out: Path) -> tuple[str, list[str]]:
         lines += ["", "<details><summary>Days already missing before the last snapshot</summary>", ""]
         lines += [f"- {days}: {', '.join(f'`{n}`' for n in names)}" for days, names in earlier.items()]
         lines += ["", "</details>"]
-    return "\n".join(lines) + "\n", gaps + [f"could not read {name}" for name in unreadable]
+    warn = gaps + [f"could not read {name}" for name in unreadable]
+    if single:
+        warn.append(f"{len(single)} files hold one day only: a new tag or season, or lost history")
+    return "\n".join(lines) + "\n", warn
 
 
 def main(argv: list[str]) -> int:

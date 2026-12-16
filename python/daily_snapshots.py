@@ -18,7 +18,7 @@ Two merge shapes:
   overwrite a complete earlier snapshot that can never be re-taken). A PARTIAL re-run is
   merged with the day instead: the coaches, events or futures it missed keep their held rows.
   Odds re-runs are always merged, since the list of games itself moves on during the day, and
-  a game that has started since keeps the pregame rows already held.
+  a game that has started since, or lists fewer rows, keeps the rows already held.
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
   and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days; the
   Yahoo team page lists the whole season). The season asset is the union of every day's
@@ -400,12 +400,19 @@ def merge_ledger(
     )
 
 
-def started_since(prior: pl.DataFrame, today: pl.DataFrame, surface: Surface) -> pl.Expr:
-    """Rows of a same-day odds re-read whose game has started and is already held today."""
+def without_worse_games(prior: pl.DataFrame, today: pl.DataFrame, surface: Surface) -> pl.DataFrame:
+    """A same-day odds re-read, less the games whose rows held today are the better ones.
+
+    Those are the games that have started since, and the ones now listing fewer rows (a
+    market withdrawn). A game not held yet today always stays.
+    """
     column, value = surface.pregame
-    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])[surface.entity]
-    key = pl.col(surface.entity)
-    return pl.col(column).ne_missing(value) & key.is_in(held.unique().to_list()).fill_null(False)
+    key = surface.entity
+    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])
+    held = held.group_by(pl.col(key).cast(today.schema[key])).agg(pl.len().alias("_held"))
+    better = pl.col(column).eq_missing(value) & (pl.len().over(key) >= pl.col("_held"))
+    joined = today.join(held, on=key, how="left", maintain_order="left")
+    return joined.filter(pl.col("_held").is_null() | better).drop("_held")
 
 
 def _same_day_rows(prior: pl.DataFrame | None, as_of: date) -> int:
@@ -574,8 +581,8 @@ def build(
                 prior = prior_of(tag, asset)
                 held = _same_day_rows(prior, as_of)
                 if held and surface.pregame:
-                    part = part.filter(~started_since(prior, part, surface))
-                    if part.is_empty():  # every game read has started: the day stands
+                    part = without_worse_games(prior, part, surface)
+                    if part.is_empty():  # nothing better than what is held: the day stands
                         continue
                     part = carry_over(prior, part, surface.entity)
                 elif held and notes:

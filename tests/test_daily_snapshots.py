@@ -1269,11 +1269,13 @@ def test_a_skipped_day_is_named_in_the_next_runs_summary(tmp_path, monkeypatch, 
     out, summary = tmp_path / "out", tmp_path / "summary.md"
     _held(out, "espn_nfl_injuries", date(2026, 12, 8), date(2026, 12, 10), date(2026, 12, 13), WED)
     _held(out, "espn_nba_injuries", TUE, WED)
+    summary.write_text("an earlier step\n", encoding="utf-8")
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
 
     assert gaps.main([str(out)]) == 0
 
     text = summary.read_text(encoding="utf-8")
+    assert text.startswith("an earlier step\n")
     new, earlier = text.split("<details>")
     assert "**2026-12-14 to 2026-12-15 (UTC) missing from 1 of 2 files.**" in new
     assert "espn_nfl_injuries/x_2026.parquet" in new and "espn_nba" not in text
@@ -1283,7 +1285,7 @@ def test_a_skipped_day_is_named_in_the_next_runs_summary(tmp_path, monkeypatch, 
 
 def test_no_gap_is_said_plainly_and_warns_nothing(tmp_path):
     _held(tmp_path, "espn_nfl_futures", TUE, WED)
-    _held(tmp_path, "espn_nfl_event_odds", WED)  # a tag's first day
+    _held(tmp_path, "espn_nfl_event_odds", TUE, WED)
     assert gaps.report(tmp_path)[1] == []
     assert "No new gap in the 2 files built by this run." in gaps.report(tmp_path)[0]
     assert "nothing to check" in gaps.report(tmp_path / "absent")[0]
@@ -1291,7 +1293,8 @@ def test_no_gap_is_said_plainly_and_warns_nothing(tmp_path):
 
 def test_weekly_files_owe_mondays_only_and_ledgers_owe_nothing(tmp_path):
     _held(tmp_path, "espn_cfb_coaches", date(2026, 11, 30), MON)
-    _held(tmp_path, "espn_nfl_transactions", date(2026, 12, 1), WED)
+    for ledger in ("espn_nfl_transactions", "espn_mlb_transactions", "yahoo_nfl_transactions"):
+        _held(tmp_path, ledger, date(2026, 12, 1), WED)
     text, new = gaps.report(tmp_path)
     assert new == ["2026-12-07 (UTC) missing from 1 of 1 files"]
     assert "transactions" not in text
@@ -1305,7 +1308,11 @@ def test_the_schedule_leaves_a_day_of_delay_and_the_report_runs_last():
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
     (cron,) = workflow[True]["schedule"]  # YAML 1.1 reads the key `on` as True
     minute, hour = cron["cron"].split()[:2]
-    assert hour == "0" and 0 < int(minute) < 60
+    assert hour == "0" and 5 < int(minute) < 60
+    assert cron["cron"].split()[2:] == ["*", "*", "*"]
+    # a run waiting behind another is neither cancelled nor dropped
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+    assert workflow["concurrency"]["queue"] == "max"
     job = workflow["jobs"]["snapshots"]
     last = job["steps"][-1]
     assert last["run"].endswith("python snapshot_gaps.py out") and last["if"] == "always()"
@@ -1315,15 +1322,13 @@ def test_the_schedule_leaves_a_day_of_delay_and_the_report_runs_last():
         assert parser.get_default("out").startswith("out/")
 
 
-@pytest.mark.parametrize(
-    ("stage", "read", "rows_after"), [(inj, 4, 12), (inj, 3, None), (depth, 4, 16), (depth, 3, 16)]
-)
-def test_a_smaller_same_day_read_cannot_gut_the_day_held(tmp_path, monkeypatch, stage, read, rows_after):
-    """Injuries: the later list wins unless it collapsed. Depth charts: missing teams stay."""
+@pytest.mark.parametrize("stage", [inj, depth])
+def test_a_smaller_same_day_read_drops_nobody_already_listed(tmp_path, monkeypatch, stage):
+    """2026-12-16: the second NHL read left out 14 players still on injured reserve."""
 
-    def rows(n: int, day: date) -> pl.DataFrame:
+    def rows(n: int, day: date, name: str) -> pl.DataFrame:
         frame = pl.DataFrame({"as_of_date": [day] * n, "athlete_id": range(n), "team_id": range(n)})
-        frame = frame.with_columns(season=2026, league=pl.lit("nfl"))
+        frame = frame.with_columns(season=2026, league=pl.lit("nfl"), athlete_display_name=pl.lit(name))
         missing = [pl.lit(None).alias(c) for c in stage.SCHEMA if c not in frame.columns]
         return frame.with_columns(missing).cast(stage.SCHEMA).select(list(stage.SCHEMA))
 
@@ -1333,14 +1338,13 @@ def test_a_smaller_same_day_read_cannot_gut_the_day_held(tmp_path, monkeypatch, 
         ["nfl"],
         tmp_path,
         as_of=WED,
-        fetch=lambda *_: rows(read, WED),
-        prior_reader=lambda *a, **k: pl.concat([rows(8, TUE), rows(8, WED)]),
+        fetch=lambda *_: rows(3, WED, "later"),
+        prior_reader=lambda *a, **k: pl.concat([rows(9, TUE, "old"), rows(8, WED, "first")]),
         failed=failed,
     )
-    assert list(written.values()) == ([rows_after] if rows_after else [])
-    assert failed == ([] if rows_after else ["nfl"])
-    # yesterday's larger list says nothing about today's first read
-    inj.require_whole_day(rows(8, TUE), rows(1, WED))
+    assert list(written.values()) == [17] and not failed
+    day = pl.read_parquet(tmp_path / next(iter(written))).filter(pl.col("as_of_date") == WED)
+    assert day.sort("athlete_id")["athlete_display_name"].to_list() == ["later"] * 3 + ["first"] * 5
 
 
 def test_the_report_survives_a_bad_file_and_flags_a_lost_history(tmp_path):
@@ -1351,6 +1355,7 @@ def test_the_report_survives_a_bad_file_and_flags_a_lost_history(tmp_path):
     text, warn = gaps.report(tmp_path)
     assert warn[0] == "2026-12-15 (UTC) missing from 1 of 3 files"
     assert warn[1].startswith("could not read espn_mlb_injuries/x_2026.parquet")
+    assert warn[2].startswith("1 files hold one day only")
     assert "one day only" in text and "- `espn_nfl_injuries/x_2026.parquet`" in text
 
 
@@ -1358,14 +1363,14 @@ def test_the_report_survives_a_bad_file_and_flags_a_lost_history(tmp_path):
     ("name", "state"), [("espn_event_odds", ("pre", "in")), ("yahoo_odds", ("PREGAME", "IN_PROGRESS"))]
 )
 def test_a_same_day_odds_rerun_keeps_games_it_no_longer_lists_pregame(tmp_path, name, state):
-    """The slate moves on during the day: 1 started, 2 dropped off, 3 still to play, 4 new."""
+    """The slate moves on during the day: 1 started, 2 dropped off, 3 still to play, 4 new,
+    5 new and already under way, 6 lost one of its two markets."""
     surface = snap.SURFACES[name]
     before, under_way = state
 
     def rows(day: date, line: float, games: dict[int, str]) -> pl.DataFrame:
         frame = pl.DataFrame(
             {surface.entity: list(games), surface.pregame[0]: list(games.values()), "line": line},
-            schema_overrides={surface.entity: pl.Int64},
         )
         frame = frame.with_columns(as_of_date=pl.lit(day), league=pl.lit("nba"))
         return frame.with_columns(pl.lit(None).alias(c) for c in surface.sort_keys if c not in frame.columns)
@@ -1381,11 +1386,22 @@ def test_a_same_day_odds_rerun_keeps_games_it_no_longer_lists_pregame(tmp_path, 
             season_resolver=lambda _: 2027,
         )
 
-    held = pl.concat([rows(TUE, 0.0, {1: before}), rows(WED, 1.0, {1: before, 2: before, 3: before})])
-    written, failed, partial = run(rows(WED, 2.0, {1: under_way, 3: before, 4: before}))
+    two_markets = rows(WED, 1.0, {6: before})
+    held = pl.concat(
+        [
+            # yesterday's rows for game 5 are no reason to leave it out today
+            rows(TUE, 0.0, {1: before, 5: before}),
+            rows(WED, 1.0, {1: before, 2: before, 3: before}),
+            two_markets,
+            two_markets,
+        ]
+    )
+    read = {1: under_way, 3: before, 4: before, 5: under_way, 6: before}
+    written, failed, partial = run(rows(WED, 2.0, read))
     assert not failed and not partial
     day = pl.read_parquet(tmp_path / next(iter(written))).filter(pl.col("as_of_date") == WED)
-    assert dict(day.select(surface.entity, "line").iter_rows()) == {1: 1.0, 2: 1.0, 3: 2.0, 4: 2.0}
-    assert list(written.values()) == [5]
+    got = sorted(day.select(surface.entity, "line").iter_rows())
+    assert got == [(1, 1.0), (2, 1.0), (3, 2.0), (4, 2.0), (5, 2.0), (6, 1.0), (6, 1.0)]
+    assert list(written.values()) == [9]
     # every game read has started: the day stands as it is, and that is not a failure
     assert run(rows(WED, 2.0, {1: under_way})) == ({}, [], [])

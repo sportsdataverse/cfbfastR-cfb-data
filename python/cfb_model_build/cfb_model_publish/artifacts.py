@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -193,7 +194,7 @@ def plan_uploads(artifacts_dir) -> list:
 
 
 def _is_repeatable(args: list) -> bool:
-    """True only for a `gh release upload --clobber`, the one safe-to-repeat call.
+    """True only for a `gh release upload` or `download` with `--clobber`, the safe-to-repeat calls.
 
     `gh release create` also routes through this runner and is NOT idempotent --
     it takes no --clobber, so if GitHub created the release but the command still
@@ -208,7 +209,7 @@ def _is_repeatable(args: list) -> bool:
     return (
         len(args) >= 2
         and args[0] == "release"
-        and args[1] == "upload"
+        and args[1] in ("upload", "download")
         and "--clobber" in args
     )
 
@@ -300,6 +301,77 @@ def ensure_release(tag: str, repo: str, body: str, *, run, exists) -> bool:
     return True
 
 
+def _gh_release_assets(tag: str, repo: str) -> set[str]:
+    """Names of the assets GitHub serves on ``tag`` (empty when the release does not exist).
+
+    REST, like :func:`_gh_release_exists`, so the GraphQL quota is not spent. Only a 404 means "no
+    release"; any other failure is retried and then raised, so the card shape guard fails closed.
+    """
+    err = ""
+    for attempt in range(1, GH_RETRY_ATTEMPTS + 1):
+        r = subprocess.run(
+            ["gh", "api", f"repos/{repo}/releases/tags/{tag}", "--jq", ".assets[].name"],
+            capture_output=True,
+            text=True,
+            timeout=GH_TIMEOUT_SECONDS,
+        )
+        if r.returncode == 0:
+            return {line.strip() for line in r.stdout.splitlines() if line.strip()}
+        err = (r.stderr or "").strip()
+        if "HTTP 404" in err:
+            return set()
+        if attempt < GH_RETRY_ATTEMPTS:
+            time.sleep(GH_RETRY_BACKOFF_S * attempt)
+    raise RuntimeError(f"cannot list the assets of release {repo}:{tag} (gh: {err[:200]})")
+
+
+def guard_card_shapes(files, tag: str, repo: str, *, run, list_assets, allow: str | None = None) -> None:
+    """Refuse to publish a bundle card whose shape the release's card does not have (card_shape.py).
+
+    Reads the live release (its served assets, its MANIFEST.json and each card about to be replaced)
+    and raises before anything is uploaded when a card's shape changed, unless ``allow`` names every
+    changed card and the cfbfastR version that reads the new shape; then it prints a loud warning.
+    A card the release carries but that cannot be read refuses (fail closed); a new card passes.
+
+    Raises:
+        RuntimeError: A card shape changed without a valid override, or an old shape could not be read.
+    """
+    import json
+    import tempfile
+
+    from .card_shape import check_card_shapes, shape_verdict
+
+    cards = [Path(f) for f in files if Path(f).name.endswith(".card.json")]
+    if not cards:
+        return
+    served = list_assets(tag, repo)
+    with tempfile.TemporaryDirectory() as tmp:
+
+        def fetch(name: str):
+            run(["release", "download", tag, "--repo", repo, "-p", name, "-D", tmp, "--clobber"])
+            return json.loads((Path(tmp) / name).read_text(encoding="utf-8"))
+
+        listed: set[str] = set()
+        if served:  # a release whose MANIFEST.json is gone refuses here: it cannot say which cards are new
+            try:
+                listed = set(fetch("MANIFEST.json").get("assets", {}))
+            except Exception as exc:
+                raise RuntimeError(
+                    f"card shape guard: cannot read {repo}:{tag} MANIFEST.json ({type(exc).__name__}: {exc}); "
+                    "refusing (fail closed)"
+                ) from exc
+        check = check_card_shapes(cards, listed=listed, served=served, fetch=fetch)
+    for name in check.new:
+        print(f"card shape guard: {name} is new on {tag}, so there is no shape to keep")
+    refusals, warning = shape_verdict(check, allow, tag)
+    if refusals:
+        raise RuntimeError("card shape guard refused the publish:\n  " + "\n  ".join(refusals))
+    if warning:
+        print(warning, file=sys.stderr, flush=True)
+    elif allow:
+        print("card shape guard: --allow-card-shape-change given, but no card changes shape")
+
+
 def upload_artifacts(
     artifacts_dir,
     tag: str,
@@ -311,6 +383,8 @@ def upload_artifacts(
     exists_check=None,
     stamp: bool = True,
     files: list | None = None,
+    allow_card_shape_change: str | None = None,
+    list_assets=None,
 ) -> dict:
     """Upload each discovered model + card to the ``tag`` release on ``repo``.
 
@@ -329,6 +403,15 @@ def upload_artifacts(
             adding assets to a tag another dataset owns (rb_eval on
             ``espn_cfb_model_pbp``): its ``timestamp.txt`` dates model_pbp,
             and restamping it would claim that dataset moved.
+        allow_card_shape_change: The reason a bundle card may change shape
+            (:func:`guard_card_shapes`); it must name every changed card and
+            the cfbfastR version that reads the new shape.
+        list_assets: ``(tag, repo) -> set of served asset names``; injectable
+            for hermetic tests (default: the REST API through ``gh``).
+
+    Anything bound for the bundle tag first passes :func:`guard_card_shapes`, dry
+    runs included; it only reads the live release. Other tags' dry runs stay
+    network-free.
     """
     if tag in RETIRED_TAGS:
         raise ValueError(f"{tag} is retired: every CFB model publishes to {BUNDLE_TAG}")
@@ -347,6 +430,11 @@ def upload_artifacts(
             sorted(Path(artifacts_dir).glob(pattern))
             if pattern
             else plan_uploads(artifacts_dir)
+        )
+    if tag == BUNDLE_TAG:
+        # before the release is touched: a card cfbfastR cannot parse must never go up
+        guard_card_shapes(
+            files, tag, repo, run=run, list_assets=list_assets or _gh_release_assets, allow=allow_card_shape_change
         )
     created_release = False
     if dry_run:

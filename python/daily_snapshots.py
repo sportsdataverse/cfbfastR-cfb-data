@@ -48,7 +48,8 @@ yahoo_transactions  ``yahoo_{league}_transactions``  ``transactions_{season}``  
 Pacing: site-API and Yahoo calls are 1.5s apart (the library default), Core v2 calls
 0.5s (``SDV_PY_ESPN_CORE_DELAY``) except the weekly college coach lists at
 :data:`WEEKLY_CORE_DELAY`. "5+": the transactions pager reads page 2+ only when page 1
-does not reach back to yesterday, which a busy MLB day can trigger. Each ledger league
+does not reach back to yesterday, which a busy MLB day can trigger, or, after missed days,
+to the last day the ledger holds (the stage passes that day). Each ledger league
 also reads one extra release asset (the previous season's) per day.
 
 Coaches are season-scoped and the college lists are a ``$ref`` per coach (cfb 269, mbb
@@ -95,7 +96,7 @@ import time
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -155,7 +156,8 @@ YAHOO_TRANSACTION_TEAMS: dict[str, tuple[str, ...]] = {
 #: Internal column naming the season asset a row is written to; never published.
 _ASSET_SEASON = "_asset_season"
 
-Fetch = Callable[[str, date], pl.DataFrame]
+#: ``(league, as_of)``, plus the last day collected for a ``reads_back`` surface with a gap
+Fetch = Callable[..., pl.DataFrame]
 
 
 @dataclass(frozen=True)
@@ -172,6 +174,8 @@ class Surface:
     ledger_key: str | None = None
     #: within one ``as_of_date``, the longer text in this column wins (more moves listed)
     ledger_tiebreak: str | None = None
+    #: after missed days, ``fetch`` also takes the last day collected and reads back to it
+    reads_back: bool = False
     #: leagues that run only on :data:`WEEKLY_WEEKDAY` unless named explicitly
     weekly_leagues: tuple[str, ...] = ()
     #: name the asset by the rows' ``season`` (False: always by :func:`current_season`)
@@ -191,12 +195,13 @@ SURFACES: dict[str, Surface] = {
             tag="espn_{league}_transactions",
             asset="transactions_{season}.parquet",
             leagues=ESPN_TRANSACTION_LEAGUES,
-            fetch=lambda league, as_of: espn_transactions_snapshot(
-                league, as_of_date=as_of
+            fetch=lambda league, as_of, since=None: espn_transactions_snapshot(
+                league, as_of_date=as_of, since_date=since
             ),
             sort_keys=("transaction_date", "team_id", "transaction_key"),
             ledger_key="transaction_key",
             ledger_tiebreak="description",
+            reads_back=True,
         ),
         Surface(
             name="espn_coaches",
@@ -280,8 +285,8 @@ SURFACES: dict[str, Surface] = {
                 "yahoo_player_id",
                 "transaction_key",
             ),
-            # no tiebreak: Yahoo's key already hashes the comment, so two wordings of one
-            # move are two keys, never a tie
+            # no tiebreak: Yahoo's key leaves the comment out, so an edited comment is the
+            # same key and the newest observation wins
             ledger_key="transaction_key",
             season_from_rows=False,
         ),
@@ -410,6 +415,19 @@ def build(
             frame["as_of_date"].n_unique(),
         )
 
+    def gap(league: str) -> tuple[date, ...]:
+        """The last day collected, when a ``reads_back`` surface missed days since."""
+        if not surface.reads_back:
+            return ()
+        tag = surface.tag.format(league=league)
+        # newest first: a feed's season label is the as_of year or one either side of it
+        for season in (as_of.year + 1, as_of.year, as_of.year - 1):
+            prior = prior_of(tag, surface.asset.format(season=season))
+            if prior is not None and not prior.is_empty():
+                last = prior["as_of_date"].max()
+                return (last,) if last < as_of - timedelta(days=1) else ()
+        return ()
+
     called = False
     for league in leagues:
         if (
@@ -431,7 +449,7 @@ def build(
         try:
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
-                today = fetch(league, as_of)
+                today = fetch(league, as_of, *gap(league))
             notes = [
                 str(w.message) for w in caught if issubclass(w.category, UserWarning)
             ]

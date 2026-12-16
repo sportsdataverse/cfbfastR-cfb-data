@@ -220,6 +220,39 @@ def test_ledger_keeps_the_newest_observation_of_each_key(tmp_path):
     assert ledger.schema == day2.schema
 
 
+def test_transactions_read_back_to_the_last_collected_day_after_an_outage(tmp_path):
+    """The cron missed days: the fetch is told the last day the ledger holds."""
+    day1 = _espn_tx(_nfl_tx_day_before(), MON)
+    today = _espn_tx(_load("transactions_nfl.json"), date(2026, 12, 20))
+    for as_of, extra in ((TUE, ()), (MON, ()), (date(2026, 12, 20), (MON,))):
+        calls = []
+        _run(
+            "espn_transactions",
+            lambda *a, calls=calls: calls.append(a) or today,
+            tmp_path,
+            as_of=as_of,
+            prior=day1,
+        )
+        assert calls == [("nfl", as_of, *extra)]
+    # nothing published yet: no gap to fill
+    calls = []
+    _run("espn_transactions", lambda *a: calls.append(a) or today, tmp_path)
+    assert calls == [("nfl", TUE)]
+
+
+def test_the_transactions_fetch_passes_since_date(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        snap, "espn_transactions_snapshot", lambda lg, **kw: calls.append((lg, kw))
+    )
+    snap.SURFACES["espn_transactions"].fetch("nfl", TUE)
+    snap.SURFACES["espn_transactions"].fetch("nfl", TUE, MON)
+    assert calls == [
+        ("nfl", {"as_of_date": TUE, "since_date": None}),
+        ("nfl", {"as_of_date": TUE, "since_date": MON}),
+    ]
+
+
 def test_ledger_is_a_union_rows_paged_off_the_feed_survive():
     full = _espn_tx(_load("transactions_nfl.json"), TUE)
     # the next day the feed lists only two of these entries (the rest paged past)

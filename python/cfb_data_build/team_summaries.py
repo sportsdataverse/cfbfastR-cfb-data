@@ -49,13 +49,9 @@ _EXPLOSIVE_RUSH_EPA = 1.8
 #: sdv-py's per-play ``scoring_opp`` (``start.yardsToEndzone <= 40``), the flag
 #: the shared ``tendencies`` producer reads. ``yards_to_goal`` is that column here.
 _SCORING_OPP_YARDS_TO_GOAL = 40
-#: Offensive points by ESPN ``drive.result`` (7 per TD, as ``tendencies`` scores
-#: it), for both points per scoring opportunity and points per drive. 2004-2013
-#: spell the outcomes out -- "RUSHING TD", "PASSING TD", "FG GOOD", "MADE FG",
-#: and 2004 has no plain "TD"/"FG" drive at all -- so a "TD"/"FG"-only match
-#: scores those seasons at zero. Return TDs ("INT TD", "PUNT RETURN TD", ...)
-#: are the other team's points: 0 here. Where the label misleads, the drive's
-#: plays decide instead (:func:`_drive_points`).
+#: Offensive points by ESPN ``drive.result`` label, the fallback for a frame without the
+#: play flags (an R-captured one). 2004-2013 spell the outcomes out ("RUSHING TD",
+#: "FG GOOD", "MADE FG"). Return TDs ("INT TD", "PUNT RETURN TD", ...) are 0.
 _DRIVE_POINTS: dict[str, float] = {
     "TD": 7.0,
     "RUSHING TD": 7.0,
@@ -66,57 +62,40 @@ _DRIVE_POINTS: dict[str, float] = {
     "FG GOOD": 3.0,
     "MADE FG": 3.0,
 }
-#: ESPN drive labels that name the clock, an overtime possession or a missing value,
-#: not the outcome (every such label in the 2004-2026 releases). A drive under one is
-#: scored from its plays: until 2026-12 they all scored 0, so a field goal as the half
-#: ran out was worth nothing (C15).
-_CLOCK_LABELS = (
-    "END OF HALF",
-    "END OF GAME",
-    "END OF QUARTER",
-    "END OF 4TH QUARTER",
-    "END OF HALF TD",
-    "END OF GAME TD",
-    "POSSESSION (FOR OT DRIVES)",
-    "POSSESSION (FOR OT DRIVES) TD",
-    "UNKNOWN",
-    "Not provided",
-)
+#: the play flags :func:`cfb_data_build.summaries_input.drive_scoring` attaches
+_DRIVE_FLAGS = ("drive_off_td", "drive_fg_made")
 
 
-def _drive_points(own: pl.Expr, plays: pl.DataFrame) -> pl.Expr:
-    """A drive's points for its owner (an aggregation over the drive's snaps).
+def _scores_from_plays(plays: pl.DataFrame) -> bool:
+    return set(_DRIVE_FLAGS) <= set(plays.columns)
 
-    ESPN's ``drive.result`` label, except where it misleads and the plays
-    (:func:`cfb_data_build.summaries_input.drive_scoring`) decide:
 
-    * a clock or data label (:data:`_CLOCK_LABELS`): 7 for the owner's touchdown,
-      3 for its field goal, else 0;
-    * an offensive TD label on a drive whose only touchdown was the DEFENSE's (a
-      pick-six filed under the passer's "TD" drive): 0, not 7 to the team that
-      gave it up (C14: 15 FBS drives in 2025).
+def _drive_points(plays: pl.DataFrame) -> pl.Expr:
+    """An offense's points on one drive id: an aggregation over THAT offense's snaps in it.
 
-    Without the play flags (an R-captured frame) the label alone scores.
+    Scored from the drive's plays (owner decision 2026-12-16, as nflfastR's
+    ``fixed_drive_result`` and cfbfastR's ``new_drive_pts`` do): 7 when the offense
+    scored a touchdown on its own play in the drive id (its own fumble recovered in
+    the end zone included), else 3 for its made field goal, else 0. A defensive or
+    return touchdown is the other team's: 0, never 7 to the offense that gave it up.
+    ESPN's ``drive.result`` header is not read: it put a pick-six under the passer's
+    "TD" (C14), a field goal under "END OF HALF" (C15), and a merged drive id's score
+    on both offenses. The same rule as sdv-py's ``football.drive_points``.
+
+    Without the play flags (an R-captured frame) the label scores (:data:`_DRIVE_POINTS`).
     """
-    label = pl.col("drive.result").first()
-    points = label.replace_strict(_DRIVE_POINTS, default=0.0, return_dtype=pl.Float64)
-    if not {"drive_off_td", "drive_fg_made", "drive_def_td"} <= set(plays.columns):
-        return points
-    off_td = pl.col("drive_off_td").filter(own).any()
-    from_plays = (
-        pl.when(off_td)
+    if not _scores_from_plays(plays):
+        return (
+            pl.col("drive.result")
+            .first()
+            .replace_strict(_DRIVE_POINTS, default=0.0, return_dtype=pl.Float64)
+        )
+    return (
+        pl.when(pl.col("drive_off_td").fill_null(False).any())
         .then(7.0)
-        .when(pl.col("drive_fg_made").filter(own).any())
+        .when(pl.col("drive_fg_made").fill_null(False).any())
         .then(3.0)
         .otherwise(0.0)
-    )
-    defense_td = pl.col("drive_def_td").fill_null(False).any()
-    return (
-        pl.when(label.is_null() | label.is_in(_CLOCK_LABELS))
-        .then(from_plays)
-        .when((points == 7.0) & defense_td & ~off_td)
-        .then(0.0)
-        .otherwise(points)
     )
 
 
@@ -653,12 +632,20 @@ def _drives(plays: pl.DataFrame, group: str, *, ascending: bool) -> pl.DataFrame
                 own & (pl.col("yards_to_goal") <= _SCORING_OPP_YARDS_TO_GOAL)
             ).any(),
             owned=own.any(),
-            points=_drive_points(own, plays),
+            points=_drive_points(plays),
         )
         .with_columns(
             total_gained_yards=pl.when(
                 pl.col("total_available_yards").is_not_null()
             ).then(pl.min_horizontal("total_gained_yards", "total_available_yards"))
+        )
+        .with_columns(
+            # points per drive counts the owner's drives, plus a possession that scored
+            # inside a drive id ESPN filed under the other team (a merged id, a few a
+            # season): in both the points and the count. Read from the plays only, since
+            # the label would credit both teams.
+            scored_drive=pl.col("owned")
+            | (pl.lit(_scores_from_plays(plays)) & (pl.col("points") > 0))
         )
         .with_columns(
             _own_yardline=(100 - pl.col("total_available_yards"))
@@ -682,8 +669,8 @@ def _drives(plays: pl.DataFrame, group: str, *, ascending: bool) -> pl.DataFrame
         .sum(),
         opp_points=pl.col("points").filter(pl.col("scoring_opp") == True).sum(),  # noqa: E712
         pts_per_opp_n=pl.col("scoring_opp").sum().cast(pl.Int64),
-        drive_points=pl.col("points").filter(pl.col("owned") == True).sum(),  # noqa: E712
-        pts_per_drive_n=pl.col("owned").sum().cast(pl.Int64),
+        drive_points=pl.col("points").filter(pl.col("scored_drive") == True).sum(),  # noqa: E712
+        pts_per_drive_n=pl.col("scored_drive").sum().cast(pl.Int64),
         # field position is averaged per DRIVE over the owner's drives, in yards and in
         # points from the same drives. (Until 2026-09-29 start_position was a mean over
         # PLAYS, so a long drive counted once per snap.)

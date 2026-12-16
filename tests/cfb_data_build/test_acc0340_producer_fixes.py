@@ -13,6 +13,8 @@ Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data 
   "END OF HALF" over a made field goal.
 * ``acc0340_own_recovery_td_2018.parquet``: the scoring-flag columns of ``play_by_play_2018``
   (2026-12-14) for game 401012295, Georgia vs Tennessee.
+* ``acc0340_merged_drive_{pbp,schedule}_2025.parquet``: game 401757277, Liberty-UTEP 2025, from the
+  same releases and columns as the 2025 pair above.
 * ``acc0340_ranks_2025.parquet``: ``team_id`` and two tied metrics with their released
   ``_rank`` from ``espn_cfb_team_summaries`` ``cfb_team_summaries_2025`` (2026-12-15T03:33Z),
   still on the average method: 70 and 54 x.5 ranks.
@@ -36,14 +38,14 @@ from cfb_data_build.team_summaries import (
 )
 
 _FIX = Path(__file__).parent / "fixtures"
-_FLAGS = ["drive_off_td", "drive_fg_made", "drive_def_td"]
+_FLAGS = ["drive_off_td", "drive_fg_made"]
 
 
-def _plays(season: int) -> pl.DataFrame:
+def _plays(season: int, kind: str = "acc0340") -> pl.DataFrame:
     return add_derived_metrics(
         prepare_plays_input(
-            pl.read_parquet(_FIX / f"acc0340_pbp_{season}.parquet"),
-            pl.read_parquet(_FIX / f"acc0340_schedule_{season}.parquet"),
+            pl.read_parquet(_FIX / f"{kind}_pbp_{season}.parquet"),
+            pl.read_parquet(_FIX / f"{kind}_schedule_{season}.parquet"),
             season,
         )
     )
@@ -82,18 +84,18 @@ def test_a_pbp_team_missing_from_the_schedule_pair_raises():
         prepare_plays_input(pbp, sched, 2022)
 
 
-# --- C14 / C15: a drive is scored from its plays where ESPN's label misleads -----------
+# --- C14 / C15: every drive is scored from its plays, not ESPN's drive.result -----------
 
 
 def _drive_table(plays: pl.DataFrame) -> pl.DataFrame:
     p = plays.join(_drive_owners(plays), on="drive_id", how="left").filter(
         pl.col("drive_id").is_not_null()
     )
-    own = pl.col("pos_team_id") == pl.col("_drive_owner")
-    return p.group_by("drive_id").agg(
+    own = p.filter(pl.col("pos_team_id") == pl.col("_drive_owner"))
+    return own.group_by("drive_id").agg(
         res=pl.col("drive.result").first(),
-        new=_drive_points(own, p),
-        old=_drive_points(own, p.drop(_FLAGS)),
+        new=_drive_points(own),
+        old=_drive_points(own.drop(_FLAGS)),
     )
 
 
@@ -123,7 +125,14 @@ def test_an_own_fumble_recovered_for_a_touchdown_is_the_offenses():
     row = drive_scoring(g).filter(
         (pl.col("drive_id") == "4010122952") & (pl.col("pos_team_id") == "61")
     )
-    assert row.select("drive_off_td", "drive_def_td").row(0) == (True, False)
+    assert row["drive_off_td"].to_list() == [True]
+
+
+def test_a_pbp_without_the_scoring_flags_scores_from_the_label():
+    g = pl.read_parquet(_FIX / "acc0340_own_recovery_td_2018.parquet").with_columns(
+        pl.col("drive.id").alias("drive_id")
+    )
+    assert drive_scoring(g.drop("fg_made")) is None
 
 
 def test_a_drive_with_no_label_scores_from_its_plays():
@@ -142,12 +151,41 @@ def test_a_drive_with_no_label_scores_from_its_plays():
     assert (row["res"], row["old"], row["new"]) == (None, 0.0, 3.0)
 
 
-def test_every_other_drive_keeps_its_label_points(drives_2025):
+def test_a_touchdown_label_over_a_field_goal_scores_three(drives_2025):
+    # UNLV-Sam Houston 2025: ESPN headed UNLV's field-goal drive "TD"
+    row = drives_2025.filter(pl.col("drive_id") == "4017572249").row(0, named=True)
+    assert (row["res"], row["old"], row["new"]) == ("TD", 7.0, 3.0)
+
+
+def test_every_other_drive_scores_what_its_label_said(drives_2025):
     moved = drives_2025.filter(pl.col("new") != pl.col("old"))
-    assert sorted(moved["drive_id"]) == ["40175452311", "40175722411"]
+    assert sorted(moved["drive_id"]) == ["40175452311", "40175722411", "4017572249"]
     # and the ordinary scores are still on the board
     assert drives_2025.filter(pl.col("res") == "TD")["new"].sum() > 0
     assert drives_2025.filter(pl.col("res") == "FG")["new"].min() == 3.0
+
+
+def test_a_possession_merged_into_the_other_teams_drive_id_counts_as_a_drive():
+    """Liberty kicked field goals in drive ids ESPN filed under UTEP ("INT", "PUNT")."""
+    plays = _plays(2025, "acc0340_merged_drive")
+    cols = ["pts_per_drive_off", "pts_per_drive_n_off"]
+    new = {
+        r[0]: r[1:]
+        for r in _summarize_drives(plays).select("pos_team_id", *cols).iter_rows()
+    }
+    old = {
+        r[0]: r[1:]
+        for r in _summarize_drives(plays.drop(_FLAGS))
+        .select("pos_team_id", *cols)
+        .iter_rows()
+    }
+    liberty, utep = "2335", "2638"
+    assert old[liberty] == (pytest.approx(13 / 9), 9)
+    assert new[liberty] == (
+        pytest.approx(19 / 11),
+        11,
+    )  # 6 more points, on 2 more drives
+    assert new[utep][1] == old[utep][1] == 12  # UTEP's own drives are still its own
 
 
 def test_the_published_drive_columns_move_only_for_those_drives():
@@ -155,30 +193,38 @@ def test_the_published_drive_columns_move_only_for_those_drives():
     plays = _plays(2025)
     owner = dict(
         _drive_owners(plays)
-        .filter(pl.col("drive_id").is_in(["40175722411", "40175452311"]))
+        .filter(pl.col("drive_id").is_in(["40175722411", "40175452311", "4017572249"]))
         .iter_rows()
     )
     new = _summarize_drives(plays).sort("pos_team_id")
     old = _summarize_drives(plays.drop(_FLAGS)).sort("pos_team_id")
     assert new["pos_team_id"].to_list() == old["pos_team_id"].to_list()
-    delta = new.select(
-        "pos_team_id",
-        *[
-            (pl.col(c) - old[c]).alias(c)
-            for c in ("pts_per_drive_off", "pts_per_drive_def")
-        ],
+    delta = {
+        r["pos_team_id"]: r
+        for r in new.select(
+            "pos_team_id",
+            *[
+                (pl.col(c) - old[c]).alias(c)
+                for c in ("pts_per_drive_off", "pts_per_drive_def")
+            ],
+        )
+        .filter((pl.col("pts_per_drive_off") != 0) | (pl.col("pts_per_drive_def") != 0))
+        .iter_rows(named=True)
+    }
+    pick_six, fg, td_label_fg = (
+        owner["40175722411"],
+        owner["40175452311"],
+        owner["4017572249"],
     )
-    moved = delta.filter(
-        (pl.col("pts_per_drive_off") != 0) | (pl.col("pts_per_drive_def") != 0)
-    )
-    d = {r["pos_team_id"]: r for r in moved.iter_rows(named=True)}
-    pick_six, fg = owner["40175722411"], owner["40175452311"]
-    # 7 taken back from the offense that threw the pick-six; 3 given to the kicker's
-    assert d[pick_six]["pts_per_drive_off"] < 0 and d[fg]["pts_per_drive_off"] > 0
-    # ...and the same points on the other side of each game: two defenses, four teams
-    assert len(d) == 4
-    assert sum(r["pts_per_drive_def"] < 0 for r in d.values()) == 1
-    assert sum(r["pts_per_drive_def"] > 0 for r in d.values()) == 1
+    # 7 taken back from the offense that threw the pick-six, 4 from UNLV's "TD"
+    # field goal; 3 given to TCU's kick under "END OF HALF"
+    assert delta[pick_six]["pts_per_drive_off"] < 0
+    assert delta[td_label_fg]["pts_per_drive_off"] < 0
+    assert delta[fg]["pts_per_drive_off"] > 0
+    # ...and the same points on the other side of each game: two games, four teams
+    assert len(delta) == 4
+    assert sum(r["pts_per_drive_def"] < 0 for r in delta.values()) == 2
+    assert sum(r["pts_per_drive_def"] > 0 for r in delta.values()) == 1
 
 
 # --- C13: `_rank` ties share the best place; the percentile keeps the mid-rank ---------

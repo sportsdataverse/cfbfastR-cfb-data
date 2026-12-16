@@ -233,32 +233,24 @@ def _join_schedule_sides(df: pl.DataFrame, sched: pl.DataFrame) -> pl.DataFrame:
     return df
 
 
-def drive_scoring(df: pl.DataFrame) -> pl.DataFrame:
-    """Per ``(drive_id, pos_team_id)``: did that offense score a TD / make a FG on the drive.
+def drive_scoring(df: pl.DataFrame) -> pl.DataFrame | None:
+    """Per ``(drive_id, pos_team_id)``: did that offense score a TD / make a FG on the drive id.
 
-    Read over EVERY play (field goals and return touchdowns are not scrimmage
-    plays), so it runs before the scrimmage filter. ``drive_def_td`` marks a drive
-    in which the DEFENSE scored a touchdown (a pick-six, a fumble or punt return).
-    ``team_summaries._drives`` scores a drive from these where ESPN's label
-    misleads: a "TD" that was the other team's, a clock label over a field goal.
+    Read over EVERY play (field goals and kickoff returns are not scrimmage plays),
+    so it runs before the scrimmage filter. ``team_summaries._drive_points`` scores
+    every drive from these. ``None`` when the pbp lacks a scoring flag: the drives
+    then score from their ``drive.result`` label.
     """
     absent = [
-        c
-        for c in ("td_play", "offense_score_play", "defense_score_play", "fg_made")
-        if c not in df.columns
+        c for c in ("td_play", "offense_score_play", "fg_made") if c not in df.columns
     ]
     if absent:
-        # every drive then keeps its label points, as before the play-level scoring
         print(
             f"  !! drive_scoring: no {absent} in the pbp; drives score from their label",
             flush=True,
         )
-    flag = lambda c: (  # noqa: E731
-        pl.col(c).fill_null(False).cast(pl.Boolean)
-        if c in df.columns
-        else pl.lit(False)
-    )
-    td = flag("td_play")
+        return None
+    flag = lambda c: pl.col(c).fill_null(False).cast(pl.Boolean)  # noqa: E731
     # the release flags an offense that recovers its OWN fumble in the end zone as a
     # defensive score (Georgia-Tennessee 2018, drive 4010122952): the play type decides
     ptype = next((c for c in ("play_type", "type.text") if c in df.columns), None)
@@ -267,19 +259,12 @@ def drive_scoring(df: pl.DataFrame) -> pl.DataFrame:
         if ptype
         else pl.lit(False)
     )
-    d = df.filter(pl.col("drive_id").is_not_null())
     return (
-        d.group_by("drive_id", "pos_team_id")
+        df.filter(pl.col("drive_id").is_not_null())
+        .group_by("drive_id", "pos_team_id")
         .agg(
-            drive_off_td=(td & (flag("offense_score_play") | own)).any(),
+            drive_off_td=(flag("td_play") & (flag("offense_score_play") | own)).any(),
             drive_fg_made=flag("fg_made").any(),
-        )
-        .join(
-            d.group_by("drive_id").agg(
-                drive_def_td=(td & flag("defense_score_play") & ~own).any()
-            ),
-            on="drive_id",
-            how="left",
         )
     )
 
@@ -400,14 +385,12 @@ def prepare_plays_input(
         df = df.join(luck, on=["game_id", "pos_team_id"], how="left", validate="m:1")
         # a team-game with no fumble or try has none: 0, not unknown
         df = df.with_columns(pl.col(c).fill_null(0) for c in LUCK_INPUTS)
-    # --- each play carries its offense's scoring on its drive (C14/C15), read
-    # before the scrimmage filter drops the field goals and return TDs ---
-    if "drive_id" in df.columns:
+    # --- each play carries its offense's scoring on its drive id, read before the
+    # scrimmage filter drops the field goals and kickoff returns ---
+    scoring = drive_scoring(df) if "drive_id" in df.columns else None
+    if scoring is not None:
         df = df.join(
-            drive_scoring(df),
-            on=["drive_id", "pos_team_id"],
-            how="left",
-            validate="m:1",
+            scoring, on=["drive_id", "pos_team_id"], how="left", validate="m:1"
         )
 
     # --- scrimmage + FBS/FBS + bad games ---

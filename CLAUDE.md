@@ -177,8 +177,7 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   one (the NBA feed files rows back to January under the next season, so a season-label flip would
   otherwise duplicate a year). Only one season back is checked.
   Everything else (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date`
-  like injuries, except that a same-day re-run with FEWER rows keeps the
-  day already published, and a partial re-run keeps the held rows of the coaches, events or futures it missed.
+  like injuries; what a same-day re-run keeps is listed under "Two runs on one UTC day" below.
 - **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds}`, `yahoo_nfl_injuries`,
   `yahoo_{nfl,nba}_odds`, `yahoo_nfl_transactions`; asset `<dataset>_{season}.parquet`.
   `{season}` is the rows' own `season` for ESPN transactions / coaches / futures; event odds and all
@@ -203,23 +202,30 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
 - **Start time: 00:17 UTC, and rows carry the UTC day, not the hour.** GitHub starts the job hours
   late (median 15 in December 2026, 22.6 at worst). From the old 13:00 slot a long delay crossed
   midnight and the day was lost (11-23, 11-30, 12-07, 12-09); from 00:17 it stays on its own day.
-  `as_of_date` D can therefore be read any time from 7:17 PM Eastern on D-1 to 7 PM on D. Don't
-  move the job back toward midday. What each source sees on an ON-TIME run:
+  `as_of_date` D can therefore be read any time from 7:17 PM Eastern on D-1 to 7 PM on D (an hour
+  later in daylight time). Don't move the job back toward midday. What each source sees on an ON-TIME run:
   - NFL injuries: the practice report published that afternoon, so nothing is lost.
   - ESPN event odds: the Eastern date plus 7 days. Evening games may be under way; filter on
     `status_state == "pre"`. Finished games list no odds.
-  - Yahoo NBA odds: only the current night's slate, already under way; filter on `game_status`. The
+  - Yahoo NBA odds: only the current night's slate, partly under way; filter on `game_status`. The
     next day's games are missed unless the run starts late enough for Yahoo to have moved on.
   - ESPN transactions: entries added later that evening arrive on the next run, because a page of 500
     reaches back weeks (the busiest league-day seen is 29 entries).
   - sdv-db loads these files at 15:00 UTC; Game on Paper shows the last injury list stamped on or
     before the game day, which on an on-time run is the evening before's.
-- **Two runs on one UTC day never duplicate it.** The later read replaces the day, except that it
-  keeps the day already held when it read fewer rows (`daily_snapshots.py`) or under half as many
-  (injuries, depth charts: those lists shrink normally; the league is reported FAILED).
+- **Two runs on one UTC day never duplicate it.** The later read replaces the day, except:
+  - odds: games only the earlier run listed stay, and a game that has started since keeps the
+    rows it had (the slate moves on during the day);
+  - depth charts: a team the later read does not list stays;
+  - injuries: the day stays when the later read has under half its rows (the list shrinks
+    normally, so a smaller one is fine); the league is reported FAILED;
+  - coaches, futures, Yahoo injuries: the day stays when the later read has fewer rows.
+- **A dispatch can cancel the scheduled run.** GitHub keeps one waiting run per concurrency group, so
+  don't start a run by hand, even a dry run, while a scheduled one is waiting.
 - **Missing days.** The last step, `python/snapshot_gaps.py`, lists in the job summary every UTC day
   absent from the files that run built (Mondays only for college coaches; not the ledgers, which
-  read back), with a warning on the run page for a day lost since the previous snapshot.
+  read back), with a warning on the run page for a day lost since the previous snapshot. It also
+  lists files holding a single day: normal for a new tag or season, otherwise the history was lost.
 - **Recovery copy.** `--clobber` deletes the old asset before uploading, so a failed upload can lose
   a season's history. Every run keeps `python/out/` as a workflow artifact for 30 days; restore from
   it with `gh run download` and `gh release upload --clobber` before the next scheduled run.

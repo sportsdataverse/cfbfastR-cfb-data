@@ -32,18 +32,18 @@ name: ESPN Daily Snapshots
 # ESPN publishes only the current state with no archive.
 #
 # Why 00:17 UTC: GitHub starts this job hours late (median 4 hours in September,
-# 15 in December 2026, 22.6 at worst), and rows are stamped with the UTC day the
-# run STARTS on. From the old 13:00 slot a delay past 11 hours crossed midnight and
+# 15 in December 2026, 22.6 at worst), and rows are stamped with the UTC day their
+# step starts on. From the old 13:00 slot a delay past 11 hours crossed midnight and
 # that day was never collected (2026-11-23, 11-30, 12-07, 12-09). From 00:17 a
 # delay has to pass 23 h 43 min to do that. :17 avoids the top of the hour, when
 # GitHub's scheduler is busiest.
 #
 # So the stamp says which UTC day, never what hour: rows may be read any time from
-# 00:17 to 24:00 UTC (7:17 PM US Eastern the evening BEFORE, to 7 PM). Two things
-# follow for readers. Evening games can be in progress on an on-time run; use
-# `status_state` (ESPN odds) or `game_status` (Yahoo odds) to keep pregame lines.
-# And `yahoo_nba_odds` lists only the current night's games, so an on-time run sees
-# that slate after tip-off, not the next day's.
+# 00:17 to 24:00 UTC (7:17 PM US Eastern the evening BEFORE, to 7 PM; an hour later
+# in daylight time). Two things follow for readers. Evening games can be in progress
+# on an on-time run; use `status_state` (ESPN odds) or `game_status` (Yahoo odds) to
+# keep pregame lines. And `yahoo_nba_odds` lists only the current night's games, so
+# an on-time run sees that slate partly under way, not the next day's.
 #
 # Nothing else writes these files. The daily CFB build moved to a droplet cron on
 # 2026-09-29 and its `espn_cfb_injuries` stage never has a row to write, so this job
@@ -51,7 +51,8 @@ name: ESPN Daily Snapshots
 #
 # Serialized against itself so a queued run cannot upload over a run that is
 # mid-upload and leave a tag half-written. cancel-in-progress is false for the
-# same reason.
+# same reason. GitHub keeps only ONE waiting run per group: a manual run, even a dry
+# run, started while a scheduled one is waiting cancels it. Don't queue behind a run.
 concurrency:
   group: espn-daily-snapshots
   cancel-in-progress: false

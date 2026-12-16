@@ -9,7 +9,8 @@ missing day in the job summary, so a lost day is visible on the next day's run.
 The transaction ledgers are left out: their feeds list past events, so the next run still
 collects them, and their ``as_of_date`` is when a row was last seen, not a daily series.
 A league that was not written today (failed, or listed nothing) has no file here; its gap
-shows on the next run that writes it.
+shows on the next run that writes it. Days between one season's last snapshot and the next
+season's first are not reported: each file is checked from its own first day.
 
 Example:
     After a local build::
@@ -70,56 +71,52 @@ def as_text(days: list[date]) -> str:
 
 
 def report(out: Path) -> tuple[str, list[str]]:
-    """The summary's markdown and one plain line per new gap."""
+    """The summary's markdown and one plain line per problem to warn about."""
     new: dict[str, list[str]] = defaultdict(list)
     earlier: dict[str, list[str]] = defaultdict(list)
+    single: list[str] = []
+    unreadable: list[str] = []
     files = 0
     for path in sorted(out.rglob("*.parquet")):
         tag = path.parent.name
         if tag in LEDGER_TAGS:
             continue
         files += 1
-        held = (
-            pl.read_parquet(path, columns=["as_of_date"])["as_of_date"]
-            .unique()
-            .to_list()
-        )
-        recent, old = missing_days(held, weekly=tag in WEEKLY_TAGS)
         name = f"{tag}/{path.name}"
+        try:
+            days = pl.read_parquet(path, columns=["as_of_date"])["as_of_date"]
+            held = days.drop_nulls().unique().to_list()
+        except Exception as exc:  # noqa: BLE001 - one bad file must not hide the others' gaps
+            unreadable.append(f"{name}: {str(exc)[:120]}")
+            continue
+        if len(held) == 1:
+            single.append(name)
+        recent, old = missing_days(held, weekly=tag in WEEKLY_TAGS)
         if recent:
             new[as_text(recent)].append(name)
         if old:
             earlier[as_text(old)].append(name)
 
     lines = ["## Missing days", ""]
-    gaps = [
-        f"{days} (UTC) missing from {len(names)} of {files} files"
-        for days, names in new.items()
-    ]
+    gaps = [f"{days} (UTC) missing from {len(names)} of {files} files" for days, names in new.items()]
     if not files:
-        lines.append(
-            "This run built no daily snapshot file, so there is nothing to check."
-        )
+        lines.append("This run built no daily snapshot file, so there is nothing to check.")
     elif not gaps:
         lines.append(f"No new gap in the {files} files built by this run.")
     for gap, names in zip(gaps, new.values()):
-        lines += [
-            f"**{gap}.** The source keeps no history, so this cannot be collected later.",
-            "",
-        ]
+        lines += [f"**{gap}.** No run started that day, the league failed, or the source listed nothing.", ""]
         lines += [f"- `{name}`" for name in names] + [""]
+    if unreadable:
+        lines += ["", "**Could not be read:**", ""] + [f"- {name}" for name in unreadable]
+    if single:
+        lines += ["", "**Files holding one day only.** Normal for a new tag or season; otherwise the earlier"]
+        lines += ["days were lost, and the previous run's artifact has them.", ""]
+        lines += [f"- `{name}`" for name in single]
     if earlier:
-        lines += [
-            "",
-            "<details><summary>Days already missing before the last snapshot</summary>",
-            "",
-        ]
-        lines += [
-            f"- {days}: {', '.join(f'`{n}`' for n in names)}"
-            for days, names in earlier.items()
-        ]
+        lines += ["", "<details><summary>Days already missing before the last snapshot</summary>", ""]
+        lines += [f"- {days}: {', '.join(f'`{n}`' for n in names)}" for days, names in earlier.items()]
         lines += ["", "</details>"]
-    return "\n".join(lines) + "\n", gaps
+    return "\n".join(lines) + "\n", gaps + [f"could not read {name}" for name in unreadable]
 
 
 def main(argv: list[str]) -> int:

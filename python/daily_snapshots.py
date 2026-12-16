@@ -17,6 +17,8 @@ Two merge shapes:
   fetched FEWER rows than the day already holds keeps the day it has (it must not
   overwrite a complete earlier snapshot that can never be re-taken). A PARTIAL re-run is
   merged with the day instead: the coaches, events or futures it missed keep their held rows.
+  Odds re-runs are always merged, since the list of games itself moves on during the day, and
+  a game that has started since keeps the pregame rows already held.
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
   and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days; the
   Yahoo team page lists the whole season). The season asset is the union of every day's
@@ -181,6 +183,8 @@ class Surface:
     sort_keys: tuple[str, ...]
     #: append surfaces: the id a partial fetch drops whole, so a re-run can keep the held rows
     entity: str | None = None
+    #: odds surfaces: ``(column, value)`` marking a game not yet started
+    pregame: tuple[str, str] | None = None
     #: set for a ledger: rows are unique on ``(league, ledger_key)``, newest ``as_of_date`` wins
     ledger_key: str | None = None
     #: within one ``as_of_date``, the longer text in this column wins (more moves listed)
@@ -246,6 +250,7 @@ SURFACES: dict[str, Surface] = {
         Surface(
             name="espn_event_odds",
             entity="event_id",
+            pregame=("status_state", "pre"),
             tag="espn_{league}_event_odds",
             asset="event_odds_{season}.parquet",
             leagues=ESPN_EVENT_ODDS_LEAGUES,
@@ -276,6 +281,7 @@ SURFACES: dict[str, Surface] = {
         Surface(
             name="yahoo_odds",
             entity="yahoo_game_id",
+            pregame=("game_status", "PREGAME"),
             tag="yahoo_{league}_odds",
             asset="odds_{season}.parquet",
             leagues=("nfl", "nba"),
@@ -392,6 +398,14 @@ def merge_ledger(
         .drop("_origin")
         .sort(sort_keys, maintain_order=True)
     )
+
+
+def started_since(prior: pl.DataFrame, today: pl.DataFrame, surface: Surface) -> pl.Expr:
+    """Rows of a same-day odds re-read whose game has started and is already held today."""
+    column, value = surface.pregame
+    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])[surface.entity]
+    key = pl.col(surface.entity)
+    return pl.col(column).ne_missing(value) & key.is_in(held.unique().to_list()).fill_null(False)
 
 
 def _same_day_rows(prior: pl.DataFrame | None, as_of: date) -> int:
@@ -559,7 +573,12 @@ def build(
                     continue
                 prior = prior_of(tag, asset)
                 held = _same_day_rows(prior, as_of)
-                if held and notes:
+                if held and surface.pregame:
+                    part = part.filter(~started_since(prior, part, surface))
+                    if part.is_empty():  # every game read has started: the day stands
+                        continue
+                    part = carry_over(prior, part, surface.entity)
+                elif held and notes:
                     part = carry_over(prior, part, surface.entity)
                 elif part.height < held:
                     logger.warning(

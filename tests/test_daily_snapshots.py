@@ -1306,14 +1306,20 @@ def test_the_schedule_leaves_a_day_of_delay_and_the_report_runs_last():
     (cron,) = workflow[True]["schedule"]  # YAML 1.1 reads the key `on` as True
     minute, hour = cron["cron"].split()[:2]
     assert hour == "0" and 0 < int(minute) < 60
-    last = workflow["jobs"]["snapshots"]["steps"][-1]
-    assert "snapshot_gaps.py" in last["run"] and last["if"] == "always()"
+    job = workflow["jobs"]["snapshots"]
+    last = job["steps"][-1]
+    assert last["run"].endswith("python snapshot_gaps.py out") and last["if"] == "always()"
+    # every stage writes under out/ in the working directory the report reads from
+    assert job["defaults"]["run"]["working-directory"] == "python"
+    for parser in (snap._parser(), inj._parser(), depth._parser()):
+        assert parser.get_default("out").startswith("out/")
 
 
-@pytest.mark.parametrize("stage", [inj, depth])
-@pytest.mark.parametrize(("read", "kept"), [(4, False), (3, True)])
-def test_a_collapsed_same_day_read_keeps_the_day_already_held(tmp_path, monkeypatch, stage, read, kept):
-    """Two runs can land on one UTC day; the second replaces the first unless it read under half."""
+@pytest.mark.parametrize(
+    ("stage", "read", "rows_after"), [(inj, 4, 12), (inj, 3, None), (depth, 4, 16), (depth, 3, 16)]
+)
+def test_a_smaller_same_day_read_cannot_gut_the_day_held(tmp_path, monkeypatch, stage, read, rows_after):
+    """Injuries: the later list wins unless it collapsed. Depth charts: missing teams stay."""
 
     def rows(n: int, day: date) -> pl.DataFrame:
         frame = pl.DataFrame({"as_of_date": [day] * n, "athlete_id": range(n), "team_id": range(n)})
@@ -1331,8 +1337,55 @@ def test_a_collapsed_same_day_read_keeps_the_day_already_held(tmp_path, monkeypa
         prior_reader=lambda *a, **k: pl.concat([rows(8, TUE), rows(8, WED)]),
         failed=failed,
     )
-    assert (written == {}) == kept and (failed == ["nfl"]) == kept
-    if not kept:
-        assert list(written.values()) == [12]
+    assert list(written.values()) == ([rows_after] if rows_after else [])
+    assert failed == ([] if rows_after else ["nfl"])
     # yesterday's larger list says nothing about today's first read
     inj.require_whole_day(rows(8, TUE), rows(1, WED))
+
+
+def test_the_report_survives_a_bad_file_and_flags_a_lost_history(tmp_path):
+    _held(tmp_path, "espn_nba_injuries", date(2026, 12, 14), None, WED)
+    _held(tmp_path, "espn_nfl_injuries", WED)
+    _held(tmp_path, "espn_mlb_injuries")
+    (tmp_path / "espn_mlb_injuries" / "x_2026.parquet").write_bytes(b"cut short")
+    text, warn = gaps.report(tmp_path)
+    assert warn[0] == "2026-12-15 (UTC) missing from 1 of 3 files"
+    assert warn[1].startswith("could not read espn_mlb_injuries/x_2026.parquet")
+    assert "one day only" in text and "- `espn_nfl_injuries/x_2026.parquet`" in text
+
+
+@pytest.mark.parametrize(
+    ("name", "state"), [("espn_event_odds", ("pre", "in")), ("yahoo_odds", ("PREGAME", "IN_PROGRESS"))]
+)
+def test_a_same_day_odds_rerun_keeps_games_it_no_longer_lists_pregame(tmp_path, name, state):
+    """The slate moves on during the day: 1 started, 2 dropped off, 3 still to play, 4 new."""
+    surface = snap.SURFACES[name]
+    before, under_way = state
+
+    def rows(day: date, line: float, games: dict[int, str]) -> pl.DataFrame:
+        frame = pl.DataFrame(
+            {surface.entity: list(games), surface.pregame[0]: list(games.values()), "line": line},
+            schema_overrides={surface.entity: pl.Int64},
+        )
+        frame = frame.with_columns(as_of_date=pl.lit(day), league=pl.lit("nba"))
+        return frame.with_columns(pl.lit(None).alias(c) for c in surface.sort_keys if c not in frame.columns)
+
+    def run(read: pl.DataFrame):
+        return snap.build(
+            surface,
+            ["nba"],
+            tmp_path,
+            as_of=WED,
+            fetch=lambda *_: read,
+            prior_reader=lambda *a, **k: held,
+            season_resolver=lambda _: 2027,
+        )
+
+    held = pl.concat([rows(TUE, 0.0, {1: before}), rows(WED, 1.0, {1: before, 2: before, 3: before})])
+    written, failed, partial = run(rows(WED, 2.0, {1: under_way, 3: before, 4: before}))
+    assert not failed and not partial
+    day = pl.read_parquet(tmp_path / next(iter(written))).filter(pl.col("as_of_date") == WED)
+    assert dict(day.select(surface.entity, "line").iter_rows()) == {1: 1.0, 2: 1.0, 3: 2.0, 4: 2.0}
+    assert list(written.values()) == [5]
+    # every game read has started: the day stands as it is, and that is not a failure
+    assert run(rows(WED, 2.0, {1: under_way})) == ({}, [], [])

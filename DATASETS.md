@@ -1600,17 +1600,14 @@ fewest allowed on defense, fewest giveaways, most takeaways, highest margin). Th
   null too: unranked, not last. `pts_per_opp_margin` is null when either side is null.
 - `turnover_margin` does not follow the `{metric}_{side}` grammar above. It is the margin
   of `turnovers`, but spelled singular, without `turnovers_margin`.
-- Drive scoring (ACC-2026-0340): a drive scores ESPN's `drive.result` (TD = 7, FG = 3,
-  a return TD label such as "INT TD" 0) except where the label misleads, and then its
-  plays decide, read over every play before the scrimmage filter:
-  - a clock, overtime-possession or missing label ("END OF HALF", "END OF GAME", "END OF
-    QUARTER", "END OF 4TH QUARTER", "POSSESSION (FOR OT DRIVES)", "UNKNOWN", "Not
-    provided", null) scores the owner's own touchdown (7) or field goal (3). Until
-    2026-12 these scored 0: 746 field-goal and 466 touchdown drives over 2004-2026;
-  - an offensive TD label whose only touchdown was the defense's (a pick-six, a fumble
-    or punt return filed under the passer's "TD" drive) scores 0, not 7 to the team that
-    gave it up: 2025 had 15 such FBS drives. An offense recovering its own fumble in the
-    end zone is the offense's touchdown whatever the release's scoring flag says.
+- Drive scoring (ACC-2026-0340): a drive scores from its plays, read over every play before
+  the scrimmage filter, not from ESPN's `drive.result`: 7 for the offense's own touchdown
+  (its own fumble recovered in the end zone included), else 3 for its made field goal, else
+  0. A defensive or return touchdown (a pick-six, a punt or blocked-kick return) scores 0
+  for the offense that gave it up, and so does a nullified kick. The scoreboard settles a
+  flag that is wrong, and confirms the label where ESPN left the scoring play out of the
+  feed. Until 2026-12 the label scored, which gave a pick-six's "TD" drive 7 and a field
+  goal under "END OF HALF" 0.
 - Ranks: every `_rank` in this family ties at the best place (`min`: 1, 2, 2, 4) since
   2026-12; it was R's average (x.5). The `_pct` / `_conf_pct` / `_pos_pct` beside them
   still place ties at the mid-rank, so they did not move.

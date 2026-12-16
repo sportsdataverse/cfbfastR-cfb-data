@@ -142,6 +142,23 @@ def test_an_unknown_old_shape_fails_closed(tmp_path, rel, why, allow):
     assert rel.writes == []
 
 
+@pytest.mark.parametrize("served", [{_OT: _REFIT}, {}], ids=["known-card", "new-card"])
+def test_a_card_r_cannot_parse_is_refused(tmp_path, served):
+    """Python writes and reads NaN; jsonlite fails on the whole card, even for a skipped key."""
+    card = json.loads(_REFIT)
+    card["holdout_metrics"] = {"logloss": float("nan")}
+    rel = _Release(served)
+    with pytest.raises(RuntimeError, match="NaN is not JSON"):
+        _publish(tmp_path, rel, json.dumps(card).encode(), allow_card_shape_change=_REASON)
+    assert rel.writes == []
+
+
+def test_an_override_does_not_carry_an_unreadable_card_along():
+    check = card_shape.ShapeCheck(changed=["wp_ot_reach changed"], changed_cards=[_OT], unreadable=["ep_model: ?"])
+    refusals, warning = card_shape.shape_verdict(check, _REASON, BUNDLE_TAG)
+    assert refusals[:2] == ["ep_model: ?", "wp_ot_reach changed"] and warning is None
+
+
 def test_a_release_that_cannot_be_listed_fails_closed(tmp_path):
     rel = _Release({_OT: _REFIT})
 

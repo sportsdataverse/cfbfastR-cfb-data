@@ -291,12 +291,13 @@ jobs:
         run: |
           gh release download cfb_model_artifacts --repo "$PUBLISH_REPO" -p MANIFEST.json -O artifacts/bundle_manifest_prev.json --clobber
           uv run python -m cfb_model_build.cfb_model_publish artifacts --artifacts artifacts --tag cfb_model_artifacts --repo "$PUBLISH_REPO" --bundle-manifest artifacts/bundle_manifest_prev.json --dry-run ${CARD_SHAPE_REASON:+--allow-card-shape-change "$CARD_SHAPE_REASON"}
-      # kept after a refused or failed publish too: the trained models are hours of work
+      # kept when the publish step fails too (a refused card shape, a lost upload): the models are hours of
+      # work. A model its own gate refuses is never staged, so it is not in here.
       - name: Upload the staged bundle (dry run, or a publish that failed)
         if: ${{ !cancelled() && (inputs.dry_run || steps.publish.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.dry_run && 'staged-bundle-dry-run' || 'staged-bundle-unpublished' }}
+          name: ${{ inputs.dry_run && 'staged-bundle-dry-run' || 'staged-bundle-publish-failed' }}
           path: python/artifacts/_bundle/
 
       # ---- reports (committed back to this repo) ----

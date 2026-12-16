@@ -218,9 +218,18 @@ class ShapeCheck:
     changed_cards: list[str] = field(default_factory=list)
     """The asset names behind :attr:`changed`."""
     unreadable: list[str] = field(default_factory=list)
-    """One refusal per card the release carries but whose old shape could not be read (fail closed)."""
+    """One refusal per card whose old shape could not be read, or that is not valid JSON itself (fail closed)."""
     new: list[str] = field(default_factory=list)
     """Cards the release carries in neither its MANIFEST nor its assets: no shape to keep."""
+
+
+def _read_outgoing(path: Path) -> Any:
+    """The card about to be uploaded, as strict JSON: Python reads ``NaN`` / ``Infinity``, R's jsonlite fails on them."""
+
+    def refuse(token: str) -> Any:
+        raise ValueError(f"{token} is not JSON (cfbfastR cannot parse the card)")
+
+    return json.loads(path.read_text(encoding="utf-8"), parse_constant=refuse)
 
 
 def check_card_shapes(
@@ -247,12 +256,16 @@ def check_card_shapes(
 
     Raises:
         OSError: A card about to be uploaded cannot be read.
-        ValueError: A card about to be uploaded is not JSON.
     """
     out = ShapeCheck()
     for path in (Path(c) for c in cards):
         name = path.name
         if not name.endswith(".card.json"):
+            continue
+        try:
+            card = _read_outgoing(path)
+        except ValueError as exc:
+            out.unreadable.append(f"{name}: the card to upload is not valid JSON: {exc}")
             continue
         if name not in served:
             if name in listed:
@@ -271,7 +284,7 @@ def check_card_shapes(
                 f"({type(exc).__name__}: {exc}); refusing (fail closed): re-run when the release is readable"
             )
             continue
-        lines = shape_changes(old, json.loads(path.read_text(encoding="utf-8")))
+        lines = shape_changes(old, card)
         if lines:
             out.changed.append(format_shape_changes(name, lines))
             out.changed_cards.append(name)

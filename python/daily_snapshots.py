@@ -51,8 +51,9 @@ yahoo_transactions  ``yahoo_{league}_transactions``  ``transactions_{season}``  
 Pacing: site-API and Yahoo calls are 1.5s apart (the library default), Core v2 calls
 0.5s (``SDV_PY_ESPN_CORE_DELAY``) except the weekly college coach lists at
 :data:`WEEKLY_CORE_DELAY`. "5+": the transactions pager reads page 2+ only when page 1
-does not reach back to yesterday, which a busy MLB day can trigger, or, after missed days,
-to the last day the ledger holds (the stage passes that day). Each ledger league
+does not reach back to yesterday, or, after missed days, to the last day the ledger holds
+(the stage passes that day). With no ledger yet it reads the whole feed, back to January 1
+(8 pages for MLB on 2026-12-16). Each ledger league
 also reads two to four release assets per day (this season's, the previous one's and, to
 find the last day held, its neighbors').
 
@@ -319,21 +320,28 @@ SURFACES: dict[str, Surface] = {
 }
 
 
+def feed_ended(message: str) -> bool:
+    """Whether a warning only says the feed was read to its LAST page before ``since``.
+
+    An empty page before the last one is a short read, not the end.
+    """
+    ran_out = re.search(r"the feed ran out at page (\d+) of (\d+)", message)
+    return bool(ran_out) and int(ran_out[1]) >= int(ran_out[2])
+
+
 def stopped_early(caught: list[warnings.WarningMessage]) -> str | None:
     """The warning that says a ``reads_back`` fetch stopped before the day it had to reach.
 
-    Two warnings do not mean that: an id the library could not read, and a feed that ran
-    out on its LAST page (an empty page before the last is a short read). Any other counts,
-    unknown wording included: refusing a good read costs a red run, accepting a short one
-    loses the days for good.
+    Two warnings do not mean that: an id the library could not read, and :func:`feed_ended`.
+    Any other counts, unknown wording included: refusing a good read costs a red run,
+    accepting a short one leaves a hole.
     """
     for w in caught:
         if not issubclass(w.category, UserWarning) or issubclass(
             w.category, SchemaDriftWarning
         ):
             continue
-        ran_out = re.search(r"the feed ran out at page (\d+) of (\d+)", str(w.message))
-        if ran_out and int(ran_out[1]) >= int(ran_out[2]):
+        if feed_ended(str(w.message)):
             continue
         return str(w.message)
     return None
@@ -432,6 +440,7 @@ def build(
     season_resolver: Callable[[str], int] | None = None,
     repo: str = REPO,
     force_weekly: bool = False,
+    since: date | None = None,
     sleep: Callable[[float], None] | None = None,
 ) -> tuple[dict[str, int], list[str], list[str]]:
     """Snapshot each league and merge it into its season asset(s).
@@ -440,7 +449,8 @@ def build(
     anywhere -- the fetch, a prior read, the merge, the write -- or whose ledger feed
     lists nothing is named in ``failed`` and the loop moves on; one the library fetched
     only partly (it warned) is written and named in ``partial``. A snapshot league with
-    zero rows is skipped and logged. Nothing empty is ever written.
+    zero rows is skipped and logged. Nothing empty is ever written. ``since`` makes a
+    ``reads_back`` surface read back to that day whatever its ledger holds.
     """
     fetch = fetch or surface.fetch
     prior_reader = prior_reader or read_prior
@@ -476,9 +486,12 @@ def build(
         )
 
     def gap(league: str) -> tuple[date, ...]:
-        """The last day collected, when a ``reads_back`` surface missed days since."""
+        """The day a ``reads_back`` surface must reach: the last one collected if days were
+        missed since, January 1 (as far as the feed goes) if there is no ledger yet."""
         if not surface.reads_back:
             return ()
+        if since:
+            return (since,)
         tag = surface.tag.format(league=league)
         # newest first: a feed's season label is the as_of year or one either side of it
         for season in (as_of.year + 1, as_of.year, as_of.year - 1):
@@ -486,7 +499,7 @@ def build(
             if prior is not None and not prior.is_empty():
                 last = prior["as_of_date"].max()
                 return (last,) if last < as_of - timedelta(days=1) else ()
-        return ()
+        return (date(as_of.year, 1, 1),)
 
     called = False
     for league in leagues:
@@ -509,10 +522,14 @@ def build(
         try:
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
-                today = fetch(league, as_of, *gap(league))
+                reach = gap(league)
+                today = fetch(league, as_of, *reach)
             notes = [
                 str(w.message) for w in caught if issubclass(w.category, UserWarning)
             ]
+            if reach == (date(as_of.year, 1, 1),):
+                # the whole feed was asked for, so reaching its end is the expected answer
+                notes = [note for note in notes if not feed_ended(note)]
             for note in notes:
                 logger.warning(
                     "%s_partial league=%s %s", surface.name, league, note[:300]
@@ -629,6 +646,12 @@ def _parser() -> argparse.ArgumentParser:
             " it does not publish are skipped; named leagues run even off their weekly day)"
         ),
     )
+    ap.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        default=None,
+        help="espn_transactions: read back to this day (this year's January 1 = the whole feed)",
+    )
     ap.add_argument("--out", default="out/daily_snapshots", help="output directory")
     ap.add_argument("--repo", default=REPO, help="release repo")
     ap.add_argument("--publish", action="store_true", help="upload the built assets")
@@ -659,6 +682,7 @@ def main(argv: list[str] | None = None) -> int:
         as_of=datetime.now(UTC).date(),
         repo=args.repo,
         force_weekly=args.leagues is not None,
+        since=args.since,
     )
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")

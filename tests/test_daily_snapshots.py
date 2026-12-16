@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import io
 import json
 import warnings
 from datetime import date, timedelta
@@ -238,7 +239,7 @@ def test_transactions_read_back_to_the_last_collected_day_after_an_outage(tmp_pa
     # nothing published yet: no gap to fill
     calls = []
     _run("espn_transactions", lambda *a: calls.append(a) or today, tmp_path)
-    assert calls == [("nfl", TUE)]
+    assert calls == [("nfl", TUE, date(2026, 1, 1))]  # no ledger yet: the whole feed
 
 
 def test_the_transactions_fetch_passes_since_date(monkeypatch):
@@ -974,7 +975,7 @@ def _record_uploads(monkeypatch, tags):
 def test_a_failed_league_fails_the_step_after_the_rest_publish(
     tmp_path, monkeypatch, capsys
 ):
-    def fetch(league, _as_of):
+    def fetch(league, _as_of, _since=None):
         if league == "nhl":
             raise RuntimeError("boom")
         return _today_tx().with_columns(pl.lit(league).alias("league"))
@@ -1435,3 +1436,131 @@ def test_a_player_missing_an_id_in_one_read_is_kept_once(tmp_path, monkeypatch, 
     )
     got = pl.read_parquet(tmp_path / next(iter(written))).select("athlete_id", "athlete_display_name")
     assert sorted(got.iter_rows(), key=str) == sorted(kept, key=str)
+
+
+def _players(stage, day: date, names: str) -> pl.DataFrame:
+    """One row per letter: its own player and its own team."""
+    frame = pl.DataFrame({"athlete_display_name": list(names)}).with_columns(
+        as_of_date=pl.lit(day),
+        season=2026,
+        league=pl.lit("nfl"),
+        athlete_id=pl.Series([ord(n) for n in names], dtype=pl.Int64),
+        team_id=pl.Series([ord(n) for n in names], dtype=pl.Int64),
+    )
+    frame = frame.with_columns(pl.lit(None).alias(c) for c in stage.SCHEMA if c not in frame.columns)
+    return frame.cast(stage.SCHEMA).select(list(stage.SCHEMA))
+
+
+@pytest.mark.parametrize("stage", [inj, depth])
+def test_a_player_who_comes_off_the_list_is_gone_the_next_day(tmp_path, monkeypatch, stage):
+    """B stays on the day that listed them and is not carried into the next one."""
+    monkeypatch.setattr(inj, "explode", lambda payload, league, as_of: payload)
+    release: dict[str, pl.DataFrame] = {}
+
+    def run(day: date, names: str) -> dict[str, int]:
+        written = stage.build(
+            ["nfl"],
+            tmp_path,
+            as_of=day,
+            fetch=lambda *_: _players(stage, day, names),
+            prior_reader=lambda tag, asset, **_: release.get(f"{tag}/{asset}"),
+        )
+        release.update({key: pl.read_parquet(tmp_path / key) for key in written})
+        return written
+
+    run(TUE, "AB")
+    run(TUE, "A")  # a second run the same day no longer lists B
+    run(WED, "A")
+    run(WED, "AC")
+    assert run(WED, "") == {}  # an empty answer writes nothing over the day
+    (asset,) = release.values()
+    days = asset.group_by("as_of_date").agg(pl.col("athlete_display_name").sort())
+    assert dict(days.iter_rows()) == {TUE: ["A", "B"], WED: ["A", "C"]}
+
+
+@pytest.mark.parametrize("name", [n for n, s in snap.SURFACES.items() if not s.ledger_key])
+@pytest.mark.parametrize("partial", [False, True])
+def test_an_empty_same_day_answer_never_replaces_the_rows_held(tmp_path, name, partial):
+    """2026-12-16: women's college futures came back empty."""
+    surface = snap.SURFACES[name]
+    held = pl.DataFrame({surface.entity: [1, 2]}).with_columns(as_of_date=pl.lit(WED), league=pl.lit("nba"))
+
+    def fetch(*_):
+        if partial:
+            warnings.warn("some pages failed", stacklevel=1)
+        return held.clear()
+
+    written, _, _ = snap.build(
+        surface,
+        ["nba"],
+        tmp_path,
+        as_of=WED,
+        fetch=fetch,
+        prior_reader=lambda *a, **k: held,
+        season_resolver=lambda _: 2027,
+    )
+    assert written == {} and not list(tmp_path.rglob("*.parquet"))
+
+
+def test_a_ledgers_first_read_takes_the_whole_feed(tmp_path):
+    """The first run kept one page: 500 of 2,585 NFL rows on 2026-12-16."""
+    surface = snap.SURFACES["espn_transactions"]
+    rows = parse_transactions_snapshot(_load("transactions_nfl.json"), league="nfl", as_of_date=WED)
+    asked = []
+
+    def run(prior, message=None, **kwargs):
+        def fetch(league, as_of, since=None):
+            asked.append(since)
+            if message:
+                warnings.warn(message, stacklevel=1)
+            return rows
+
+        return snap.build(
+            surface, ["nfl"], tmp_path, as_of=WED, fetch=fetch, prior_reader=lambda *a, **k: prior, **kwargs
+        )
+
+    end = "the feed ran out at page 6 of 6 before since_date=2026-01-01; older rows may be missing"
+    written, failed, partial = run(None, end)
+    assert written and not failed and not partial  # the feed's end is what was asked for
+    assert run(None, end.replace("page 6", "page 4"))[1] == ["nfl"]  # cut short: not written
+    run(rows)  # a ledger that is up to date asks for nothing more
+    run(rows, since=date(2026, 1, 1))  # unless told to
+    assert asked == [date(2026, 1, 1), date(2026, 1, 1), None, date(2026, 1, 1)]
+
+
+def test_reading_the_published_file_survives_a_brief_outage(monkeypatch):
+    """2026-12-16: one GitHub timeout left the NFL ledger unwritten."""
+    body = io.BytesIO()
+    pl.DataFrame({"a": [1]}).write_parquet(body)
+
+    class Resp:
+        def __init__(self, code):
+            self.status_code, self.content = code, body.getvalue()
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+    waits = []
+    monkeypatch.setattr(inj.time, "sleep", waits.append)
+
+    def serve(*answers):
+        left = iter(answers)
+
+        def get(*_a, **_k):
+            answer = next(left)
+            if isinstance(answer, Exception):
+                raise answer
+            return Resp(answer)
+
+        monkeypatch.setattr(inj.requests, "get", get)
+        return inj.read_prior("t", "a.parquet")
+
+    assert serve(inj.requests.ReadTimeout(), 503, 200).height == 1 and waits == [5, 15]
+    # still down after three tries is an error, never "nothing published yet"
+    with pytest.raises(inj.requests.ReadTimeout):
+        serve(*[inj.requests.ReadTimeout()] * 3)
+    with pytest.raises(RuntimeError, match="503"):
+        serve(503, 503, 503)
+    waits.clear()
+    assert serve(404) is None and not waits

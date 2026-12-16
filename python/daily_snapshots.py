@@ -16,7 +16,7 @@ Two merge shapes:
   One guard on top of the injuries contract: a same-day re-run that
   fetched FEWER rows than the day already holds keeps the day it has (it must not
   overwrite a complete morning snapshot that can never be re-taken). A PARTIAL re-run is
-  first merged with the day: the teams, events or futures it missed keep their held rows.
+  merged with the day instead: the coaches, events or futures it missed keep their held rows.
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
   and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days; the
   Yahoo team page lists the whole season). The season asset is the union of every day's
@@ -218,7 +218,7 @@ SURFACES: dict[str, Surface] = {
         ),
         Surface(
             name="espn_coaches",
-            entity="team_id",
+            entity="coach_id",
             tag="espn_{league}_coaches",
             asset="coaches_{season}.parquet",
             leagues=ESPN_COACH_LEAGUES,
@@ -500,8 +500,6 @@ def build(
                 # writing these rows would stamp today on the ledger, and the next run would
                 # see no gap to read back over; unwritten, it starts from the last day held
                 raise ValueError(f"not written, the next run reads back instead: {why}")
-            # PARTIAL unless the same-day guard kept an already-published day instead
-            kept_published_day = False
             if today.is_empty():
                 new_feed = as_of.month == 1 and as_of.day <= NEW_FEED_DAYS
                 if surface.ledger_key and not (
@@ -563,7 +561,7 @@ def build(
                 held = _same_day_rows(prior, as_of)
                 if held and notes:
                     part = carry_over(prior, part, surface.entity)
-                if part.height < held:
+                elif part.height < held:
                     logger.warning(
                         "%s_rerun_kept league=%s asset=%s held=%s fetched=%s -- a same-day"
                         " re-run with fewer rows keeps the day it has",
@@ -573,7 +571,6 @@ def build(
                         held,
                         part.height,
                     )
-                    kept_published_day = True
                     continue
                 write(
                     league,
@@ -582,7 +579,7 @@ def build(
                     append_snapshot(prior, part, sort_keys),
                     part.height,
                 )
-            if notes and not kept_published_day:
+            if notes:
                 partial.append(league)
         except Exception as exc:  # noqa: BLE001 - one bad league never sinks the run
             failed.append(league)

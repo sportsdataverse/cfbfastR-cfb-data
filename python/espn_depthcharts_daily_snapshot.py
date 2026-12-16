@@ -262,10 +262,6 @@ def build(
             prior = prior_reader(tag, asset, repo=repo)
             if notes and prior is not None:
                 today = carry_over(prior, today, "team_id")
-                held = prior.filter(pl.col("as_of_date") == as_of).height
-                if today.height < held:
-                    logger.warning("depthcharts_rerun_kept league=%s held=%s fetched=%s", league, held, today.height)
-                    continue
             merged = append_snapshot(prior, today, SORT_KEYS)
             dest = out / tag / asset
             dest.parent.mkdir(parents=True, exist_ok=True)

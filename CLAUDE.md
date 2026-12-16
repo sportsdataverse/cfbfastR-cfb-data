@@ -178,7 +178,7 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   otherwise duplicate a year). Only one season back is checked.
   Everything else (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date`
   like injuries, except that a same-day re-run with FEWER rows keeps the
-  day already published, and a partial re-run keeps the held rows of the teams or events it missed.
+  day already published, and a partial re-run keeps the held rows of the coaches, events or futures it missed.
 - **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds}`, `yahoo_nfl_injuries`,
   `yahoo_{nfl,nba}_odds`, `yahoo_nfl_transactions`; asset `<dataset>_{season}.parquet`.
   `{season}` is the rows' own `season` for ESPN transactions / coaches / futures; event odds and all
@@ -192,8 +192,7 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   others are written and published, for a FAILED league (raised; a ledger feed, but for ESPN's in early January, or
   Yahoo's injuries in season, listing nothing; an ESPN transactions read that stopped early) or a PARTIAL one (any
   library `UserWarning`: dropped teams / coaches, or an id it could not read; the rows are still
-  written, since a day cannot be re-taken). A partial re-run that the same-day guard kept out
-  changed nothing and is not reported. Any other zero-row snapshot day is a WARNING, never written,
+  written, since a day cannot be re-taken). Any other zero-row snapshot day is a WARNING, never written,
   and does not fail the step (an empty futures board is a real observation). The injuries and
   depth-chart stages exit 1 for a failed league too.
 - **An early stop is never written.** After missed days the ESPN transactions fetch reads back to

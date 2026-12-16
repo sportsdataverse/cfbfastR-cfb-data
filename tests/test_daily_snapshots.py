@@ -1124,18 +1124,42 @@ def test_only_library_user_warnings_mark_a_league_partial(tmp_path):
     assert (len(written), failed, partial) == (1, [], [])
 
 
-def test_a_partial_rerun_the_guard_kept_out_is_not_reported(tmp_path):
-    """A partial re-fetch that the same-day guard keeps from overwriting the published
-    day changed nothing; it must not turn the step red."""
+def test_a_smaller_merged_rerun_is_still_written(tmp_path):
+    """The re-run lists fewer rows for one future and finds one the morning missed: the
+    merged day is smaller than the held one and still the better one."""
+    full = _futures(TUE)
+    first, *_, last = full["future_id"].unique(maintain_order=True).to_list()
     sort = list(snap.SURFACES["espn_futures"].sort_keys)
-    prior = inj.append_snapshot(None, _futures(TUE), sort)
+    held = full.filter(pl.col("future_id") != last)
+    prior = inj.append_snapshot(None, pl.concat([held] * 3), sort)
+    again = full.filter(pl.col("future_id").is_in([first, last]))
 
     def fetch(*_):
         warnings.warn("espn_futures_snapshot: 1 of 2 fetches failed", stacklevel=1)
-        return _futures(TUE).head(3)
+        return again
 
     written, failed, partial = _run("espn_futures", fetch, tmp_path, prior=prior)
-    assert (written, failed, partial) == ({}, [], [])
+    ((key, rows),) = written.items()
+    assert rows < prior.height and (failed, partial) == ([], ["nfl"])
+    got = pl.read_parquet(tmp_path / key)
+    assert set(got["future_id"]) == set(full["future_id"])
+    assert got.filter(pl.col("future_id") == last).height
+
+
+def test_a_partial_coach_rerun_keeps_a_team_s_other_coach(tmp_path):
+    """The library drops single coaches, so two on one team must not stand in for each other."""
+    one = parse_coaches_snapshot(
+        [_load("season_coach_nfl.json")], league="nfl", season=2026, as_of_date=TUE
+    )
+    other = one.with_columns(pl.col("coach_id") + 1)
+    assert one.schema["coach_id"] == pl.Int64 and one["team_id"][0] == other["team_id"][0]
+
+    def fetch(*_):
+        warnings.warn("espn_coaches_snapshot(nfl): 1 of 2 failed", stacklevel=1)
+        return other
+
+    written, _, partial = _run("espn_coaches", fetch, tmp_path, prior=one)
+    assert (list(written.values()), partial) == ([2], ["nfl"])
 
 
 @pytest.mark.parametrize("name", [n for n, s in snap.SURFACES.items() if s.entity])

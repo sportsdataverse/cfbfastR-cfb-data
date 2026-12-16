@@ -30,8 +30,9 @@ zero rows, not an empty dataset waiting to fill. NHL answered the same way on
 Power Play and Penalty Kill on every team probed). It is wired but **off by
 default**: the stage skips it unless the environment sets
 ``SDV_DEPTHCHARTS_NHL=1`` (the workflow reads the repository variable of the same
-name), so merging the wiring publishes nothing. See :data:`OPT_IN_LEAGUES`. ESPN's ``transactions``
-endpoint (the third item costed alongside this one) is **dead**: ``{}`` on 10 of
+name), so merging the wiring publishes nothing. See :data:`OPT_IN_LEAGUES`.
+
+ESPN's ``transactions`` endpoint (the third item costed alongside this one) is **dead**: ``{}`` on 10 of
 10 probes across six leagues, most recently 2026-09-02. It is not wired here and
 should not be -- and if it ever returns, transactions are timestamped *events*,
 so the right shape is an append-on-new-id event log, not a daily state snapshot.
@@ -87,16 +88,20 @@ LEAGUES: tuple[str, ...] = ("nfl", "nba", "mlb")
 
 #: Leagues that are wired but OFF until their switch is set, league -> env var.
 #: The switch is on only when the variable is ``1`` or ``true`` (any case); unset,
-#: empty or anything else leaves the league out, even when ``-l`` names it, so
-#: the switch is the single gate on whether the league is fetched and published.
-#: ``espn_daily_snapshots.yml`` maps the repository variable of the same name
-#: into the step's environment.
+#: empty or anything else leaves the league out, even when ``-l`` names it, so on
+#: the CLI path (``main``, which the workflow runs) the switch is the single gate
+#: on whether the league is fetched and published; ``build`` itself trusts the
+#: league list it is given. ``espn_daily_snapshots.yml`` maps the repository
+#: variable of the same name into the step's environment. A value that is neither
+#: on nor an explicit off (``0`` / ``false``) is logged, so a typo such as ``yes``
+#: does not leave the league silently off.
 OPT_IN_LEAGUES: dict[str, str] = {"nhl": "SDV_DEPTHCHARTS_NHL"}
 
 #: Every league ``-l`` accepts.
 ALL_LEAGUES: tuple[str, ...] = LEAGUES + tuple(OPT_IN_LEAGUES)
 
 _SWITCH_ON = frozenset({"1", "true"})
+_SWITCH_OFF = frozenset({"", "0", "false"})
 
 #: ESPN answers aggressive polling with 403. One request per team, sequential,
 #: 1.5s apart -- the same pace the injuries stage runs at. 92 requests is ~2.5
@@ -126,9 +131,19 @@ SORT_KEYS = [
 def enabled_leagues(environ: Optional[Mapping[str, str]] = None) -> tuple[str, ...]:
     """The default leagues plus each opt-in league whose switch is on."""
     env = os.environ if environ is None else environ
-    return LEAGUES + tuple(
-        league for league, var in OPT_IN_LEAGUES.items() if env.get(var, "").strip().lower() in _SWITCH_ON
-    )
+    enabled = list(LEAGUES)
+    for league, var in OPT_IN_LEAGUES.items():
+        value = env.get(var, "").strip().lower()
+        if value in _SWITCH_ON:
+            enabled.append(league)
+        elif value not in _SWITCH_OFF:
+            logger.warning(
+                "depthcharts_switch_unrecognized %s=%r -- %s stays off; use 1 or true to include it",
+                var,
+                env.get(var),
+                league,
+            )
+    return tuple(enabled)
 
 
 def select_leagues(requested: Optional[list[str]], environ: Optional[Mapping[str, str]] = None) -> list[str]:

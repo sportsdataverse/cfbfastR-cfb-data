@@ -196,6 +196,17 @@ def test_nhl_switch_off_leaves_nhl_out(value):
     assert snap.select_leagues(["nfl", "nhl"], env) == ["nfl"]
 
 
+def test_an_unrecognized_switch_value_stays_off_but_is_logged(caplog):
+    with caplog.at_level("WARNING", logger=snap.logger.name):
+        assert snap.enabled_leagues({NHL_SWITCH: "yes"}) == ("nfl", "nba", "mlb")
+    assert "depthcharts_switch_unrecognized" in caplog.text
+    caplog.clear()
+    with caplog.at_level("WARNING", logger=snap.logger.name):
+        snap.enabled_leagues({NHL_SWITCH: "0"})
+        snap.enabled_leagues({})
+    assert "depthcharts_switch_unrecognized" not in caplog.text
+
+
 @pytest.mark.parametrize("value", ["1", "true", "TRUE", " 1 "])
 def test_nhl_switch_on_includes_nhl(value):
     env = {NHL_SWITCH: value}
@@ -246,8 +257,8 @@ def test_real_nhl_capture_builds_through_the_stage(tmp_path, monkeypatch, capsys
 
     Only the HTTP call is replaced: ``fetch_league`` -> ``espn_depthcharts_snapshot``
     -> ``parse_depthchart_snapshot`` -> ``cast_ids`` -> append -> write all run for
-    real. The counts are the capture's own: 3 groups (Default 26 slots, Power Play
-    10, Penalty Kill 8), 44 rows, every athlete id present.
+    real. The counts are the capture's own: 3 groups (Default 26 rows over 6 slots,
+    Power Play 10 rows, Penalty Kill 8), 44 rows, every athlete id present.
     """
     payload = json.loads(NHL_CAPTURE.read_text(encoding="utf-8"))
     calls = _patch_espn_nhl(monkeypatch, payload)

@@ -15,8 +15,9 @@ Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data 
   (2026-12-14) for game 401012295, Georgia vs Tennessee.
 * ``acc0340_blocked_fg_td_2010.parquet``: the same columns of ``play_by_play_2010`` for drive
   30247200619, Akron's field goal run back for a touchdown and typed "Field Goal Good".
-* ``acc0340_flagged_kicks.parquet``: the same columns around three kicks flagged good, from
-  ``play_by_play_2005``, ``_2009`` and ``_2011``, under the summaries input's column names.
+* ``acc0340_flagged_kicks.parquet``: the scoring-flag and scoreboard columns around five kicks
+  flagged good, from ``play_by_play_2005``, ``_2009``, ``_2011`` and ``_2021``, with the drive
+  and home ids named as in the summaries input.
 * ``acc0340_ranks_2025.parquet``: ``team_id`` and two tied metrics with their released
   ``_rank`` from ``espn_cfb_team_summaries`` ``cfb_team_summaries_2025`` (2026-12-15T03:33Z),
   still on the average method: 70 and 54 x.5 ranks.
@@ -242,6 +243,10 @@ def test_a_fumble_or_kick_touchdown_goes_to_the_team_that_scored(
     [
         # Toledo 2011: a good kick on a drive labeled PUNT, beside a board that dips
         ("31259264912", 3.0),
+        # Kansas State 2021, labeled FG: the board beside it shows no 3 for Kansas State
+        ("40128793026", 3.0),
+        # BYU 2021, labeled END OF HALF: both scores rose, BYU's by this kick
+        ("4013099124", 3.0),
         # Nevada 2005, labeled FG MISSED: Nevada's score never rose by it
         ("25260244011", 0.0),
         # Houston 2009, labeled TURNOVER ON DOWNS: a second copy of drive 29276263804's kick
@@ -260,6 +265,8 @@ def test_the_summaries_input_reads_the_scoreboard(caplog):
     """The schedule join renames the home id; a blind check would let wrong play flags stand."""
     assert "drive_pts" in _plays(2025).columns
     assert "play flags are not checked" not in caplog.text
+    # nor is it cut to snaps before the drive points are read
+    assert "no special-teams rows" not in caplog.text
 
 
 def test_the_vendored_drive_points_match_the_package():

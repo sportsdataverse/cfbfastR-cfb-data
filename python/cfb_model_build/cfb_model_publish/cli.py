@@ -58,6 +58,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="the bundle's current MANIFEST.json: stage bundle names + a rebuilt MANIFEST into --stage-dir and upload those",
     )
     a.add_argument("--stage-dir", default="artifacts/_bundle")
+    a.add_argument(
+        "--allow-card-shape-change",
+        metavar="REASON",
+        help=(
+            "publish bundle cards whose shape (keys, array dimensions, value types) differs from the release's; "
+            "REASON must name each such card and the released cfbfastR version that reads the new shape (ship that "
+            'cfbfastR first), e.g. "wp_ot_reach: cfbfastR X.Y.Z reads the 3x8 drive-model coef"'
+        ),
+    )
 
     vb = sub.add_parser("verify", help="re-download a bundle and check every asset against its MANIFEST")
     vb.add_argument("--tag", default=BUNDLE_TAG)
@@ -139,7 +148,12 @@ def main(argv=None) -> int:
             files = stage_bundle(args.artifacts, args.stage_dir, args.bundle_manifest)
             print(f"staged {len(files)} bundle files -> {args.stage_dir}")
         res = upload_artifacts(
-            args.artifacts, args.tag, args.repo, dry_run=args.dry_run, files=files
+            args.artifacts,
+            args.tag,
+            args.repo,
+            dry_run=args.dry_run,
+            files=files,
+            allow_card_shape_change=args.allow_card_shape_change,
         )
         created = " (created release)" if res.get("created_release") else ""
         print(

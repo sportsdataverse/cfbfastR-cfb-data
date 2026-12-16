@@ -155,3 +155,17 @@ def test_a_negative_backoff_is_rejected_at_import(monkeypatch):
         importlib.reload(artifacts)
     monkeypatch.delenv("CFB_GH_RETRY_BACKOFF_S")
     importlib.reload(artifacts)
+
+
+def test_a_clobber_download_is_retried(monkeypatch):
+    """The card shape guard reads the release before every bundle publish; one 502 must not lose the run."""
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if len(calls) < 2:
+            raise _boom()
+
+    monkeypatch.setattr(artifacts.subprocess, "run", fake_run)
+    artifacts._gh_runner(["release", "download", "tag", "-p", "MANIFEST.json", "--clobber"])
+    assert len(calls) == 2

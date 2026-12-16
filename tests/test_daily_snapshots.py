@@ -24,6 +24,7 @@ import espn_depthcharts_daily_snapshot as depth
 import espn_injuries_daily_snapshot as inj
 import polars as pl
 import pytest
+import snapshot_gaps as gaps
 from sportsdataverse.espn_snapshots import (
     parse_coaches_snapshot,
     parse_event_odds_snapshot,
@@ -1254,3 +1255,84 @@ def test_a_league_the_older_stages_lose_fails_the_step(tmp_path, monkeypatch, st
     assert stage.main(["-l", "nfl", "nba", "--out", str(tmp_path)]) == 1
     assert [p.parent.name.split("_")[1] for p in tmp_path.rglob("*.parquet")] == ["nba"]
     assert stage.main(["-l", "nba", "--out", str(tmp_path)]) == 0
+
+
+# --- snapshot_gaps.py: the job summary's missing-day report ---------------------------
+
+
+def _held(out: Path, tag: str, *days: date, asset: str = "x_2026.parquet") -> None:
+    (out / tag).mkdir(parents=True, exist_ok=True)
+    pl.DataFrame({"as_of_date": list(days)}, schema={"as_of_date": pl.Date}).write_parquet(out / tag / asset)
+
+
+def test_a_skipped_day_is_named_in_the_next_runs_summary(tmp_path, monkeypatch, capsys):
+    out, summary = tmp_path / "out", tmp_path / "summary.md"
+    _held(out, "espn_nfl_injuries", date(2026, 12, 8), date(2026, 12, 10), date(2026, 12, 13), WED)
+    _held(out, "espn_nba_injuries", TUE, WED)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+
+    assert gaps.main([str(out)]) == 0
+
+    text = summary.read_text(encoding="utf-8")
+    new, earlier = text.split("<details>")
+    assert "**2026-12-14 to 2026-12-15 (UTC) missing from 1 of 2 files.**" in new
+    assert "espn_nfl_injuries/x_2026.parquet" in new and "espn_nba" not in text
+    assert "- 2026-12-09, 2026-12-11 to 2026-12-12: `espn_nfl_injuries/x_2026.parquet`" in earlier
+    assert "::warning title=Missing snapshot day::2026-12-14 to 2026-12-15 (UTC)" in capsys.readouterr().out
+
+
+def test_no_gap_is_said_plainly_and_warns_nothing(tmp_path):
+    _held(tmp_path, "espn_nfl_futures", TUE, WED)
+    _held(tmp_path, "espn_nfl_event_odds", WED)  # a tag's first day
+    assert gaps.report(tmp_path)[1] == []
+    assert "No new gap in the 2 files built by this run." in gaps.report(tmp_path)[0]
+    assert "nothing to check" in gaps.report(tmp_path / "absent")[0]
+
+
+def test_weekly_files_owe_mondays_only_and_ledgers_owe_nothing(tmp_path):
+    _held(tmp_path, "espn_cfb_coaches", date(2026, 11, 30), MON)
+    _held(tmp_path, "espn_nfl_transactions", date(2026, 12, 1), WED)
+    text, new = gaps.report(tmp_path)
+    assert new == ["2026-12-07 (UTC) missing from 1 of 1 files"]
+    assert "transactions" not in text
+
+
+def test_the_schedule_leaves_a_day_of_delay_and_the_report_runs_last():
+    """13:00 UTC lost a day whenever GitHub started the run over 11 hours late."""
+    import yaml
+
+    path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "espn_daily_snapshots.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    (cron,) = workflow[True]["schedule"]  # YAML 1.1 reads the key `on` as True
+    minute, hour = cron["cron"].split()[:2]
+    assert hour == "0" and 0 < int(minute) < 60
+    last = workflow["jobs"]["snapshots"]["steps"][-1]
+    assert "snapshot_gaps.py" in last["run"] and last["if"] == "always()"
+
+
+@pytest.mark.parametrize("stage", [inj, depth])
+@pytest.mark.parametrize(("read", "kept"), [(4, False), (3, True)])
+def test_a_collapsed_same_day_read_keeps_the_day_already_held(tmp_path, monkeypatch, stage, read, kept):
+    """Two runs can land on one UTC day; the second replaces the first unless it read under half."""
+
+    def rows(n: int, day: date) -> pl.DataFrame:
+        frame = pl.DataFrame({"as_of_date": [day] * n, "athlete_id": range(n), "team_id": range(n)})
+        frame = frame.with_columns(season=2026, league=pl.lit("nfl"))
+        missing = [pl.lit(None).alias(c) for c in stage.SCHEMA if c not in frame.columns]
+        return frame.with_columns(missing).cast(stage.SCHEMA).select(list(stage.SCHEMA))
+
+    monkeypatch.setattr(inj, "explode", lambda payload, league, as_of: payload)
+    failed: list[str] = []
+    written = stage.build(
+        ["nfl"],
+        tmp_path,
+        as_of=WED,
+        fetch=lambda *_: rows(read, WED),
+        prior_reader=lambda *a, **k: pl.concat([rows(8, TUE), rows(8, WED)]),
+        failed=failed,
+    )
+    assert (written == {}) == kept and (failed == ["nfl"]) == kept
+    if not kept:
+        assert list(written.values()) == [12]
+    # yesterday's larger list says nothing about today's first read
+    inj.require_whole_day(rows(8, TUE), rows(1, WED))

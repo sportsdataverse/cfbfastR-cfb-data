@@ -85,6 +85,7 @@ from espn_injuries_daily_snapshot import (
     append_snapshot,
     carry_over,
     read_prior,
+    require_whole_day,
 )
 
 logger = logging.getLogger(__name__)
@@ -262,6 +263,7 @@ def build(
             prior = prior_reader(tag, asset, repo=repo)
             if notes and prior is not None:
                 today = carry_over(prior, today, "team_id")
+            require_whole_day(prior, today)
             merged = append_snapshot(prior, today, SORT_KEYS)
             dest = out / tag / asset
             dest.parent.mkdir(parents=True, exist_ok=True)

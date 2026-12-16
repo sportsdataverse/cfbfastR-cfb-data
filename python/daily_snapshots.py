@@ -15,7 +15,7 @@ Two merge shapes:
   endpoint reports current state only, so the ``as_of_date`` series *is* the dataset.
   One guard on top of the injuries contract: a same-day re-run that
   fetched FEWER rows than the day already holds keeps the day it has (it must not
-  overwrite a complete morning snapshot that can never be re-taken). A PARTIAL re-run is
+  overwrite a complete earlier snapshot that can never be re-taken). A PARTIAL re-run is
   merged with the day instead: the coaches, events or futures it missed keep their held rows.
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
   and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days; the

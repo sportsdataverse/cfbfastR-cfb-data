@@ -1409,15 +1409,29 @@ def test_a_same_day_odds_rerun_keeps_games_it_no_longer_lists_pregame(tmp_path, 
     assert run(rows(WED, 2.0, {1: under_way})) == ({}, [], [])
 
 
-def test_a_read_that_lost_its_player_ids_does_not_list_everyone_twice(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("held", "read", "kept"),
+    [
+        # the later read lost every id: nobody is listed twice, B is still kept
+        ([(1, "A"), (2, "B")], [(None, "A")], [(None, "A"), (2, "B")]),
+        # the later read recovered an id the first one lacked
+        ([(None, "A"), (None, "B")], [(1, "A")], [(1, "A"), (None, "B")]),
+        # two players share a name: known ids decide, whoever else lacks one
+        ([(1, "X"), (2, "X")], [(1, "X"), (None, "C")], [(1, "X"), (2, "X"), (None, "C")]),
+    ],
+)
+def test_a_player_missing_an_id_in_one_read_is_kept_once(tmp_path, monkeypatch, held, read, kept):
     """ESPN omits the id; it comes from a link whose shape can change between two runs."""
-    frame = pl.DataFrame({"athlete_id": [1, 2], "athlete_display_name": ["A", "B"]})
-    frame = frame.with_columns(as_of_date=pl.lit(WED), season=2026, league=pl.lit("nhl"))
-    frame = frame.with_columns(pl.lit(None).alias(c) for c in inj.SCHEMA if c not in frame.columns)
-    held = frame.cast(inj.SCHEMA).select(list(inj.SCHEMA))
-    later = held.head(1).with_columns(pl.lit(None, dtype=pl.Int64).alias("athlete_id"))
+
+    def rows(players) -> pl.DataFrame:
+        frame = pl.DataFrame(players, schema=["athlete_id", "athlete_display_name"], orient="row")
+        frame = frame.with_columns(as_of_date=pl.lit(WED), season=2026, team_id=7, league=pl.lit("nhl"))
+        frame = frame.with_columns(pl.lit(None).alias(c) for c in inj.SCHEMA if c not in frame.columns)
+        return frame.cast(inj.SCHEMA).select(list(inj.SCHEMA))
+
     monkeypatch.setattr(inj, "explode", lambda payload, league, as_of: payload)
     written = inj.build(
-        ["nhl"], tmp_path, as_of=WED, fetch=lambda _: later, prior_reader=lambda *a, **k: held
+        ["nhl"], tmp_path, as_of=WED, fetch=lambda _: rows(read), prior_reader=lambda *a, **k: rows(held)
     )
-    assert list(written.values()) == [2]
+    got = pl.read_parquet(tmp_path / next(iter(written))).select("athlete_id", "athlete_display_name")
+    assert sorted(got.iter_rows(), key=str) == sorted(kept, key=str)

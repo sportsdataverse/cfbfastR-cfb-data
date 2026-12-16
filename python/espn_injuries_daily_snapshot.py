@@ -219,6 +219,23 @@ def carry_over(prior: pl.DataFrame, today: pl.DataFrame, entity: str) -> pl.Data
     return conform_to(pl.concat([today, missed], how="diagonal_relaxed"), today)
 
 
+def keep_unlisted_players(prior: pl.DataFrame, today: pl.DataFrame) -> pl.DataFrame:
+    """Add to a same-day re-run the players held for today that it did not list.
+
+    Players match on ``athlete_id``. The id is recovered from a link and can be missing from
+    one of the two reads, so a pair lacking it on either side matches on team and name; two
+    known ids never do (the NHL has had two players named Sebastian Aho).
+    """
+    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])
+    held = conform_to(held, today) if held.height else today.clear()
+    name = ["team_id", "athlete_display_name"]
+    no_id = pl.col("athlete_id").is_null()
+    held = held.join(today.filter(~no_id), on="athlete_id", how="anti")
+    held = held.join(today.filter(no_id), on=name, how="anti", nulls_equal=True)
+    nameless = held.filter(no_id).join(today, on=name, how="anti", nulls_equal=True)
+    return pl.concat([today, held.filter(~no_id), nameless])
+
+
 def conform_to(merged: pl.DataFrame, today: pl.DataFrame) -> pl.DataFrame:
     """Normalize a prior-plus-today concat back to TODAY's columns and dtypes.
 
@@ -284,9 +301,7 @@ def build(
             if prior is not None:
                 # ESPN's list is not stable within a day: on 2026-12-16 a later read left out
                 # 14 NHL players still on injured reserve. Who was listed today stays listed.
-                # By name only if this read lost ids, or every player would be listed twice.
-                player = "athlete_id" if coverage == 1.0 else "athlete_display_name"
-                today = carry_over(prior, today, player)
+                today = keep_unlisted_players(prior, today)
             merged = append_snapshot(prior, today)
             dest = out / tag / asset
             dest.parent.mkdir(parents=True, exist_ok=True)

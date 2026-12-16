@@ -140,9 +140,10 @@ jobs:
       # through expression interpolation. Coaches gets the longest timeout: the Monday
       # college coach lists are ~1,030 Core v2 requests at 1s (~20 minutes), and 60
       # leaves room for upload retries.
+      # 75: five leagues read up to four published files each, with retries, before any upload.
       - name: ESPN transactions ledger
         if: always()
-        timeout-minutes: 30
+        timeout-minutes: 75
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
           LEAGUES: ${{ inputs.leagues }}

@@ -17,7 +17,7 @@ import dataclasses
 import io
 import json
 import warnings
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import daily_snapshots as snap
@@ -1509,8 +1509,12 @@ def test_a_ledgers_first_read_takes_the_whole_feed(tmp_path):
     """The first run kept one page: 500 of 2,585 NFL rows on 2026-12-16."""
     surface = snap.SURFACES["espn_transactions"]
     page = parse_transactions_snapshot(_load("transactions_nfl.json"), league="nfl", as_of_date=WED)
-    first_week = page.with_columns(transaction_date=pl.lit(datetime(2026, 1, 2, 8, tzinfo=UTC)))
     asked = []
+
+    def feed(rows: int) -> pl.DataFrame:
+        keys = pl.Series("transaction_key", [f"k{n}" for n in range(rows)])
+        return pl.concat([page.head(1)] * rows).with_columns(keys)
+
 
     def run(prior, rows, message):
         def fetch(league, as_of, since=None):
@@ -1525,15 +1529,17 @@ def test_a_ledgers_first_read_takes_the_whole_feed(tmp_path):
         return bool(written), failed, partial
 
     end = "the feed ran out at page 6 of 6 before since_date=2026-01-01; older rows may be missing"
-    # the feed's end is what was asked for
-    assert run(None, first_week, end) == (True, [], [])
-    # an empty last page gives the same warning, but the rows stop in December
-    assert run(None, page, end) == (True, [], ["nfl"])
+    # the feed's end is what was asked for, whatever day it falls on
+    assert run(None, feed(2501), end) == (True, [], [])
+    # an empty last page gives the same warning, but five pages hold 2,500 rows
+    assert run(None, feed(2500), end) == (True, [], ["nfl"])
+    # any other warning still counts
+    assert run(None, feed(2501), "page 1 of 6 had an unreadable id")[1:] != ([], [])
     # cut short before the last page: not written
     assert run(None, page, end.replace("page 6", "page 4")) == (False, ["nfl"], [])
     # a ledger that is up to date asks for nothing more
     assert run(page, page, None) == (True, [], [])
-    assert asked == [date(2026, 1, 1)] * 3 + [None]
+    assert asked == [date(2026, 1, 1)] * 4 + [None]
 
 
 def test_reading_the_published_file_survives_a_brief_outage(monkeypatch):
@@ -1566,7 +1572,7 @@ def test_reading_the_published_file_survives_a_brief_outage(monkeypatch):
 
     dropped = inj.requests.exceptions.ChunkedEncodingError()  # cut off mid-download
     assert serve(inj.requests.ReadTimeout(), 503, 200).height == 1 and waits == [5, 15]
-    assert serve(dropped, 200).height == 1
+    assert serve(dropped, inj.requests.ConnectionError(), 200).height == 1
     # still down after three tries is an error, never "nothing published yet"
     with pytest.raises(inj.requests.ReadTimeout):
         serve(*[inj.requests.ReadTimeout()] * 3)

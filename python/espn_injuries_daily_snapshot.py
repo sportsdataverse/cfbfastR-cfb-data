@@ -169,12 +169,12 @@ def read_prior(tag: str, asset: str, *, repo: str = REPO) -> Optional[pl.DataFra
     A 404 is "nothing published yet"; any other failure is unknown and raises,
     so a rate limit can never be mistaken for an empty history and silently
     truncate the time series. A timeout or a 5xx is tried three times: without the
-    prior asset the league is not written, and its day is lost.
+    prior asset the league is not written, and most surfaces cannot get the day back.
     """
     url = f"https://github.com/{repo}/releases/download/{tag}/{asset}"
     for wait in (5, 15, None):
         try:
-            # bounded so that every league stalling still fits the step's 30 minutes
+            # seconds to connect, then without a byte: a dead read must not eat the step
             resp = requests.get(url, timeout=(10, 45))
             if resp.status_code < 500 or wait is None:
                 break

@@ -195,7 +195,7 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   and does not fail the step (an empty futures board is a real observation). The injuries and
   depth-chart stages exit 1 for a failed league too.
 - **A new ledger starts with the whole feed.** A page holds 500 rows and the feed runs back to
-  January 1 (NFL 2,585 rows, NHL 1,681, MLB 3,529 on 2026-12-16), so a league with no ledger reads
+  the league's first move of the year (NFL 2,585 rows, NHL 1,681, MLB 3,529 on 2026-12-16), so a league with no ledger reads
   every page. Earlier years are still there too: the endpoint answers `season=2025` and
   `dates=20251201-20251231` (not wired).
 - **An early stop is never written.** After missed days the ESPN transactions fetch reads back to

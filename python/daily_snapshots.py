@@ -159,6 +159,9 @@ EVENT_ODDS_DAYS = 7
 #: calendar year, and the NBA's first 2026 row was January 2.
 NEW_FEED_DAYS = 10
 
+#: Rows on a full page of the ESPN transactions feed (the library's page size).
+TRANSACTION_PAGE = 500
+
 #: Yahoo serves transactions per team only. NFL team numbers are 1-30, 33 (BAL), 34 (HOU)
 #: -- 31 and 32 are unused -- and each is also the ESPN team id.
 YAHOO_TRANSACTION_TEAMS: dict[str, tuple[str, ...]] = {
@@ -320,13 +323,16 @@ SURFACES: dict[str, Surface] = {
 }
 
 
-def feed_ended(message: str) -> bool:
+def feed_ended(message: str, rows: int | None = None) -> bool:
     """Whether a warning only says the feed was read to its LAST page before ``since``.
 
-    An empty page before the last one is a short read, not the end.
+    An empty page before the last one is a short read, not the end. An empty last page gives
+    the same warning, so with ``rows`` (a whole feed's) they must reach into that page.
     """
     ran_out = re.search(r"the feed ran out at page (\d+) of (\d+)", message)
-    return bool(ran_out) and int(ran_out[1]) >= int(ran_out[2])
+    if not ran_out or int(ran_out[1]) < int(ran_out[2]):
+        return False
+    return rows is None or rows > TRANSACTION_PAGE * (int(ran_out[2]) - 1)
 
 
 def stopped_early(caught: list[warnings.WarningMessage]) -> str | None:
@@ -523,12 +529,9 @@ def build(
             notes = [
                 str(w.message) for w in caught if issubclass(w.category, UserWarning)
             ]
-            if reach == (new_year := date(as_of.year, 1, 1),) and not today.is_empty():
-                # the whole feed was asked for, so its end is the expected answer -- if that
-                # end is early January; an empty last page gives the same warning
-                oldest = today["transaction_date"].min()
-                if oldest and oldest.date() <= new_year + timedelta(days=NEW_FEED_DAYS):
-                    notes = [note for note in notes if not feed_ended(note)]
+            if reach == (date(as_of.year, 1, 1),):
+                # the whole feed was asked for, so its end is the expected answer
+                notes = [note for note in notes if not feed_ended(note, today.height)]
             for note in notes:
                 logger.warning(
                     "%s_partial league=%s %s", surface.name, league, note[:300]

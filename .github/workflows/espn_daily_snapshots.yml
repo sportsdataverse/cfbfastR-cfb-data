@@ -3,7 +3,8 @@ name: ESPN Daily Snapshots
 # Appends today's league-wide ESPN state to the release, for the two families that
 # ESPN publishes as CURRENT STATE ONLY:
 #   * injuries     -> `espn_{league}_injuries`      (8 leagues)
-#   * depth charts -> `espn_{league}_depthcharts`   (NFL / NBA / MLB)
+#   * depth charts -> `espn_{league}_depthcharts`   (NFL / NBA / MLB; NHL behind
+#                                                    the SDV_DEPTHCHARTS_NHL variable)
 #
 # They share one workflow because they share the thing that matters: the same
 # daily cadence, the same append-to-prior-asset contract, and the same reason a
@@ -84,9 +85,15 @@ jobs:
       # always() so an injuries failure does not silently skip depth charts --
       # they are independent datasets and a hole in one is not a reason to open a
       # hole in the other. The job still reports failure if either step fails.
+      #
+      # NHL is wired but OFF until the repository variable SDV_DEPTHCHARTS_NHL is
+      # set to 1 (Settings > Secrets and variables > Actions > Variables, or
+      # `gh variable set SDV_DEPTHCHARTS_NHL --body 1`). Unset, the script skips
+      # NHL even when `leagues` names it, so the shared input cannot switch it on.
       - name: Depth-chart snapshot
         if: always()
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          SDV_DEPTHCHARTS_NHL: ${{ vars.SDV_DEPTHCHARTS_NHL }}
         run: |
           uv run --no-sync python espn_depthcharts_daily_snapshot.py             ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }}             ${{ inputs.dry_run && '--dry-run' || '--publish' }}

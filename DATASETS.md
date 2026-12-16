@@ -1572,7 +1572,7 @@ overall/pass/rush where applicable.
 | total_available_yards_{side} | double | Sum of yards-to-goal available at each drive start, over the team's own drives (ESPN's drive team; `def` the opponents' drives). The start is the drive header oriented to agree with the drive's first snap, or that snap when the header is a 0 / missing placeholder. |
 | total_gained_yards_{side} | integer | Sum of net yards gained across the same drives, each capped at its available yards. |
 | available_yards_pct_{side} | double | `total_gained / total_available` (drive-efficiency rate, 0-1); null when no available yards are on record. Until 2026-10 a stray snap in the other team's drive, a flipped header or a 0 placeholder could push it above 1 or to Infinity. |
-| pts_per_drive_{side} | double | Points per drive: `off` on the team's own drives (ESPN's drive team, plus its possessions in a merged drive id; see "Drive scoring" below) with at least one non-kneel run or pass snap, scored like `pts_per_opp` (TD = 7, FG = 3, else 0; see "Drive scoring" below); `def` the same for the opponents' drives against this defense; `margin` is `off - def`. Rank 1 = most scored, fewest allowed, highest margin. |
+| pts_per_drive_{side} | double | Points per drive: `off` on the team's own drives (ESPN's drive team) with at least one non-kneel run or pass snap, scored like `pts_per_opp` (TD = 7, FG = 3, else 0; see "Drive scoring" below); `def` the same for the opponents' drives against this defense; `margin` is `off - def`. Rank 1 = most scored, fewest allowed, highest margin. |
 | pts_per_drive_off_n / pts_per_drive_def_n | integer | Drives, the denominator. |
 
 A null `pts_per_drive_*` means that side owned no drive (its only snaps sat in the other
@@ -1604,11 +1604,10 @@ fewest allowed on defense, fewest giveaways, most takeaways, highest margin). Th
   the scrimmage filter, not from ESPN's `drive.result`: 7 for the offense's own touchdown
   (its own fumble recovered in the end zone included), else 3 for its made field goal, else
   0. A defensive or return touchdown (a pick-six, a punt or blocked-kick return) scores 0
-  for the offense that gave it up, and so does a nullified kick. The label is read only for
-  a frame without the play flags. Until 2026-12 the label scored, which gave a pick-six's
-  "TD" drive 7 and a field goal under "END OF HALF" 0.
-- `pts_per_drive` counts the team's own drives, plus its possession inside a drive id ESPN
-  merged with the other team's (one with a first-down snap), scored or not.
+  for the offense that gave it up, and so does a nullified kick. The scoreboard settles a
+  flag that is wrong, and confirms the label where ESPN left the scoring play out of the
+  feed. Until 2026-12 the label scored, which gave a pick-six's "TD" drive 7 and a field
+  goal under "END OF HALF" 0.
 - Ranks: every `_rank` in this family ties at the best place (`min`: 1, 2, 2, 4) since
   2026-12; it was R's average (x.5). The `_pct` / `_conf_pct` / `_pos_pct` beside them
   still place ties at the mid-rank, so they did not move.

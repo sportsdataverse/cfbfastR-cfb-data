@@ -15,8 +15,6 @@ Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data 
   (2026-12-14) for game 401012295, Georgia vs Tennessee.
 * ``acc0340_blocked_fg_td_2010.parquet``: the same columns of ``play_by_play_2010`` for drive
   30247200619, Akron's field goal run back for a touchdown and typed "Field Goal Good".
-* ``acc0340_merged_drive_{pbp,schedule}_2025.parquet``: game 401757277, Liberty-UTEP 2025, from the
-  same releases and columns as the 2025 pair above.
 * ``acc0340_ranks_2025.parquet``: ``team_id`` and two tied metrics with their released
   ``_rank`` from ``espn_cfb_team_summaries`` ``cfb_team_summaries_2025`` (2026-12-15T03:33Z),
   still on the average method: 70 and 54 x.5 ranks.
@@ -24,15 +22,17 @@ Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data 
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
 import polars as pl
 import pytest
-from cfb_data_build.summaries_input import drive_scoring, prepare_plays_input
+from cfb_data_build import drive_points as vendored
+from cfb_data_build.drive_points import DRIVE_RESULT_POINTS, with_drive_points
+from cfb_data_build.summaries_input import prepare_plays_input
 from cfb_data_build.team_summaries import (
     _build_schools,
     _drive_owners,
-    _drive_points,
     _pct,
     _rank,
     _summarize_drives,
@@ -40,14 +40,13 @@ from cfb_data_build.team_summaries import (
 )
 
 _FIX = Path(__file__).parent / "fixtures"
-_FLAGS = ["drive_off_td", "drive_fg_made"]
 
 
-def _plays(season: int, kind: str = "acc0340") -> pl.DataFrame:
+def _plays(season: int) -> pl.DataFrame:
     return add_derived_metrics(
         prepare_plays_input(
-            pl.read_parquet(_FIX / f"{kind}_pbp_{season}.parquet"),
-            pl.read_parquet(_FIX / f"{kind}_schedule_{season}.parquet"),
+            pl.read_parquet(_FIX / f"acc0340_pbp_{season}.parquet"),
+            pl.read_parquet(_FIX / f"acc0340_schedule_{season}.parquet"),
             season,
         )
     )
@@ -89,6 +88,10 @@ def test_a_pbp_team_missing_from_the_schedule_pair_raises():
 # --- C14 / C15: every drive is scored from its plays, not ESPN's drive.result -----------
 
 
+def _label(result: pl.Expr) -> pl.Expr:
+    return result.replace_strict(DRIVE_RESULT_POINTS, default=0.0)
+
+
 def _drive_table(plays: pl.DataFrame) -> pl.DataFrame:
     p = plays.join(_drive_owners(plays), on="drive_id", how="left").filter(
         pl.col("drive_id").is_not_null()
@@ -96,8 +99,8 @@ def _drive_table(plays: pl.DataFrame) -> pl.DataFrame:
     own = p.filter(pl.col("pos_team_id") == pl.col("_drive_owner"))
     return own.group_by("drive_id").agg(
         res=pl.col("drive.result").first(),
-        new=_drive_points(own),
-        old=_drive_points(own.drop(_FLAGS)),
+        new=pl.col("drive_pts").first(),
+        old=_label(pl.col("drive.result").first()),
     )
 
 
@@ -115,35 +118,6 @@ def test_a_defensive_touchdown_is_not_the_offenses_drive_points(drives_2025):
 def test_a_field_goal_under_a_clock_label_scores_three(drives_2025):
     row = drives_2025.filter(pl.col("drive_id") == "40175452311").row(0, named=True)
     assert (row["res"], row["old"], row["new"]) == ("END OF HALF", 0.0, 3.0)
-
-
-def test_an_own_fumble_recovered_for_a_touchdown_is_the_offenses():
-    # Georgia-Tennessee 2018, drive 4010122952 ("TD"): Fromm sacked, Nauta recovers in
-    # the end zone. The release flags it a DEFENSIVE score; the play type is the
-    # offense's, so the drive keeps its 7 (10 such plays 2004-2026)
-    g = pl.read_parquet(_FIX / "acc0340_own_recovery_td_2018.parquet").with_columns(
-        pl.col("drive.id").alias("drive_id"), pl.col("pos_team_id").cast(pl.Utf8)
-    )
-    row = drive_scoring(g).filter(
-        (pl.col("drive_id") == "4010122952") & (pl.col("pos_team_id") == "61")
-    )
-    assert row["drive_off_td"].to_list() == [True]
-
-
-def test_a_blocked_kick_returned_for_a_touchdown_is_not_the_kicking_teams():
-    g = pl.read_parquet(_FIX / "acc0340_blocked_fg_td_2010.parquet").with_columns(
-        pl.col("drive.id").alias("drive_id")
-    )
-    assert g.filter(pl.col("fg_made") & pl.col("td_play")).height == 1
-    scored = drive_scoring(g)
-    assert not scored["drive_off_td"].any() and not scored["drive_fg_made"].any()
-
-
-def test_a_pbp_without_the_scoring_flags_scores_from_the_label():
-    g = pl.read_parquet(_FIX / "acc0340_own_recovery_td_2018.parquet").with_columns(
-        pl.col("drive.id").alias("drive_id")
-    )
-    assert drive_scoring(g.drop("fg_made")) is None
 
 
 def test_a_drive_with_no_label_scores_from_its_plays():
@@ -176,28 +150,6 @@ def test_every_other_drive_scores_what_its_label_said(drives_2025):
     assert drives_2025.filter(pl.col("res") == "FG")["new"].min() == 3.0
 
 
-def test_a_possession_merged_into_the_other_teams_drive_id_counts_as_a_drive():
-    """Liberty kicked field goals in drive ids ESPN filed under UTEP ("INT", "PUNT")."""
-    plays = _plays(2025, "acc0340_merged_drive")
-    cols = ["pts_per_drive_off", "pts_per_drive_n_off"]
-    new = {
-        r[0]: r[1:]
-        for r in _summarize_drives(plays).select("pos_team_id", *cols).iter_rows()
-    }
-    old = {
-        r[0]: r[1:]
-        for r in _summarize_drives(plays.drop(_FLAGS))
-        .select("pos_team_id", *cols)
-        .iter_rows()
-    }
-    liberty, utep = "2335", "2638"
-    assert old[liberty] == (pytest.approx(13 / 9), 9)
-    # 6 more points on 3 more drives: the two field goals and a scoreless possession
-    assert new[liberty] == (pytest.approx(19 / 12), 12)
-    # UTEP's scoreless possession inside a Liberty drive id counts against it too
-    assert (old[utep][1], new[utep][1]) == (12, 13)
-
-
 def test_the_published_drive_columns_move_only_for_those_drives():
     """Through ``_summarize_drives``, the path ``build_team_summaries`` publishes."""
     plays = _plays(2025)
@@ -207,7 +159,9 @@ def test_the_published_drive_columns_move_only_for_those_drives():
         .iter_rows()
     )
     new = _summarize_drives(plays).sort("pos_team_id")
-    old = _summarize_drives(plays.drop(_FLAGS)).sort("pos_team_id")
+    old = _summarize_drives(
+        plays.with_columns(drive_pts=_label(pl.col("drive.result")))
+    ).sort("pos_team_id")
     assert new["pos_team_id"].to_list() == old["pos_team_id"].to_list()
     delta = {
         r["pos_team_id"]: r
@@ -258,3 +212,30 @@ def test_rank_ties_take_the_min_rank(metric, descending):
     n = t[metric].is_not_null().sum()
     want = (100 * (n + 1 - released) / (n + 1)).to_list()
     assert out.select(_pct(metric).alias("p"))["p"].to_list() == pytest.approx(want)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "drive", "team", "points"),
+    [
+        # Georgia-Tennessee 2018: Fromm sacked, Nauta recovers in the end zone; the
+        # release flags it a DEFENSIVE score, the play type is the offense's
+        ("acc0340_own_recovery_td_2018", "4010122952", "61", 7.0),
+        ("acc0340_blocked_fg_td_2010", "30247200619", "2006", 0.0),
+    ],
+)
+def test_a_fumble_or_kick_touchdown_goes_to_the_team_that_scored(
+    fixture, drive, team, points
+):
+    g = pl.read_parquet(_FIX / f"{fixture}.parquet").with_columns(
+        pl.col("pos_team_id").cast(pl.Utf8)
+    )
+    rows = with_drive_points(g, team="pos_team_id").filter(
+        (pl.col("drive.id") == drive) & (pl.col("pos_team_id") == team)
+    )
+    assert rows.height and rows["drive_pts"].unique().to_list() == [points]
+
+
+def test_the_vendored_drive_points_match_the_package():
+    """Delete the vendored copy once the locked sportsdataverse ships the module."""
+    package = pytest.importorskip("sportsdataverse.football.drive_points")
+    assert inspect.getsource(vendored).endswith(inspect.getsource(package))

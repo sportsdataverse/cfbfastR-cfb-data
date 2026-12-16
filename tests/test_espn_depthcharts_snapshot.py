@@ -226,13 +226,29 @@ def test_default_run_is_unchanged_with_the_switch_off(tmp_path, monkeypatch):
     assert fetched == ["nfl", "nba", "mlb"]
 
 
-def test_main_with_nhl_named_but_switch_off_fetches_nothing(tmp_path, monkeypatch, capsys):
+def test_main_with_nhl_named_but_switch_off_fetches_nothing(tmp_path, monkeypatch, capsys, caplog):
     monkeypatch.setattr(snap, "fetch_league", lambda *_: pytest.fail("fetched nhl with the switch off"))
     monkeypatch.setattr(snap, "_publish", lambda *a, **k: pytest.fail("published with the switch off"))
 
-    assert snap.main(["-l", "nhl", "--out", str(tmp_path), "--publish"]) == 0
+    with caplog.at_level("WARNING", logger=snap.logger.name):
+        assert snap.main(["-l", "nhl", "--out", str(tmp_path), "--publish"]) == 0
     assert "nothing written, nothing published" in capsys.readouterr().out
     assert not list(tmp_path.rglob("*.parquet"))
+    assert "depthcharts_switch_off league=nhl" in caplog.text
+
+
+def test_the_workflow_reads_the_switch_from_the_repository_variable():
+    """The CI switch is the ``SDV_DEPTHCHARTS_NHL`` repository variable, mapped into the
+    depth-chart step only. A literal there (``'1'``) would publish NHL on merge with
+    every other test green, so the mapping itself is pinned."""
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "espn_daily_snapshots.yml"
+    lines = workflow.read_text(encoding="utf-8").splitlines()
+    setters = [line.strip() for line in lines if line.strip().startswith(f"{NHL_SWITCH}:")]
+    assert setters == [f"{NHL_SWITCH}: ${{{{ vars.{NHL_SWITCH} }}}}"]
+
+    start = next(i for i, line in enumerate(lines) if line.strip() == "- name: Depth-chart snapshot")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("- name:")), len(lines))
+    assert any(line.strip() == setters[0] for line in lines[start:end])
 
 
 def _patch_espn_nhl(monkeypatch, payload):

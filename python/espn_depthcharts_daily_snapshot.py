@@ -227,8 +227,8 @@ def build(
     never written, so an ESPN outage cannot publish a hole in the time series.
     A league that errors anywhere -- the fetch, the prior read, the merge, the write --
     is also added to ``failed`` when the caller passes it. So is one whose fetch the
-    library warned about (dropped teams, an unreadable id): its rows are written, merged
-    with any already held for today.
+    library warned about (dropped teams, an unreadable id): its rows are written. A team
+    this read does not list keeps the rows already held for today.
     """
     fetch = fetch or fetch_league
     prior_reader = prior_reader or read_prior
@@ -260,7 +260,8 @@ def build(
             season = today["season"][0]
             asset = f"depthcharts_{season}.parquet"
             prior = prior_reader(tag, asset, repo=repo)
-            if notes and prior is not None:
+            if prior is not None:
+                # not only on a warning: a team answering 200 with no chart raises none
                 today = carry_over(prior, today, "team_id")
             merged = append_snapshot(prior, today, SORT_KEYS)
             dest = out / tag / asset

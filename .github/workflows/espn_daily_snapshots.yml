@@ -31,16 +31,36 @@ name: ESPN Daily Snapshots
 # missed day is a permanent hole in the history -- there is no backfill, because
 # ESPN publishes only the current state with no archive.
 #
+# Why 00:17 UTC: GitHub starts this job hours late (median 4 hours in September,
+# 15 in December 2026, about 23 at worst), and rows are stamped with the UTC day their
+# step starts on. From the old 13:00 slot a delay past 11 hours crossed midnight and
+# that day was never collected (2026-11-23, 11-30, 12-07, 12-09). From 00:17 a
+# delay has to pass 23 h 43 min to do that. :17 avoids the top of the hour, when
+# GitHub's scheduler is busiest.
+#
+# So the stamp says which UTC day, never what hour: rows may be read any time from
+# 00:17 to 24:00 UTC (7:17 PM US Eastern the evening BEFORE, to 7 PM; an hour later
+# in daylight time). Two things follow for readers. Evening games can be in progress
+# on an on-time run; use `status_state` (ESPN odds) or `game_status` (Yahoo odds) to
+# keep pregame lines. And `yahoo_nba_odds` lists only the current night's games, so
+# an on-time run sees that slate partly under way, not the next day's.
+#
+# Nothing else writes these files. The daily CFB build moved to a droplet cron on
+# 2026-09-29 and its `espn_cfb_injuries` stage never has a row to write, so this job
+# no longer has to wait for it.
+#
 # Serialized against itself so a queued run cannot upload over a run that is
 # mid-upload and leave a tag half-written. cancel-in-progress is false for the
-# same reason.
+# same reason. queue is max because by default GitHub keeps one waiting run per group,
+# and a manual run started behind a waiting scheduled one would cancel it.
 concurrency:
   group: espn-daily-snapshots
   cancel-in-progress: false
+  queue: max
 
 on:
   schedule:
-    - cron: '0 13 * * *'   # daily, +2h after daily_cfb.yml (11:00 UTC)
+    - cron: '17 0 * * *'   # daily; see "Why 00:17 UTC" above
   workflow_dispatch:
     inputs:
       leagues:
@@ -189,3 +209,8 @@ jobs:
           path: python/out/
           if-no-files-found: ignore
           retention-days: 30
+
+      # A day GitHub skipped fails nothing, so say it in the job summary of the next run.
+      - name: Report missing days
+        if: always()
+        run: uv run --no-sync python snapshot_gaps.py out

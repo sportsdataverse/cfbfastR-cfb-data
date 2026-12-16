@@ -208,15 +208,32 @@ def append_snapshot(
 
 
 def carry_over(prior: pl.DataFrame, today: pl.DataFrame, entity: str) -> pl.DataFrame:
-    """Add to a PARTIAL re-run the same day's held rows whose ``entity`` it did not fetch.
+    """Add to a re-run the same day's held rows whose ``entity`` it did not fetch.
 
-    A partial fetch drops whole teams or events, and which ones differs between runs, so
+    A read can drop whole players, teams or events, and which ones differs between runs, so
     neither run alone is the complete day. Rows the re-run did fetch win.
     """
     held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])
     held = held.with_columns(pl.col(entity).cast(today.schema[entity]))
     missed = held.join(today.select(entity).unique(), on=entity, how="anti", nulls_equal=True)
     return conform_to(pl.concat([today, missed], how="diagonal_relaxed"), today)
+
+
+def keep_unlisted_players(prior: pl.DataFrame, today: pl.DataFrame) -> pl.DataFrame:
+    """Add to a same-day re-run the players held for today that it did not list.
+
+    Players match on ``athlete_id``. The id is recovered from a link and can be missing from
+    one of the two reads, so a pair lacking it on either side matches on team and name; two
+    known ids never do (the NHL has had two players named Sebastian Aho).
+    """
+    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])
+    held = conform_to(held, today) if held.height else today.clear()
+    name = ["team_id", "athlete_display_name"]
+    no_id = pl.col("athlete_id").is_null()
+    held = held.join(today.filter(~no_id), on="athlete_id", how="anti")
+    held = held.join(today.filter(no_id), on=name, how="anti", nulls_equal=True)
+    nameless = held.filter(no_id).join(today, on=name, how="anti", nulls_equal=True)
+    return pl.concat([today, held.filter(~no_id), nameless])
 
 
 def conform_to(merged: pl.DataFrame, today: pl.DataFrame) -> pl.DataFrame:
@@ -280,7 +297,12 @@ def build(
                 continue
             season = today["season"][0]
             asset = f"injuries_{season}.parquet"
-            merged = append_snapshot(prior_reader(tag, asset, repo=repo), today)
+            prior = prior_reader(tag, asset, repo=repo)
+            if prior is not None:
+                # ESPN's list is not stable within a day: on 2026-12-16 a later read left out
+                # 14 NHL players still on injured reserve. Who was listed today stays listed.
+                today = keep_unlisted_players(prior, today)
+            merged = append_snapshot(prior, today)
             dest = out / tag / asset
             dest.parent.mkdir(parents=True, exist_ok=True)
             merged.write_parquet(dest)
@@ -475,7 +497,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     elif (args.publish or args.dry_run) and _publish(out, written, args.repo, dry_run=args.dry_run):
         return 1
     if failed:
-        print(f"FAILED for {failed} -- that day is missing until a re-run today; see the warnings above")
+        print(f"FAILED for {failed} -- not saved by this run; re-run it today if no other run saved the day. See the warnings above")
     return 1 if failed else 0
 
 

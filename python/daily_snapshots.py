@@ -15,8 +15,10 @@ Two merge shapes:
   endpoint reports current state only, so the ``as_of_date`` series *is* the dataset.
   One guard on top of the injuries contract: a same-day re-run that
   fetched FEWER rows than the day already holds keeps the day it has (it must not
-  overwrite a complete morning snapshot that can never be re-taken). A PARTIAL re-run is
+  overwrite a complete earlier snapshot that can never be re-taken). A PARTIAL re-run is
   merged with the day instead: the coaches, events or futures it missed keep their held rows.
+  Odds re-runs are always merged, since the list of games itself moves on during the day, and
+  a game that has started since, or lists fewer rows, keeps the rows already held.
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
   and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days; the
   Yahoo team page lists the whole season). The season asset is the union of every day's
@@ -181,6 +183,8 @@ class Surface:
     sort_keys: tuple[str, ...]
     #: append surfaces: the id a partial fetch drops whole, so a re-run can keep the held rows
     entity: str | None = None
+    #: odds surfaces: ``(column, value)`` marking a game not yet started
+    pregame: tuple[str, str] | None = None
     #: set for a ledger: rows are unique on ``(league, ledger_key)``, newest ``as_of_date`` wins
     ledger_key: str | None = None
     #: within one ``as_of_date``, the longer text in this column wins (more moves listed)
@@ -246,6 +250,7 @@ SURFACES: dict[str, Surface] = {
         Surface(
             name="espn_event_odds",
             entity="event_id",
+            pregame=("status_state", "pre"),
             tag="espn_{league}_event_odds",
             asset="event_odds_{season}.parquet",
             leagues=ESPN_EVENT_ODDS_LEAGUES,
@@ -276,6 +281,7 @@ SURFACES: dict[str, Surface] = {
         Surface(
             name="yahoo_odds",
             entity="yahoo_game_id",
+            pregame=("game_status", "PREGAME"),
             tag="yahoo_{league}_odds",
             asset="odds_{season}.parquet",
             leagues=("nfl", "nba"),
@@ -392,6 +398,21 @@ def merge_ledger(
         .drop("_origin")
         .sort(sort_keys, maintain_order=True)
     )
+
+
+def without_worse_games(prior: pl.DataFrame, today: pl.DataFrame, surface: Surface) -> pl.DataFrame:
+    """A same-day odds re-read, less the games whose rows held today are the better ones.
+
+    Those are the games that have started since, and the ones now listing fewer rows (a
+    market withdrawn). A game not held yet today always stays.
+    """
+    column, value = surface.pregame
+    key = surface.entity
+    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])
+    held = held.group_by(pl.col(key).cast(today.schema[key])).agg(pl.len().alias("_held"))
+    better = pl.col(column).eq_missing(value) & (pl.len().over(key) >= pl.col("_held"))
+    joined = today.join(held, on=key, how="left", maintain_order="left")
+    return joined.filter(pl.col("_held").is_null() | better).drop("_held")
 
 
 def _same_day_rows(prior: pl.DataFrame | None, as_of: date) -> int:
@@ -559,7 +580,12 @@ def build(
                     continue
                 prior = prior_of(tag, asset)
                 held = _same_day_rows(prior, as_of)
-                if held and notes:
+                if held and surface.pregame:
+                    part = without_worse_games(prior, part, surface)
+                    if part.is_empty():  # nothing better than what is held: the day stands
+                        continue
+                    part = carry_over(prior, part, surface.entity)
+                elif held and notes:
                     part = carry_over(prior, part, surface.entity)
                 elif part.height < held:
                     logger.warning(

@@ -36,13 +36,19 @@ _SHAPE_LINES = 20
 #: ``spread_slope``, ``p_extra_point``, ``p_two_point``, ``live_bound`` and ``drive_model``'s ``coef`` and
 #: ``intercept``) and over the ``sportsdataverse`` package (the same keys). Only sdv-py's own fit, gate
 #: and tests read the skipped ones, from the bundled card they ship with. Keep this short; every other
-#: path must keep its shape, and a path added here must first be checked against both again.
+#: path must keep its shape, and a path added here must first be checked against both again, R's partial
+#: matching included (``ot$live_bound`` would find the grid below on a card with no ``live_bound``, which
+#: the guard never lets go).
 DOC_ONLY_PATHS = frozenset(
     {
         "$.caveats",  # prose list (wp_ot_reach)
         "$.holdout_metrics",  # evaluation numbers (wp_ot_reach); cfbfastR reports none of them
         "$.overtime.live_bound_train_logloss",  # the grid the live bound was chosen on (wp_ot_reach)
         "$.overtime.impossible_states",  # prose describing the rule (wp_ot_reach)
+        # carried by the served card, written by hand or per season: a plain refit's card lacks or grows them
+        "$.feature_semantics",  # prose on what a feature means (wp_spread, wp_naive)
+        "$.gate",  # the publish gate's record (fg_model)
+        "$.label_rows_by_season",  # label counts, one key per training season (two_pt_model)
     }
 )
 
@@ -287,7 +293,8 @@ def shape_verdict(
     """Turn a :class:`ShapeCheck` and the operator's override into refusals and a warning.
 
     Unreadable cards always refuse. Shape changes refuse unless ``reason`` names every changed card
-    (its stem, as a whole word) and a cfbfastR version; then they pass with a loud warning.
+    (its stem, as a whole word) and a cfbfastR version; then they pass with a loud warning. The version
+    is the operator's word: nothing here checks that it is released or reads the new shape.
 
     Args:
         check: :func:`check_card_shapes`' result.

@@ -302,10 +302,10 @@ def ensure_release(tag: str, repo: str, body: str, *, run, exists) -> bool:
 
 
 def _gh_release_assets(tag: str, repo: str) -> set[str]:
-    """Names of the assets GitHub serves on ``tag`` (empty when the release does not exist).
+    """Names of the assets GitHub serves on ``tag``.
 
-    REST, like :func:`_gh_release_exists`, so the GraphQL quota is not spent. Only a 404 means "no
-    release"; any other failure is retried and then raised, so the card shape guard fails closed.
+    REST, like :func:`_gh_release_exists`, so the GraphQL quota is not spent. A failure is retried and
+    then raised, a missing release included, so the card shape guard fails closed.
     """
     err = ""
     for attempt in range(1, GH_RETRY_ATTEMPTS + 1):
@@ -318,8 +318,6 @@ def _gh_release_assets(tag: str, repo: str) -> set[str]:
         if r.returncode == 0:
             return {line.strip() for line in r.stdout.splitlines() if line.strip()}
         err = (r.stderr or "").strip()
-        if "HTTP 404" in err:
-            return set()
         if attempt < GH_RETRY_ATTEMPTS:
             time.sleep(GH_RETRY_BACKOFF_S * attempt)
     raise RuntimeError(f"cannot list the assets of release {repo}:{tag} (gh: {err[:200]})")
@@ -351,15 +349,13 @@ def guard_card_shapes(files, tag: str, repo: str, *, run, list_assets, allow: st
             run(["release", "download", tag, "--repo", repo, "-p", name, "-D", tmp, "--clobber"])
             return json.loads((Path(tmp) / name).read_text(encoding="utf-8"))
 
-        listed: set[str] = set()
-        if served:  # a release whose MANIFEST.json is gone refuses here: it cannot say which cards are new
-            try:
-                listed = set(fetch("MANIFEST.json").get("assets", {}))
-            except Exception as exc:
-                raise RuntimeError(
-                    f"card shape guard: cannot read {repo}:{tag} MANIFEST.json ({type(exc).__name__}: {exc}); "
-                    "refusing (fail closed)"
-                ) from exc
+        try:  # without the MANIFEST nothing says which cards are new, so an empty release refuses too
+            listed = set(fetch("MANIFEST.json")["assets"])
+        except Exception as exc:
+            raise RuntimeError(
+                f"card shape guard: cannot read {repo}:{tag} MANIFEST.json ({type(exc).__name__}: {exc}); "
+                "refusing (fail closed)"
+            ) from exc
         check = check_card_shapes(cards, listed=listed, served=served, fetch=fetch)
     for name in check.new:
         print(f"card shape guard: {name} is new on {tag}, so there is no shape to keep")
@@ -432,7 +428,7 @@ def upload_artifacts(
             else plan_uploads(artifacts_dir)
         )
     if tag == BUNDLE_TAG:
-        # before the release is touched: a card cfbfastR cannot parse must never go up
+        # before the release is touched: a card of another shape than cfbfastR parses must never go up
         guard_card_shapes(
             files, tag, repo, run=run, list_assets=list_assets or _gh_release_assets, allow=allow_card_shape_change
         )

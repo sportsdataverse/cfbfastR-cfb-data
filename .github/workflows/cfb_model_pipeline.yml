@@ -267,6 +267,7 @@ jobs:
       # MANIFEST last, then re-downloaded and checked against it. Nothing uploads when a card's shape
       # differs from the release card's (card_shape.py), unless allow_card_shape_change says why.
       - name: Publish model artifacts + the per-season training frame
+        id: publish
         if: ${{ !inputs.dry_run && inputs.publish != false }}
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
@@ -290,11 +291,12 @@ jobs:
         run: |
           gh release download cfb_model_artifacts --repo "$PUBLISH_REPO" -p MANIFEST.json -O artifacts/bundle_manifest_prev.json --clobber
           uv run python -m cfb_model_build.cfb_model_publish artifacts --artifacts artifacts --tag cfb_model_artifacts --repo "$PUBLISH_REPO" --bundle-manifest artifacts/bundle_manifest_prev.json --dry-run ${CARD_SHAPE_REASON:+--allow-card-shape-change "$CARD_SHAPE_REASON"}
-      - name: Upload the staged bundle (dry run)
-        if: ${{ inputs.dry_run }}
+      # kept after a refused or failed publish too: the trained models are hours of work
+      - name: Upload the staged bundle (dry run, or a publish that failed)
+        if: ${{ !cancelled() && (inputs.dry_run || steps.publish.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
-          name: staged-bundle-dry-run
+          name: ${{ inputs.dry_run && 'staged-bundle-dry-run' || 'staged-bundle-unpublished' }}
           path: python/artifacts/_bundle/
 
       # ---- reports (committed back to this repo) ----

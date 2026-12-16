@@ -130,8 +130,9 @@ def test_a_new_card_has_no_shape_to_keep(tmp_path, capsys):
         (_Release({_OT: b"not json"}), "could not read the card the release serves"),
         (_Release({"x.ubj": b""}, listed=(_OT,)), "the MANIFEST lists it but the release does not serve it"),
         (_Release({_OT: _REFIT}, manifest=False), "cannot read o/r:cfb_model_artifacts MANIFEST.json"),
+        (_Release({}, manifest=False), "cannot read o/r:cfb_model_artifacts MANIFEST.json"),
     ],
-    ids=["unparseable", "listed-not-served", "no-manifest"],
+    ids=["unparseable", "listed-not-served", "no-manifest", "empty-release"],
 )
 def test_an_unknown_old_shape_fails_closed(tmp_path, rel, why, allow):
     """With or without the override: nobody can vouch for a shape nobody read."""
@@ -203,24 +204,23 @@ class _Proc:
         self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
 
 
-def test_listing_assets_only_a_404_means_no_release(monkeypatch):
+def test_listing_assets_retries_then_raises(monkeypatch):
     outcomes = [_Proc(1, stderr="gh: HTTP 502"), _Proc(0, stdout="a.ubj\na.card.json\n")]
     monkeypatch.setattr(artifacts.time, "sleep", lambda *_a: None)
     monkeypatch.setattr(artifacts.subprocess, "run", lambda *_a, **_k: outcomes.pop(0))
     assert artifacts._gh_release_assets("t", "o/r") == {"a.ubj", "a.card.json"}
-    outcomes[:] = [_Proc(1, stderr="gh: Not Found (HTTP 404)")]
-    assert artifacts._gh_release_assets("t", "o/r") == set()
-    outcomes[:] = [_Proc(1, stderr="gh: HTTP 403 rate limit exceeded")] * artifacts.GH_RETRY_ATTEMPTS
-    with pytest.raises(RuntimeError, match="cannot list the assets"):
-        artifacts._gh_release_assets("t", "o/r")
+    for err in ("gh: HTTP 403 rate limit exceeded", "gh: Not Found (HTTP 404)"):
+        outcomes[:] = [_Proc(1, stderr=err)] * artifacts.GH_RETRY_ATTEMPTS
+        with pytest.raises(RuntimeError, match="cannot list the assets"):
+            artifacts._gh_release_assets("t", "o/r")
 
 
 #: sportsdataverse-py tests/test_cfb_release_cards.py pins the same value over tools/cfb_release_cards.py.
-SHARED_SHAPE_SHA256 = "9773685ac9d2c8209d4cd5bb752a144b1e157c4939ed8293f91f4cc559c6bd82"
+SHARED_SHAPE_SHA256 = "5d35929358a249c6699b494a85330592c892e04785d5559da62bec4c768a448b"
 
 
 def test_the_vendored_shape_code_matches_sportsdataverse_py():
-    """Change the shape rules in both repos, then both pins: one side alone goes red."""
+    """An edit to the shape code goes red here until this pin moves: make the same edit in the other repo."""
     m = card_shape
     funcs = (m._kind, m._dims, m._child, m.card_shape, m._describe, m._parent, m.shape_changes, m._capped,
              m.format_shape_changes)

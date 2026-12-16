@@ -155,19 +155,31 @@ workflow step each in `espn_daily_snapshots.yml`). Fetch and flatten live in
   is the union of every day's rows, one row per `(league, transaction_key)`, the newest
   `as_of_date` winning (ESPN files one entry per team per day and appends later moves to its
   description, so the newest observation is the complete one; within one day the fresh fetch, then
-  the longer text, wins). A key that pages off the feed keeps its last row. Everything else
-  (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date` like injuries.
+  the longer text, wins). A key that pages off the feed keeps its last row, and a key already in the
+  PREVIOUS season's asset is updated there and relabelled with that season, not copied into the new
+  one (the NBA feed files rows back to January under the next season, so a season-label flip would
+  otherwise duplicate a year). Only one season back is checked.
+  Everything else (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date`
+  like injuries, except that a same-day re-run fetching FEWER rows keeps the day already published.
 - **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds}`, `yahoo_nfl_injuries`,
   `yahoo_{nfl,nba}_odds`, `yahoo_nfl_transactions`; asset `<dataset>_{season}.parquet`.
-  `{season}` is the rows' own `season`; event odds and Yahoo injuries / transactions carry none, so
-  they use sdv-py's `most_recent_<league>_season()` (date math, no request).
-- **Cost (sequential, paced):** transactions 5/day, coaches ~147/day for the 5 pro leagues,
+  `{season}` is the rows' own `season` for ESPN transactions / coaches / futures; event odds and all
+  Yahoo surfaces use sdv-py's `most_recent_<league>_season()` (date math, no request) -- Yahoo's own
+  label differs (it calls the 2026-27 NBA season 2026; ESPN and every SDV loader say 2027).
+- **Cost (sequential, paced):** transactions 5+/day, coaches ~148/day for the 5 pro leagues,
   futures 16, event odds 64 (today + 7 dates x 8 leagues), Yahoo 35 (32 are per-team transaction
-  pages). College coaches (cfb/mbb/wbb, ~1,030 Core v2 requests) run **Mondays only** (UTC); a
-  league named with `-l` runs any day.
-- **Isolation:** each league is its own call and `try` (the library raises an HTTP 400 as
-  `ValueError`, which its multi-league `_gather` does not isolate); a failed league exits 1 only
-  after the others are written and published. Zero-row days are never written.
+  pages), plus one previous-season asset read per ledger league. College coaches (cfb/mbb/wbb,
+  ~1,034 Core v2 requests at 1s) run **Mondays only** (UTC); a league named with `-l` runs any day.
+- **Isolation and exit code:** each league is its own call and `try` (the library raises an HTTP
+  400 as `ValueError`, which its multi-league `_gather` does not isolate). The step exits 1, after
+  the others are written and published, for a FAILED league (raised, or a ledger feed listing
+  nothing) or a PARTIAL one (any library `UserWarning`: dropped pages / teams / coaches, or an id it
+  could not read; the rows are still written, since a day cannot be re-taken). A partial re-run that
+  the same-day guard kept out changed nothing and is not reported. A zero-row snapshot day is a WARNING, never
+  written, and does not fail the step (an empty futures board is a real observation).
+- **Known gaps (sdv-py, not this stage):** Yahoo's `transaction_key` hashes the comment, so an
+  edited comment mints a second row; a null ESPN `team_id` collapses that date's keys; the ESPN
+  pager reads back only to yesterday, so a multi-day outage on a busy feed can miss older pages.
 - Tests: `tests/test_daily_snapshots.py`, on real captures in `tests/fixtures/daily_snapshots/`.
 
 ## Inputs / outputs

@@ -5,8 +5,9 @@ README) run through the sdv-py parser the live fetch uses, so the producer is te
 the exact columns and dtypes it will see. The network is replaced at the same seams the
 injuries and depth-chart tests use: ``fetch`` and ``prior_reader`` into ``build``, and
 ``sportsdataverse.release`` for the publish. The parsers themselves are tested in sdv-py;
-these tests own the producer's half -- the ledger dedupe, the append, the season asset,
-the empty-day skip, the per-league isolation, the weekly cadence and the publish handoff.
+these tests own the producer's half -- the ledger dedupe and season routing, the append
+and its same-day guard, the season asset, the empty-day skip, the per-league isolation,
+partial-fetch visibility, the weekly cadence and the publish handoff.
 """
 
 from __future__ import annotations
@@ -14,10 +15,12 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import warnings
 from datetime import date
 from pathlib import Path
 
 import daily_snapshots as snap
+import espn_depthcharts_daily_snapshot as depth
 import espn_injuries_daily_snapshot as inj
 import polars as pl
 import pytest
@@ -27,6 +30,7 @@ from sportsdataverse.espn_snapshots import (
     parse_futures_snapshot,
     parse_transactions_snapshot,
     parse_yahoo_injuries_snapshot,
+    parse_yahoo_odds_snapshot,
     parse_yahoo_transactions_snapshot,
 )
 
@@ -34,6 +38,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "daily_snapshots"
 MON = date(2026, 12, 14)
 TUE = date(2026, 12, 15)
 WED = date(2026, 12, 16)
+TX_ASSET = "espn_nfl_transactions/transactions_2026.parquet"
 
 
 def _load(name: str) -> dict:
@@ -69,8 +74,31 @@ def _espn_tx(payload: dict, as_of: date) -> pl.DataFrame:
     return parse_transactions_snapshot(payload, league="nfl", as_of_date=as_of)
 
 
+def _futures(as_of: date, season: int = 2026) -> pl.DataFrame:
+    return parse_futures_snapshot(
+        _load("season_futures_nfl.json"), league="nfl", season=season, as_of_date=as_of
+    )
+
+
+class _Store:
+    """A release stand-in: ``read`` is the prior reader, ``publish`` files a build."""
+
+    def __init__(self) -> None:
+        self.assets: dict[tuple[str, str], pl.DataFrame] = {}
+        self.reads: list[tuple[str, str]] = []
+
+    def read(self, tag, asset, **_):
+        self.reads.append((tag, asset))
+        return self.assets.get((tag, asset))
+
+    def publish(self, out: Path, written: dict[str, int]) -> None:
+        for key in written:
+            tag, _, asset = key.partition("/")
+            self.assets[(tag, asset)] = pl.read_parquet(out / tag / asset)
+
+
 def _run(surface: str, fetch, tmp_path, *, as_of=TUE, prior=None, **kw):
-    """``build`` one surface for nfl with a fixed fetch and an optional prior asset."""
+    """``build`` one surface (nfl by default) with a fixed fetch and optional prior."""
     return snap.build(
         snap.SURFACES[surface],
         kw.pop("leagues", ["nfl"]),
@@ -112,9 +140,11 @@ def test_every_surface_maps_to_its_tag_asset_and_shape():
         assert surface.asset.format(season=2026) == asset
         assert bool(surface.ledger_key) is ledger
         assert "nfl" in surface.leagues
+        # every Yahoo asset is named by the ESPN season convention, never Yahoo's label
+        assert surface.season_from_rows is not name.startswith("yahoo_")
 
 
-def test_cadence_and_roster_choices():
+def test_cadence_pacing_and_roster_choices():
     """College coaches are a $ref per coach (270-382 requests a league): weekly only.
     Yahoo's NFL team numbers skip 31 and 32 (BAL is 33, HOU 34)."""
     assert snap.SURFACES["espn_coaches"].weekly_leagues == ("cfb", "mbb", "wbb")
@@ -124,7 +154,32 @@ def test_cadence_and_roster_choices():
     teams = snap.YAHOO_TRANSACTION_TEAMS["nfl"]
     assert len(teams) == 32 and "nfl.t.31" not in teams and "nfl.t.34" in teams
     assert snap.LEAGUE_GAP_SECONDS >= 1.5
+    assert snap.WEEKLY_CORE_DELAY >= 1.0
     assert snap.EVENT_ODDS_DAYS == 7
+
+
+def test_college_coach_lists_are_paced_slower(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        snap, "espn_coaches_snapshot", lambda league, **kw: calls.append((league, kw))
+    )
+    snap._coaches("mbb", TUE)
+    snap._coaches("nfl", TUE)
+    assert calls == [
+        ("mbb", {"as_of_date": TUE, "request_delay": snap.WEEKLY_CORE_DELAY}),
+        (
+            "nfl",
+            {"as_of_date": TUE, "request_delay": None},
+        ),  # the library's 0.5s default
+    ]
+
+
+@pytest.mark.parametrize("league", snap.ALL_LEAGUES)
+def test_the_real_season_resolver_answers_for_every_league(league):
+    """``current_season`` imports a module path per league; a wrong path would only
+    surface in production, on the first season-less asset."""
+    season = snap.current_season(league)
+    assert isinstance(season, int) and 2020 < season < 2100
 
 
 # --------------------------------------------------------------------- ledger
@@ -133,36 +188,39 @@ def test_cadence_and_roster_choices():
 def test_ledger_keeps_the_newest_observation_of_each_key(tmp_path):
     day1 = _espn_tx(_nfl_tx_day_before(), MON)
     assert day1.height == 5
+    store = _Store()
 
-    written, failed = _run("espn_transactions", lambda *_: day1, tmp_path, as_of=MON)
-    assert (written, failed) == (
-        {"espn_nfl_transactions/transactions_2026.parquet": 5},
-        [],
+    written, failed, partial = _run(
+        "espn_transactions",
+        lambda *_: day1,
+        tmp_path,
+        as_of=MON,
+        prior_reader=store.read,
     )
-    path = tmp_path / "espn_nfl_transactions" / "transactions_2026.parquet"
-    prior = pl.read_parquet(path)
+    assert (written, failed, partial) == ({TX_ASSET: 5}, [], [])
+    store.publish(tmp_path, written)
 
     day2 = _espn_tx(_load("transactions_nfl.json"), TUE)
-    written, _ = _run("espn_transactions", lambda *_: day2, tmp_path, prior=prior)
-    ledger = pl.read_parquet(path)
+    written, _, _ = _run(
+        "espn_transactions", lambda *_: day2, tmp_path, prior_reader=store.read
+    )
+    ledger = pl.read_parquet(tmp_path / TX_ASSET)
 
-    assert written == {"espn_nfl_transactions/transactions_2026.parquet": 6}
+    assert written == {TX_ASSET: 6}
     assert ledger["transaction_key"].is_unique().all()
     chi = ledger.filter(pl.col("team_abbreviation") == "CHI")
     assert chi.height == 1  # the appended move did NOT mint a second row
     assert chi["as_of_date"][0] == TUE
     assert chi["description"][0].count("Signed") == 2  # the complete wording won
-    assert (
-        chi["transaction_key"][0]
-        == day1.filter(pl.col("team_abbreviation") == "CHI")["transaction_key"][0]
-    )
+    first_key = day1.filter(pl.col("team_abbreviation") == "CHI")["transaction_key"][0]
+    assert chi["transaction_key"][0] == first_key
     assert ledger.filter(pl.col("team_abbreviation") == "NE")[
         "as_of_date"
     ].to_list() == [TUE]
     assert ledger.schema == day2.schema
 
 
-def test_ledger_is_a_union_rows_paged_off_the_feed_survive(tmp_path):
+def test_ledger_is_a_union_rows_paged_off_the_feed_survive():
     full = _espn_tx(_load("transactions_nfl.json"), TUE)
     # the next day the feed lists only two of these entries (the rest paged past)
     paged = copy.deepcopy(_load("transactions_nfl.json"))
@@ -174,7 +232,7 @@ def test_ledger_is_a_union_rows_paged_off_the_feed_survive(tmp_path):
     )
 
     assert ledger.height == 6
-    seen = dict(zip(ledger["team_abbreviation"], ledger["as_of_date"]))
+    seen = dict(zip(ledger["team_abbreviation"], ledger["as_of_date"], strict=True))
     assert seen == {
         "CHI": WED,
         "DET": WED,
@@ -237,70 +295,186 @@ def test_ledger_normalizes_a_prior_asset_to_todays_contract():
     )  # numeric order
 
 
-def test_yahoo_ledger_dedupes_the_whole_season_page_every_day(tmp_path):
-    """Yahoo's team page lists the whole season every day; the ledger must not grow."""
+def test_ledger_season_flip_updates_the_old_asset_instead_of_copying(tmp_path):
+    """The feed's season label flips while page 1 still lists last season's entries.
+
+    Derived from the real capture: day 2 is the same page re-labelled 2027, plus one
+    entry re-dated a day later (a genuinely new event filed under the new season).
+    """
+    store = _Store()
+    written, _, _ = _run(
+        "espn_transactions",
+        lambda *_: _espn_tx(_nfl_tx_day_before(), MON),
+        tmp_path,
+        as_of=MON,
+        prior_reader=store.read,
+    )
+    store.publish(tmp_path, written)
+
+    flipped = copy.deepcopy(_load("transactions_nfl.json"))
+    flipped["season"]["year"] = 2027
+    new_event = copy.deepcopy(flipped["transactions"][1])  # DET
+    new_event["date"] = "2026-12-15T08:00Z"
+    flipped["transactions"].append(new_event)
+
+    written, failed, _ = _run(
+        "espn_transactions",
+        lambda *_: _espn_tx(flipped, TUE),
+        tmp_path,
+        prior_reader=store.read,
+    )
+    assert failed == []
+    assert (
+        written
+        == {
+            TX_ASSET: 5,  # the 5 known keys, updated in place (CHI's full wording, as_of TUE)
+            "espn_nfl_transactions/transactions_2027.parquet": 2,  # NE + the new DET event
+        }
+    )
+    old = pl.read_parquet(tmp_path / TX_ASSET)
+    new = pl.read_parquet(
+        tmp_path / "espn_nfl_transactions" / "transactions_2027.parquet"
+    )
+    assert set(old["transaction_key"]).isdisjoint(set(new["transaction_key"]))
+    assert old["as_of_date"].unique().to_list() == [TUE]
+    # relabelled with the season of the asset that holds the key
+    assert old["season"].unique().to_list() == [2026]
+    assert new["season"].unique().to_list() == [2027]
+    assert sorted(new["team_abbreviation"]) == ["DET", "NE"]
+
+
+def test_yahoo_ledger_dedupes_the_whole_season_page_and_survives_the_resolver_flip(
+    tmp_path,
+):
+    """Yahoo's team page lists the whole season every day; the ledger must not grow,
+    and the September flip of ``most_recent_nfl_season`` must not copy the page."""
     payload = _load("shangrila_team_transactions_nfl_22.json")
+    store = _Store()
 
     def day(as_of):
         return parse_yahoo_transactions_snapshot(
             payload, league="nfl", as_of_date=as_of
         )
 
-    resolver = {"nfl": 2026}.__getitem__
-    written, _ = _run(
+    written, _, _ = _run(
         "yahoo_transactions",
         lambda *_: day(MON),
         tmp_path,
         as_of=MON,
-        season_resolver=resolver,
+        prior_reader=store.read,
+        season_resolver={"nfl": 2026}.__getitem__,
     )
-    path = tmp_path / "yahoo_nfl_transactions" / "transactions_2026.parquet"
-    prior = pl.read_parquet(path)
-    written, failed = _run(
+    store.publish(tmp_path, written)
+    written, failed, _ = _run(
         "yahoo_transactions",
         lambda *_: day(TUE),
         tmp_path,
-        prior=prior,
-        season_resolver=resolver,
+        prior_reader=store.read,
+        season_resolver={"nfl": 2027}.__getitem__,  # the resolver flipped overnight
     )
 
-    ledger = pl.read_parquet(path)
     assert (written, failed) == (
         {"yahoo_nfl_transactions/transactions_2026.parquet": 5},
         [],
     )
+    ledger = pl.read_parquet(
+        tmp_path / "yahoo_nfl_transactions" / "transactions_2026.parquet"
+    )
     assert ledger["as_of_date"].unique().to_list() == [TUE]
     assert ledger["transaction_key"].is_unique().all()
-    assert "season" not in ledger.columns  # the asset-season column never leaks
+    assert "season" not in ledger.columns and snap._ASSET_SEASON not in ledger.columns
     assert ledger["espn_team_id"].unique().to_list() == [22]
+
+
+def test_an_empty_ledger_feed_is_a_failure_not_a_quiet_day(tmp_path):
+    """A live transactions feed always lists something; zero rows means a malformed
+    200, and must not pass as 'nothing happened'."""
+    empty = _espn_tx(_load("transactions_cfb.json"), TUE)  # real: count 0, no list
+    assert empty.is_empty()
+    written, failed, _ = _run("espn_transactions", lambda *_: empty, tmp_path)
+    assert (written, failed) == ({}, ["nfl"])
+    assert not list(tmp_path.rglob("*.parquet"))
 
 
 # --------------------------------------------------------------------- append
 
 
 def test_futures_append_by_as_of_date_and_same_day_rerun_replaces(tmp_path):
-    payload = _load("season_futures_nfl.json")
-
-    def day(as_of):
-        return parse_futures_snapshot(
-            payload, league="nfl", season=2026, as_of_date=as_of
-        )
-
-    rows = day(MON).height
+    rows = _futures(MON).height
     assert rows == 8  # 2 markets x 4 books
-    _run("espn_futures", lambda *_: day(MON), tmp_path, as_of=MON)
     path = tmp_path / "espn_nfl_futures" / "futures_2026.parquet"
+    _run("espn_futures", lambda *_: _futures(MON), tmp_path, as_of=MON)
     prior = pl.read_parquet(path)
 
-    written, _ = _run("espn_futures", lambda *_: day(TUE), tmp_path, prior=prior)
+    written, _, _ = _run(
+        "espn_futures", lambda *_: _futures(TUE), tmp_path, prior=prior
+    )
     history = pl.read_parquet(path)
     assert written == {"espn_nfl_futures/futures_2026.parquet": 2 * rows}
-    assert history["as_of_date"].value_counts().sort("as_of_date")[
-        "count"
-    ].to_list() == [rows, rows]
+    counts = history["as_of_date"].value_counts().sort("as_of_date")["count"].to_list()
+    assert counts == [rows, rows]
 
-    _run("espn_futures", lambda *_: day(TUE), tmp_path, prior=history)
+    _run("espn_futures", lambda *_: _futures(TUE), tmp_path, prior=history)
     assert pl.read_parquet(path).equals(history)
+
+
+def test_a_smaller_same_day_rerun_keeps_the_published_day(tmp_path):
+    """A partial re-fetch (re-run failed jobs re-runs every surface) must not overwrite
+    the complete morning snapshot, which can never be re-taken."""
+    sort = list(snap.SURFACES["espn_futures"].sort_keys)
+    prior = inj.append_snapshot(
+        inj.append_snapshot(None, _futures(MON), sort), _futures(TUE), sort
+    )
+    assert prior.height == 16  # Monday and Tuesday, 8 rows each
+    smaller = _futures(TUE).head(3)
+
+    written, failed, _ = _run("espn_futures", lambda *_: smaller, tmp_path, prior=prior)
+    assert (written, failed) == ({}, [])
+    assert not list(tmp_path.rglob("*.parquet"))
+
+    # an equal re-run still replaces the day (the injuries contract): the guard
+    # compares against the day's 8 rows, not the asset's 16
+    written, _, _ = _run(
+        "espn_futures", lambda *_: _futures(TUE), tmp_path, prior=prior
+    )
+    assert written == {"espn_nfl_futures/futures_2026.parquet": 16}
+
+
+def test_rows_spanning_two_seasons_write_two_assets(tmp_path):
+    two = pl.concat([_futures(TUE, 2026), _futures(TUE, 2027)])
+    written, failed, _ = _run("espn_futures", lambda *_: two, tmp_path)
+    assert failed == []
+    assert written == {
+        "espn_nfl_futures/futures_2026.parquet": 8,
+        "espn_nfl_futures/futures_2027.parquet": 8,
+    }
+
+
+def test_a_null_feed_season_falls_back_to_the_resolver(tmp_path):
+    """Derived from the real capture with its ``season`` block removed for some rows:
+    the parser then emits a null season, and the asset must still get a real name."""
+    no_season = copy.deepcopy(_load("transactions_nfl.json"))
+    del no_season["season"]
+    frame = pl.concat(
+        [
+            _espn_tx(_load("transactions_nfl.json"), TUE).head(3),
+            _espn_tx(no_season, TUE).tail(3),
+        ]
+    )
+    assert frame["season"].null_count() == 3
+
+    tagged = snap.with_asset_season(frame, "nfl", {"nfl": 2025}.__getitem__)
+    assert tagged[snap._ASSET_SEASON].to_list() == [2026] * 3 + [2025] * 3
+    written, _, _ = _run(
+        "espn_transactions",
+        lambda *_: frame,
+        tmp_path,
+        season_resolver={"nfl": 2025}.__getitem__,
+    )
+    assert written == {
+        "espn_nfl_transactions/transactions_2025.parquet": 3,
+        TX_ASSET: 3,
+    }
 
 
 def test_event_odds_assets_are_named_by_the_resolved_season(tmp_path):
@@ -320,7 +494,7 @@ def test_event_odds_assets_are_named_by_the_resolved_season(tmp_path):
         asked.append(league)
         return {"nfl": 2026, "nba": 2027}[league]
 
-    written, failed = _run(
+    written, failed, _ = _run(
         "espn_event_odds",
         lambda league, _as_of: frames[league],
         tmp_path,
@@ -328,46 +502,59 @@ def test_event_odds_assets_are_named_by_the_resolved_season(tmp_path):
         season_resolver=resolver,
     )
     assert failed == [] and asked == ["nfl", "nba"]
-    assert written == {
-        "espn_nfl_event_odds/event_odds_2026.parquet": frames["nfl"].height,
-        "espn_nba_event_odds/event_odds_2027.parquet": frames["nba"].height,
-    }
     assert frames["nfl"].height == 1 and frames["nba"].height == 2
+    assert written == {
+        "espn_nfl_event_odds/event_odds_2026.parquet": 1,
+        "espn_nba_event_odds/event_odds_2027.parquet": 2,
+    }
     on_disk = pl.read_parquet(
         tmp_path / "espn_nba_event_odds" / "event_odds_2027.parquet"
     )
     assert on_disk.schema == frames["nba"].schema
 
 
-def test_a_null_feed_season_falls_back_to_the_resolver(tmp_path):
-    """Derived from the real capture with its ``season`` block removed: the parser then
-    emits a null season, and the asset must still get a real name, never ``None``."""
-    payload = copy.deepcopy(_load("transactions_nfl.json"))
-    del payload["season"]
-    frame = _espn_tx(payload, TUE)
-    assert frame["season"].null_count() == frame.height
-
-    written, _ = _run(
-        "espn_transactions",
+def test_yahoo_odds_ignore_yahoos_own_season_label(tmp_path):
+    frame = parse_yahoo_odds_snapshot(
+        _load("shangrila_playbook_league_odds_nfl.json"), league="nfl", as_of_date=TUE
+    )
+    assert frame.height and frame["season"].null_count() == 0
+    written, _, _ = _run(
+        "yahoo_odds",
         lambda *_: frame,
         tmp_path,
-        season_resolver={"nfl": 2026}.__getitem__,
+        season_resolver={"nfl": 2031}.__getitem__,
     )
-    assert list(written) == ["espn_nfl_transactions/transactions_2026.parquet"]
+    assert list(written) == ["yahoo_nfl_odds/odds_2031.parquet"]
 
 
-def test_yahoo_injuries_append(tmp_path):
-    frame = parse_yahoo_injuries_snapshot(
-        _load("shangrila_league_injuries_nfl.json"), league="nfl", as_of_date=TUE
-    )
-    assert frame.height == 6  # 2 teams x 3 players
-    written, _ = _run(
+def test_yahoo_injuries_append_two_days(tmp_path):
+    def day(as_of):
+        return parse_yahoo_injuries_snapshot(
+            _load("shangrila_league_injuries_nfl.json"), league="nfl", as_of_date=as_of
+        )
+
+    assert day(MON).height == 6  # 2 teams x 3 players
+    resolver = {"nfl": 2026}.__getitem__
+    store = _Store()
+    written, _, _ = _run(
         "yahoo_injuries",
-        lambda *_: frame,
+        lambda *_: day(MON),
         tmp_path,
-        season_resolver={"nfl": 2026}.__getitem__,
+        as_of=MON,
+        prior_reader=store.read,
+        season_resolver=resolver,
     )
-    assert written == {"yahoo_nfl_injuries/injuries_2026.parquet": 6}
+    store.publish(tmp_path, written)
+    written, _, _ = _run(
+        "yahoo_injuries",
+        lambda *_: day(TUE),
+        tmp_path,
+        prior_reader=store.read,
+        season_resolver=resolver,
+    )
+    assert written == {"yahoo_nfl_injuries/injuries_2026.parquet": 12}
+    history = pl.read_parquet(tmp_path / "yahoo_nfl_injuries" / "injuries_2026.parquet")
+    assert sorted(history["as_of_date"].unique().to_list()) == [MON, TUE]
 
 
 # --------------------------------------------------------------------- skips, failures, cadence
@@ -377,12 +564,6 @@ def test_yahoo_injuries_append(tmp_path):
     ("surface", "frame"),
     [
         (
-            "espn_transactions",
-            lambda: parse_transactions_snapshot(
-                _load("transactions_cfb.json"), league="nfl", as_of_date=TUE
-            ),
-        ),
-        (
             "espn_futures",
             lambda: parse_futures_snapshot(
                 _load("season_futures_wbb.json"),
@@ -391,28 +572,30 @@ def test_yahoo_injuries_append(tmp_path):
                 as_of_date=TUE,
             ),
         ),
+        (
+            "espn_event_odds",
+            lambda: parse_event_odds_snapshot(
+                _load("scoreboard_odds_nfl_final.json"), league="nfl", as_of_date=TUE
+            ),
+        ),
     ],
 )
-def test_an_empty_day_is_never_written(tmp_path, surface, frame):
-    """Real empty answers: college transactions (``count: 0``), WBB futures (no markets)."""
+def test_an_empty_snapshot_day_is_never_written(tmp_path, surface, frame):
+    """Real empty answers -- WBB futures with no markets, an NFL scoreboard of finals that
+    carry no odds -- are a warning, not a failure, and never reach a release asset."""
     empty = frame()
     assert empty.is_empty()
-    prior_reads = []
-    written, failed = _run(
-        surface,
-        lambda *_: empty,
-        tmp_path,
-        prior_reader=lambda *a, **k: prior_reads.append(a),
+    store = _Store()
+    written, failed, _ = _run(
+        surface, lambda *_: empty, tmp_path, prior_reader=store.read
     )
     assert (written, failed) == ({}, [])
-    assert prior_reads == []  # an empty day does not even read the prior asset
+    assert store.reads == []  # an empty day does not even read the prior asset
     assert not list(tmp_path.rglob("*.parquet"))
 
 
 def test_one_failing_league_never_costs_the_others(tmp_path):
-    frame = parse_futures_snapshot(
-        _load("season_futures_nfl.json"), league="nfl", season=2026, as_of_date=TUE
-    )
+    frame = _futures(TUE)
 
     def fetch(league, _as_of):
         if league == "nba":
@@ -425,7 +608,7 @@ def test_one_failing_league_never_costs_the_others(tmp_path):
                 "HTTP 502 reading the prior asset"
             )  # never write without it
 
-    written, failed = _run(
+    written, failed, _ = _run(
         "espn_futures",
         fetch,
         tmp_path,
@@ -435,6 +618,26 @@ def test_one_failing_league_never_costs_the_others(tmp_path):
     assert failed == ["nba", "mlb"]
     assert list(written) == ["espn_nfl_futures/futures_2026.parquet"]
     assert [p.parent.name for p in tmp_path.rglob("*.parquet")] == ["espn_nfl_futures"]
+
+
+def test_a_partial_fetch_is_written_and_reported(tmp_path):
+    """The library keeps what it fetched and warns about the rest; the rows are kept
+    (a day cannot be re-taken) but the league is named so the step can fail."""
+
+    def fetch(league, _as_of):
+        warnings.warn(
+            "espn_coaches_snapshot(nfl): 1 of 33 fetches failed", stacklevel=1
+        )
+        return parse_coaches_snapshot(
+            [_load("season_coach_nfl.json")], league="nfl", season=2026, as_of_date=TUE
+        )
+
+    written, failed, partial = _run("espn_coaches", fetch, tmp_path)
+    assert (list(written), failed, partial) == (
+        ["espn_nfl_coaches/coaches_2026.parquet"],
+        [],
+        ["nfl"],
+    )
 
 
 def test_college_coaches_run_weekly_unless_named(tmp_path):
@@ -452,14 +655,14 @@ def test_college_coaches_run_weekly_unless_named(tmp_path):
         calls.append(league)
         return frames[league].with_columns(pl.lit(as_of).alias("as_of_date"))
 
-    written, _ = _run(
+    written, _, _ = _run(
         "espn_coaches", fetch, tmp_path, leagues=["nfl", "mbb"]
     )  # Tuesday
     assert calls == ["nfl"]
     assert list(written) == ["espn_nfl_coaches/coaches_2026.parquet"]
 
     calls.clear()
-    written, _ = _run(
+    written, _, _ = _run(
         "espn_coaches", fetch, tmp_path, as_of=MON, leagues=["nfl", "mbb"]
     )
     assert calls == ["nfl", "mbb"]
@@ -471,9 +674,7 @@ def test_college_coaches_run_weekly_unless_named(tmp_path):
 
 
 def test_leagues_are_paced_apart(tmp_path):
-    frame = parse_futures_snapshot(
-        _load("season_futures_nfl.json"), league="nfl", season=2026, as_of_date=TUE
-    )
+    frame = _futures(TUE)
     slept: list[float] = []
     snap.build(
         snap.SURFACES["espn_futures"],
@@ -492,33 +693,31 @@ def test_leagues_are_paced_apart(tmp_path):
 # --------------------------------------------------------------------- CLI + publish
 
 
-def _patch_surface(monkeypatch, name, frame):
-    surface = dataclasses.replace(snap.SURFACES[name], fetch=lambda *_: frame)
+def _patch_surface(monkeypatch, name, fetch):
+    surface = dataclasses.replace(snap.SURFACES[name], fetch=fetch)
     monkeypatch.setitem(snap.SURFACES, name, surface)
     monkeypatch.setattr(snap, "read_prior", _no_prior)
+    monkeypatch.setattr(snap.time, "sleep", lambda _s: None)
+
+
+def _today_tx(*_):
+    return _espn_tx(_load("transactions_nfl.json"), TUE)
 
 
 def test_publish_is_opt_in(tmp_path, monkeypatch, capsys):
-    _patch_surface(
-        monkeypatch, "espn_transactions", _espn_tx(_load("transactions_nfl.json"), TUE)
-    )
+    _patch_surface(monkeypatch, "espn_transactions", _today_tx)
     monkeypatch.setattr(
         snap, "_publish", lambda *a, **k: pytest.fail("published without --publish")
     )
 
     assert snap.main(["espn_transactions", "-l", "nfl", "--out", str(tmp_path)]) == 0
-    assert (
-        "espn_nfl_transactions/transactions_2026.parquet: 6 rows"
-        in capsys.readouterr().out
-    )
+    assert f"{TX_ASSET}: 6 rows" in capsys.readouterr().out
 
 
 def test_dry_run_uploads_nothing_and_creates_no_release(tmp_path, monkeypatch, capsys):
     import sportsdataverse.release as rel
 
-    _patch_surface(
-        monkeypatch, "espn_transactions", _espn_tx(_load("transactions_nfl.json"), TUE)
-    )
+    _patch_surface(monkeypatch, "espn_transactions", _today_tx)
     monkeypatch.setattr(
         rel, "gh_cli_release_tags", lambda repo: []
     )  # tag does not exist yet
@@ -547,33 +746,31 @@ def test_dry_run_uploads_nothing_and_creates_no_release(tmp_path, monkeypatch, c
     assert "(release would be created first)" in out
 
 
-def test_a_failed_league_fails_the_step_after_the_rest_publish(
-    tmp_path, monkeypatch, capsys
-):
+def _record_uploads(monkeypatch, tags):
     import sportsdataverse.release as rel
 
-    frame = _espn_tx(_load("transactions_nfl.json"), TUE)
-
-    def fetch(league, _as_of):
-        if league == "nhl":
-            raise RuntimeError("boom")
-        return frame.with_columns(pl.lit(league).alias("league"))
-
-    surface = dataclasses.replace(snap.SURFACES["espn_transactions"], fetch=fetch)
-    monkeypatch.setitem(snap.SURFACES, "espn_transactions", surface)
-    monkeypatch.setattr(snap, "read_prior", _no_prior)
-    monkeypatch.setattr(snap.time, "sleep", lambda _s: None)
     uploads = []
-    monkeypatch.setattr(
-        rel, "gh_cli_release_tags", lambda repo: ["espn_nfl_transactions"]
-    )
+    monkeypatch.setattr(rel, "gh_cli_release_tags", lambda repo: list(tags))
     monkeypatch.setattr(
         rel,
         "sportsdataverse_upload",
         lambda files, tag, repo=None, **kw: (
-            uploads.append((tag, [f.name for f in files])) or True
+            uploads.append((tag, sorted(f.name for f in files))) or True
         ),
     )
+    return uploads
+
+
+def test_a_failed_league_fails_the_step_after_the_rest_publish(
+    tmp_path, monkeypatch, capsys
+):
+    def fetch(league, _as_of):
+        if league == "nhl":
+            raise RuntimeError("boom")
+        return _today_tx().with_columns(pl.lit(league).alias("league"))
+
+    _patch_surface(monkeypatch, "espn_transactions", fetch)
+    uploads = _record_uploads(monkeypatch, ["espn_nfl_transactions"])
 
     rc = snap.main(
         ["espn_transactions", "-l", "nhl", "nfl", "--out", str(tmp_path), "--publish"]
@@ -583,12 +780,30 @@ def test_a_failed_league_fails_the_step_after_the_rest_publish(
     assert "FAILED for ['nhl']" in capsys.readouterr().out
 
 
-def test_leagues_a_surface_does_not_publish_are_skipped(tmp_path, monkeypatch, capsys):
-    surface = dataclasses.replace(
-        snap.SURFACES["yahoo_injuries"],
-        fetch=lambda *_: pytest.fail("fetched a league it does not publish"),
+def test_a_partial_league_publishes_and_fails_the_step(tmp_path, monkeypatch, capsys):
+    def fetch(*_):
+        warnings.warn(
+            "espn_transactions_snapshot(nfl): page 2 of 6 failed", stacklevel=1
+        )
+        return _today_tx()
+
+    _patch_surface(monkeypatch, "espn_transactions", fetch)
+    uploads = _record_uploads(monkeypatch, ["espn_nfl_transactions"])
+
+    rc = snap.main(
+        ["espn_transactions", "-l", "nfl", "--out", str(tmp_path), "--publish"]
     )
-    monkeypatch.setitem(snap.SURFACES, "yahoo_injuries", surface)
+    assert rc == 1
+    assert uploads == [("espn_nfl_transactions", ["transactions_2026.parquet"])]
+    assert "PARTIAL for ['nfl']" in capsys.readouterr().out
+
+
+def test_leagues_a_surface_does_not_publish_are_skipped(tmp_path, monkeypatch, capsys):
+    _patch_surface(
+        monkeypatch,
+        "yahoo_injuries",
+        lambda *_: pytest.fail("fetched a league it does not publish"),
+    )
 
     assert (
         snap.main(["yahoo_injuries", "-l", "nba", "cfb", "--out", str(tmp_path)]) == 0
@@ -598,29 +813,23 @@ def test_leagues_a_surface_does_not_publish_are_skipped(tmp_path, monkeypatch, c
     assert "nothing written" in out
 
 
+def test_depth_charts_skip_a_league_espn_publishes_none_for(
+    tmp_path, monkeypatch, capsys
+):
+    """The workflow passes one ``leagues`` input to every step; a league with no depth
+    chart must be skipped there, not exit 2 and turn the job red."""
+    monkeypatch.setattr(depth, "fetch_league", lambda *_: pytest.fail("fetched wnba"))
+    assert depth.main(["-l", "wnba", "--out", str(tmp_path)]) == 0
+    assert "ESPN publishes none for ['wnba']" in capsys.readouterr().out
+
+
 def test_build_output_is_publishable_end_to_end(tmp_path, monkeypatch):
     """``build``'s own return value feeds ``_publish``: the handoff the injuries stage
     once shipped broken (a key shape ``build`` never emitted, uploading nothing)."""
-    import sportsdataverse.release as rel
-
-    written, _ = _run(
-        "espn_transactions",
-        lambda *_: _espn_tx(_load("transactions_nfl.json"), TUE),
-        tmp_path,
-    )
-    calls = []
-    monkeypatch.setattr(
-        rel, "gh_cli_release_tags", lambda repo: ["espn_nfl_transactions"]
-    )
-    monkeypatch.setattr(
-        rel,
-        "sportsdataverse_upload",
-        lambda files, tag, repo=None, **kw: (
-            calls.append((tag, sorted(f.name for f in files))) or True
-        ),
-    )
+    written, _, _ = _run("espn_transactions", _today_tx, tmp_path)
+    uploads = _record_uploads(monkeypatch, ["espn_nfl_transactions"])
     assert inj._publish(tmp_path, written, "r/r", dry_run=False) == 0
-    assert calls == [("espn_nfl_transactions", ["transactions_2026.parquet"])]
+    assert uploads == [("espn_nfl_transactions", ["transactions_2026.parquet"])]
 
 
 def test_release_notes_describe_the_tag_they_create():
@@ -628,3 +837,75 @@ def test_release_notes_describe_the_tag_they_create():
     assert "transaction ledger" in ledger and "`transaction_key`" in ledger
     assert "Yahoo" in inj.release_notes("yahoo_nfl_odds")
     assert "append-only ESPN snapshots" in inj.release_notes("espn_nfl_injuries")
+
+
+def test_one_run_writing_one_asset_twice_builds_on_its_own_first_write(tmp_path):
+    """Rows that fall back to the resolver's season (S-1) and rows filed under S whose
+    keys S-1 already holds both land in the S-1 asset in ONE run. The second write must
+    build on the first, never on the stale release copy.
+
+    Derived from the real capture: CHI and DET as Monday's 2026 asset; GB with its
+    season block removed (the resolver says 2026); DET and IND re-labelled 2027.
+    """
+    store = _Store()
+    monday = copy.deepcopy(_load("transactions_nfl.json"))
+    monday["transactions"] = monday["transactions"][:2]  # CHI, DET
+    written, _, _ = _run(
+        "espn_transactions",
+        lambda *_: _espn_tx(monday, MON),
+        tmp_path,
+        as_of=MON,
+        prior_reader=store.read,
+    )
+    store.publish(tmp_path, written)
+
+    no_season = copy.deepcopy(_load("transactions_nfl.json"))
+    del no_season["season"]
+    no_season["transactions"] = no_season["transactions"][2:3]  # GB
+    relabelled = copy.deepcopy(_load("transactions_nfl.json"))
+    relabelled["season"]["year"] = 2027
+    rows = relabelled["transactions"]
+    relabelled["transactions"] = [rows[1], rows[3]]  # DET, IND
+    today = pl.concat([_espn_tx(no_season, TUE), _espn_tx(relabelled, TUE)])
+
+    written, failed, _ = _run(
+        "espn_transactions",
+        lambda *_: today,
+        tmp_path,
+        prior_reader=store.read,
+        season_resolver={"nfl": 2026}.__getitem__,
+    )
+    assert failed == []
+    old = pl.read_parquet(tmp_path / TX_ASSET)
+    new = pl.read_parquet(
+        tmp_path / "espn_nfl_transactions" / "transactions_2027.parquet"
+    )
+    assert sorted(old["team_abbreviation"]) == ["CHI", "DET", "GB"]  # GB survived
+    assert sorted(new["team_abbreviation"]) == ["IND"]
+    assert written == {
+        TX_ASSET: 3,
+        "espn_nfl_transactions/transactions_2027.parquet": 1,
+    }
+
+
+def test_only_library_user_warnings_mark_a_league_partial(tmp_path):
+    def fetch(*_):
+        warnings.warn("polars internals", DeprecationWarning, stacklevel=1)
+        return _futures(TUE)
+
+    written, failed, partial = _run("espn_futures", fetch, tmp_path)
+    assert (len(written), failed, partial) == (1, [], [])
+
+
+def test_a_partial_rerun_the_guard_kept_out_is_not_reported(tmp_path):
+    """A partial re-fetch that the same-day guard keeps from overwriting the published
+    day changed nothing; it must not turn the step red."""
+    sort = list(snap.SURFACES["espn_futures"].sort_keys)
+    prior = inj.append_snapshot(None, _futures(TUE), sort)
+
+    def fetch(*_):
+        warnings.warn("espn_futures_snapshot: 1 of 2 fetches failed", stacklevel=1)
+        return _futures(TUE).head(3)
+
+    written, failed, partial = _run("espn_futures", fetch, tmp_path, prior=prior)
+    assert (written, failed, partial) == ({}, [], [])

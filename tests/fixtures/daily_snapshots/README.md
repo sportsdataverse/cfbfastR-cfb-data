@@ -18,6 +18,7 @@ itself and says how.
 | `season_futures_nfl.json` | `tests/fixtures/espn/` | Core v2 `nfl/seasons/2026/futures` | 2 of 21 markets, 4 books each |
 | `season_futures_wbb.json` | `tests/fixtures/espn/` | Core v2 `womens-college-basketball/seasons/2027/futures` | as captured: no markets |
 | `scoreboard_odds_nfl.json` | `tests/fixtures/espn/` | <https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261217> | the one pregame event that day |
+| `scoreboard_odds_nfl_final.json` | `tests/fixtures/espn/` | <https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard> | 2 of 15 week-15 events, all final and carrying no `odds` |
 | `scoreboard_odds_nba.json` | `tests/fixtures/espn/` | <https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard> | 2 pregame events, one DraftKings `odds` entry each |
 | `shangrila_league_injuries_nfl.json` | `tests/fixtures/yahoo/` | `.../shangrila/leagueInjuries?...&leagueId=nfl` | 2 of 32 teams x 3 players |
 | `shangrila_playbook_league_odds_nfl.json` | `tests/fixtures/yahoo/` | `.../shangrila/playbookLeagueOdds?...&league=nfl` | 2 of 15 final games, `PREGAME` and `LIVE` bets |

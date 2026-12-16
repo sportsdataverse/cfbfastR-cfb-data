@@ -64,6 +64,7 @@ from sportsdataverse.espn_snapshots import (
     espn_depthcharts_snapshot,
 )
 
+from espn_injuries_daily_snapshot import LEAGUES as ALL_LEAGUES
 from espn_injuries_daily_snapshot import (
     REPO,
     _publish,
@@ -195,9 +196,12 @@ def _parser() -> argparse.ArgumentParser:
         "-l",
         "--leagues",
         nargs="+",
-        choices=LEAGUES,
+        choices=ALL_LEAGUES,
         default=list(LEAGUES),
-        help="leagues to snapshot (default: all 3 ESPN publishes depth charts for)",
+        help=(
+            "leagues to snapshot (default: all 3 ESPN publishes depth charts for; any"
+            " other league is skipped, so one workflow leagues input fits every step)"
+        ),
     )
     ap.add_argument("--out", default="out/depthcharts", help="output directory")
     ap.add_argument("--repo", default=REPO, help="release repo")
@@ -210,7 +214,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = _parser().parse_args(argv)
     out = Path(args.out)
-    written = build(args.leagues, out, repo=args.repo)
+    skipped = [lg for lg in args.leagues if lg not in LEAGUES]
+    if skipped:
+        print(f"depth charts: ESPN publishes none for {skipped} -- skipped")
+    written = build([lg for lg in args.leagues if lg in LEAGUES], out, repo=args.repo)
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")
     if not written:

@@ -197,14 +197,14 @@ def append_snapshot(
     """
     sort_keys = sort_keys or SORT_KEYS
     if prior is None or prior.is_empty():
-        return today.sort(sort_keys)
+        return today.sort(sort_keys, maintain_order=True)
     as_of = today["as_of_date"][0]
     keep = prior.filter(pl.col("as_of_date") != as_of)
     merged = pl.concat([keep, today], how="diagonal_relaxed")
     # sort AFTER the cast, never before: `diagonal_relaxed` promotes a prior Utf8
     # id column to Utf8, and sorting there is lexical -- "10" lands before "2" and
     # the cast to Int64 preserves that wrong order.
-    return conform_to(merged, today).sort(sort_keys)
+    return conform_to(merged, today).sort(sort_keys, maintain_order=True)
 
 
 def conform_to(merged: pl.DataFrame, today: pl.DataFrame) -> pl.DataFrame:

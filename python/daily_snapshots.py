@@ -13,49 +13,68 @@ Two merge shapes:
 * **append** (coaches, futures, event odds, Yahoo injuries and odds): today's rows
   replace any rows already stamped with today's ``as_of_date``; earlier days stay. The
   endpoint reports current state only, so the ``as_of_date`` series *is* the dataset.
+  One guard on top of the injuries contract: a same-day re-run that fetched FEWER rows
+  than the day already holds keeps the day it has (a partial re-fetch must not
+  overwrite a complete morning snapshot that can never be re-taken).
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
-  and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days). The
-  season asset is the union of every day's rows with ONE row per ``transaction_key``:
-  the row with the latest ``as_of_date`` wins, because ESPN files one entry per team per
-  day and appends that day's later moves to its ``description``, so the newest
-  observation carries the complete wording. A key that drops off the feed keeps its
-  last-seen row -- the ledger never shrinks because a feed paged past it.
+  and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days; the
+  Yahoo team page lists the whole season). The season asset is the union of every day's
+  rows with ONE row per ``transaction_key``: the row with the latest ``as_of_date``
+  wins, because ESPN files one entry per team per day and appends that day's later
+  moves to its ``description``, so the newest observation carries the complete wording.
+  A key that drops off the feed keeps its last-seen row -- the ledger never shrinks
+  because a feed paged past it. A key already in the PREVIOUS season's asset stays
+  there, relabelled with that season: when a feed's season label flips (the NBA feed
+  already files rows back to January under the next season) the rows it still lists are
+  updated in place instead of being copied into the new season's asset. Only one season
+  back is checked.
 
-Surfaces, tags and request budget (sequential; measured 2026-12-15 by the sdv-py
-functions' own docstrings):
+Surfaces, tags and request budget (sequential; counts from the sdv-py functions'
+2026-12-15 measurements):
 
-==================  ===============================  =========================  ==========  ===================
-surface             tag                              asset                      shape       requests / day
-==================  ===============================  =========================  ==========  ===================
-espn_transactions   ``espn_{league}_transactions``   ``transactions_{season}``  ledger      5 (1 per league)
-espn_coaches        ``espn_{league}_coaches``        ``coaches_{season}``       append      ~150 pro daily;
-                                                                                            +~1,030 college Mon
-espn_futures        ``espn_{league}_futures``        ``futures_{season}``       append      16 (2 per league)
-espn_event_odds     ``espn_{league}_event_odds``     ``event_odds_{season}``    append      64 (8 dates x 8)
-yahoo_injuries      ``yahoo_{league}_injuries``      ``injuries_{season}``      append      1 (nfl)
-yahoo_odds          ``yahoo_{league}_odds``          ``odds_{season}``          append      2 (nfl, nba)
-yahoo_transactions  ``yahoo_{league}_transactions``  ``transactions_{season}``  ledger      32 (nfl, per team)
-==================  ===============================  =========================  ==========  ===================
+==================  ===============================  =========================  ======  =====================
+surface             tag                              asset                      shape   requests / day
+==================  ===============================  =========================  ======  =====================
+espn_transactions   ``espn_{league}_transactions``   ``transactions_{season}``  ledger  5+ (1 per league)
+espn_coaches        ``espn_{league}_coaches``        ``coaches_{season}``       append  ~148 pro daily;
+                                                                                        +~1,034 college Mon
+espn_futures        ``espn_{league}_futures``        ``futures_{season}``       append  16 (2 per league)
+espn_event_odds     ``espn_{league}_event_odds``     ``event_odds_{season}``    append  64 (8 dates x 8)
+yahoo_injuries      ``yahoo_{league}_injuries``      ``injuries_{season}``      append  1 (nfl)
+yahoo_odds          ``yahoo_{league}_odds``          ``odds_{season}``          append  2 (nfl, nba)
+yahoo_transactions  ``yahoo_{league}_transactions``  ``transactions_{season}``  ledger  32 (nfl, per team)
+==================  ===============================  =========================  ======  =====================
+
+Pacing: site-API and Yahoo calls are 1.5s apart (the library default), Core v2 calls
+0.5s (``SDV_PY_ESPN_CORE_DELAY``) except the weekly college coach lists at
+:data:`WEEKLY_CORE_DELAY`. "5+": the transactions pager reads page 2+ only when page 1
+does not reach back to yesterday, which a busy MLB day can trigger. Each ledger league
+also reads one extra release asset (the previous season's) per day.
 
 Coaches are season-scoped and the college lists are a ``$ref`` per coach (cfb 269, mbb
 381, wbb 378 on 2026-12-15), so the college leagues run **weekly** (Mondays, UTC
 ``as_of_date``) and the pro leagues daily. A league named explicitly with ``-l`` runs
 whatever the day.
 
-``{season}`` comes from the rows' own ``season`` column where the surface ships one
+``{season}`` is the rows' own ``season`` for the ESPN surfaces that ship one
 (transactions: the season the feed is filed under; coaches / futures: the season
-requested; Yahoo odds: the game's). Event odds and the Yahoo injury and transaction
-pages carry none, so those assets are named by sdv-py's public
-``most_recent_<league>_season()`` on the run day -- the same rule the package's
-loaders use. Ids are already ``Int64`` at the library boundary (the Yahoo ids are
-Yahoo's own strings, in ``yahoo_*`` columns), so no cast happens here.
+requested). ESPN event odds carry none, and the Yahoo surfaces carry none or Yahoo's own
+label (Yahoo calls the 2026-27 NBA season 2026, ESPN 2027), so those assets are named by
+sdv-py's public ``most_recent_<league>_season()`` on the run day -- the ESPN convention
+every other asset and loader in the ecosystem uses. Ids are already ``Int64`` at the
+library boundary (the Yahoo ids are Yahoo's own strings, in ``yahoo_*`` columns), so no
+cast happens here.
 
-Isolation: each league is fetched in its own call and its own ``try``, so one league
-raising (including an HTTP 400, which the library raises as ``ValueError`` and does not
-treat as a per-key failure) never costs the others. Each surface is its own workflow
-step, so one surface failing never costs another. A league that fails is reported in the
-exit code (1) after every other league has been written and published. A league that
-returns zero rows is skipped and logged -- a zero-row asset is never written (ledger L54).
+Isolation and visibility: each league is fetched in its own call and its own ``try``, so
+one league raising (including an HTTP 400, which the library raises as ``ValueError``)
+never costs the others, and each surface is its own workflow step. The step exits 1,
+after every other league has been written and published, when a league FAILED (raised,
+or a ledger feed listed nothing, which a live transactions feed never does) or was
+PARTIAL (the library warned: it kept some pages / teams / coaches and dropped others, or
+could not read an id; the rows are still written, because a day cannot be re-taken). A snapshot
+league that returns zero rows is logged as a warning and never written -- a zero-row
+asset is never published (ledger L54) -- but does not fail the step: an empty futures
+board or an odds-free week is a legitimate observation.
 
 Example:
     Build every ESPN transaction ledger into ``out/daily_snapshots`` (no publish)::
@@ -73,6 +92,7 @@ import argparse
 import importlib
 import logging
 import time
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -114,6 +134,14 @@ LEAGUE_GAP_SECONDS = 1.5
 #: ``date.weekday()`` of the day the weekly leagues run (0 = Monday, UTC ``as_of_date``).
 WEEKLY_WEEKDAY = 0
 
+#: The coach lists that cost a ``$ref`` per coach at college scale: weekly, not daily.
+COLLEGE_COACH_LEAGUES: tuple[str, ...] = ("cfb", "mbb", "wbb")
+
+#: Seconds between Core v2 requests for the weekly college coach lists (~1,034 requests,
+#: ~20 minutes). Twice the library's 0.5s default: Core v2 answers aggressive polling with
+#: 403, and a 403 burst mid-list would cost that league a week, not a day.
+WEEKLY_CORE_DELAY = 1.0
+
 #: Scoreboard dates after today that ``espn_event_odds_snapshot`` reads (8 dates in all),
 #: enough to reach the next NFL game week in season.
 EVENT_ODDS_DAYS = 7
@@ -146,6 +174,13 @@ class Surface:
     ledger_tiebreak: str | None = None
     #: leagues that run only on :data:`WEEKLY_WEEKDAY` unless named explicitly
     weekly_leagues: tuple[str, ...] = ()
+    #: name the asset by the rows' ``season`` (False: always by :func:`current_season`)
+    season_from_rows: bool = True
+
+
+def _coaches(league: str, as_of: date) -> pl.DataFrame:
+    delay = WEEKLY_CORE_DELAY if league in COLLEGE_COACH_LEAGUES else None
+    return espn_coaches_snapshot(league, as_of_date=as_of, request_delay=delay)
 
 
 SURFACES: dict[str, Surface] = {
@@ -168,9 +203,9 @@ SURFACES: dict[str, Surface] = {
             tag="espn_{league}_coaches",
             asset="coaches_{season}.parquet",
             leagues=ESPN_COACH_LEAGUES,
-            fetch=lambda league, as_of: espn_coaches_snapshot(league, as_of_date=as_of),
+            fetch=_coaches,
             sort_keys=("as_of_date", "league", "team_id", "coach_id"),
-            weekly_leagues=("cfb", "mbb", "wbb"),
+            weekly_leagues=COLLEGE_COACH_LEAGUES,
         ),
         Surface(
             name="espn_futures",
@@ -213,6 +248,7 @@ SURFACES: dict[str, Surface] = {
                 "yahoo_player_id",
                 "injury_type_id",
             ),
+            season_from_rows=False,
         ),
         Surface(
             name="yahoo_odds",
@@ -228,6 +264,7 @@ SURFACES: dict[str, Surface] = {
                 "bet_id",
                 "option_id",
             ),
+            season_from_rows=False,
         ),
         Surface(
             name="yahoo_transactions",
@@ -243,8 +280,10 @@ SURFACES: dict[str, Surface] = {
                 "yahoo_player_id",
                 "transaction_key",
             ),
+            # no tiebreak: Yahoo's key already hashes the comment, so two wordings of one
+            # move are two keys, never a tie
             ledger_key="transaction_key",
-            ledger_tiebreak="comment",
+            season_from_rows=False,
         ),
     )
 }
@@ -257,14 +296,19 @@ def current_season(league: str) -> int:
 
 
 def with_asset_season(
-    frame: pl.DataFrame, league: str, resolve: Callable[[str], int]
+    frame: pl.DataFrame,
+    league: str,
+    resolve: Callable[[str], int],
+    *,
+    from_rows: bool = True,
 ) -> pl.DataFrame:
     """Add the internal column naming each row's season asset.
 
-    The rows' own ``season`` where present and non-null; otherwise ``resolve(league)``,
-    called only when a row needs it.
+    With ``from_rows``, the rows' own ``season`` where present and non-null, and
+    ``resolve(league)`` for the rest; without it, ``resolve(league)`` for every row.
+    ``resolve`` is called only when a row needs it.
     """
-    has_season = "season" in frame.columns
+    has_season = from_rows and "season" in frame.columns
     if has_season and not frame["season"].null_count():
         expr = pl.col("season")
     else:
@@ -302,8 +346,14 @@ def merge_ledger(
         merged.sort(rank, descending=True, nulls_last=True, maintain_order=True)
         .unique(subset=["league", key], keep="first", maintain_order=True)
         .drop("_origin")
-        .sort(sort_keys)
+        .sort(sort_keys, maintain_order=True)
     )
+
+
+def _same_day_rows(prior: pl.DataFrame | None, as_of: date) -> int:
+    if prior is None or prior.is_empty() or "as_of_date" not in prior.columns:
+        return 0
+    return prior.filter(pl.col("as_of_date") == as_of).height
 
 
 def build(
@@ -318,13 +368,14 @@ def build(
     repo: str = REPO,
     force_weekly: bool = False,
     sleep: Callable[[float], None] | None = None,
-) -> tuple[dict[str, int], list[str]]:
+) -> tuple[dict[str, int], list[str], list[str]]:
     """Snapshot each league and merge it into its season asset(s).
 
-    Returns ``({"<tag>/<asset>": total_rows}, failed_leagues)``. A league that raises
-    anywhere -- the fetch, the prior read, the merge, the write -- is named in
-    ``failed_leagues`` and the loop moves on; one that returns zero rows is skipped and
-    logged. Neither is ever written.
+    Returns ``({"<tag>/<asset>": total_rows}, failed, partial)``. A league that raises
+    anywhere -- the fetch, a prior read, the merge, the write -- or whose ledger feed
+    lists nothing is named in ``failed`` and the loop moves on; one the library fetched
+    only partly (it warned) is written and named in ``partial``. A snapshot league with
+    zero rows is skipped and logged. Nothing empty is ever written.
     """
     fetch = fetch or surface.fetch
     prior_reader = prior_reader or read_prior
@@ -332,6 +383,33 @@ def build(
     sleep = sleep or time.sleep
     written: dict[str, int] = {}
     failed: list[str] = []
+    partial: list[str] = []
+    # every asset read or written this run: a second write to one asset (two seasons'
+    # rows routed to it) must build on the first, never on the stale release copy
+    assets: dict[tuple[str, str], pl.DataFrame | None] = {}
+
+    def prior_of(tag: str, asset: str) -> pl.DataFrame | None:
+        if (tag, asset) not in assets:
+            assets[(tag, asset)] = prior_reader(tag, asset, repo=repo)
+        return assets[(tag, asset)]
+
+    def write(league: str, tag: str, asset: str, frame: pl.DataFrame, new: int) -> None:
+        dest = out / tag / asset
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        frame.write_parquet(dest)
+        assets[(tag, asset)] = frame
+        written[f"{tag}/{asset}"] = frame.height
+        logger.info(
+            "%s_write league=%s as_of=%s asset=%s new=%s total=%s days=%s",
+            surface.name,
+            league,
+            as_of,
+            asset,
+            new,
+            frame.height,
+            frame["as_of_date"].n_unique(),
+        )
+
     called = False
     for league in leagues:
         if (
@@ -351,52 +429,99 @@ def build(
             sleep(LEAGUE_GAP_SECONDS)
         called = True
         try:
-            today = fetch(league, as_of)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                today = fetch(league, as_of)
+            notes = [
+                str(w.message) for w in caught if issubclass(w.category, UserWarning)
+            ]
+            for note in notes:
+                logger.warning(
+                    "%s_partial league=%s %s", surface.name, league, note[:300]
+                )
+            # PARTIAL unless the same-day guard kept an already-published day instead
+            kept_published_day = False
             if today.is_empty():
-                logger.info(
+                if surface.ledger_key:
+                    raise ValueError(
+                        "the feed listed no rows -- a live transactions feed never does"
+                    )
+                logger.warning(
                     "%s_empty league=%s as_of=%s -- not written",
                     surface.name,
                     league,
                     as_of,
                 )
+                if notes:  # empty AND the library warned: not a quiet day
+                    partial.append(league)
                 continue
-            today = with_asset_season(today, league, resolve)
+            today = with_asset_season(
+                today, league, resolve, from_rows=surface.season_from_rows
+            )
+            tag = surface.tag.format(league=league)
+            sort_keys = list(surface.sort_keys)
             for (season,), part in sorted(
                 today.partition_by(_ASSET_SEASON, as_dict=True).items()
             ):
                 part = part.drop(_ASSET_SEASON)
-                tag = surface.tag.format(league=league)
                 asset = surface.asset.format(season=season)
-                prior = prior_reader(tag, asset, repo=repo)
                 if surface.ledger_key:
-                    merged = merge_ledger(
-                        prior,
-                        part,
-                        surface.ledger_key,
-                        list(surface.sort_keys),
-                        surface.ledger_tiebreak,
+                    key = surface.ledger_key
+                    previous = surface.asset.format(season=season - 1)
+                    older = prior_of(tag, previous)
+                    if older is not None and not older.is_empty():
+                        known = pl.col(key).is_in(older[key].unique().to_list())
+                        back = part.filter(known)
+                        part = part.filter(~known)
+                        if "season" in back.columns:
+                            # the key belongs to last season's asset; so does its label
+                            back = back.with_columns(
+                                pl.lit(season - 1, dtype=pl.Int64).alias("season")
+                            )
+                        if back.height:
+                            merged = merge_ledger(
+                                older, back, key, sort_keys, surface.ledger_tiebreak
+                            )
+                            write(league, tag, previous, merged, back.height)
+                    if part.height:
+                        merged = merge_ledger(
+                            prior_of(tag, asset),
+                            part,
+                            key,
+                            sort_keys,
+                            surface.ledger_tiebreak,
+                        )
+                        write(league, tag, asset, merged, part.height)
+                    continue
+                prior = prior_of(tag, asset)
+                held = _same_day_rows(prior, as_of)
+                if part.height < held:
+                    logger.warning(
+                        "%s_rerun_kept league=%s asset=%s held=%s fetched=%s -- a"
+                        " same-day re-run that fetched fewer rows keeps the day it has",
+                        surface.name,
+                        league,
+                        asset,
+                        held,
+                        part.height,
                     )
-                else:
-                    merged = append_snapshot(prior, part, list(surface.sort_keys))
-                dest = out / tag / asset
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                merged.write_parquet(dest)
-                written[f"{tag}/{asset}"] = merged.height
-                logger.info(
-                    "%s_write league=%s as_of=%s new=%s total=%s days=%s",
-                    surface.name,
+                    kept_published_day = True
+                    continue
+                write(
                     league,
-                    as_of,
+                    tag,
+                    asset,
+                    append_snapshot(prior, part, sort_keys),
                     part.height,
-                    merged.height,
-                    merged["as_of_date"].n_unique(),
                 )
+            if notes and not kept_published_day:
+                partial.append(league)
         except Exception as exc:  # noqa: BLE001 - one bad league never sinks the run
             failed.append(league)
             logger.warning(
                 "%s_fail league=%s error=%s", surface.name, league, str(exc)[:200]
             )
-    return written, failed
+    return written, failed, partial
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -426,8 +551,6 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    # the library reports partial fetches (a failed team, a short page) as warnings
-    logging.captureWarnings(True)
     args = _parser().parse_args(argv)
     surface = SURFACES[args.surface]
     requested = args.leagues or list(surface.leagues)
@@ -438,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{[lg for lg in requested if lg not in surface.leagues]} -- skipped"
         )
     out = Path(args.out)
-    written, failed = build(
+    written, failed, partial = build(
         surface,
         leagues,
         out,
@@ -450,13 +573,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{key}: {rows} rows")
     if failed:
         print(f"{surface.name}: FAILED for {failed} -- see the warnings above")
+    partial = [lg for lg in partial if lg not in failed]
+    if partial:
+        print(
+            f"{surface.name}: PARTIAL for {partial} -- written, see the warnings above"
+        )
     if not written:
         print("no league produced rows -- nothing written, nothing published")
     elif (args.publish or args.dry_run) and _publish(
         out, written, args.repo, dry_run=args.dry_run
     ):
         return 1
-    return 1 if failed else 0
+    return 1 if failed or partial else 0
 
 
 if __name__ == "__main__":

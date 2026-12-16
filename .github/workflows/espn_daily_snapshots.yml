@@ -85,65 +85,87 @@ jobs:
       # Every `uv run` passes --no-sync: a bare `uv run` re-syncs from uv.lock
       # and silently reverts the git install above.
       - name: Injuries snapshot
+        timeout-minutes: 30
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python espn_injuries_daily_snapshot.py             ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }}             ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python espn_injuries_daily_snapshot.py ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
 
       # always() so an injuries failure does not silently skip depth charts --
       # they are independent datasets and a hole in one is not a reason to open a
       # hole in the other. The job still reports failure if either step fails.
       - name: Depth-chart snapshot
         if: always()
+        timeout-minutes: 30
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python espn_depthcharts_daily_snapshot.py             ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }}             ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python espn_depthcharts_daily_snapshot.py ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
 
       # The transaction ledgers and the remaining current-state surfaces, all from
-      # python/daily_snapshots.py. One step per surface, each always(), so a failing
-      # surface never skips another; inside a step every league is fetched and
-      # written in isolation, and a failed league fails the step only after the
-      # others are published. `-l` leagues a surface does not publish are skipped.
+      # python/daily_snapshots.py. One step per surface, each always() with its own
+      # timeout, so a failing or hung surface never skips another; inside a step every
+      # league is fetched and written in isolation, and a failed or partial league fails
+      # the step only after the others are published. `-l` leagues a surface does not
+      # publish are skipped. Every step gets the leagues input through env, not
+      # through expression interpolation. Coaches gets the longest timeout: the Monday
+      # college coach lists are ~1,030 Core v2 requests at 1s (~20 minutes), and 60
+      # leaves room for upload retries.
       - name: ESPN transactions ledger
         if: always()
+        timeout-minutes: 30
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python daily_snapshots.py espn_transactions ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py espn_transactions ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
       - name: ESPN coaches snapshot
         if: always()
+        timeout-minutes: 60
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python daily_snapshots.py espn_coaches ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py espn_coaches ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
       - name: ESPN futures snapshot
         if: always()
+        timeout-minutes: 30
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python daily_snapshots.py espn_futures ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py espn_futures ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
       - name: ESPN event-odds snapshot
         if: always()
+        timeout-minutes: 30
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python daily_snapshots.py espn_event_odds ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py espn_event_odds ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
       - name: Yahoo injuries snapshot
         if: always()
+        timeout-minutes: 30
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python daily_snapshots.py yahoo_injuries ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py yahoo_injuries ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
       - name: Yahoo odds snapshot
         if: always()
+        timeout-minutes: 30
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python daily_snapshots.py yahoo_odds ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py yahoo_odds ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
       - name: Yahoo transactions ledger
         if: always()
+        timeout-minutes: 30
         env:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python daily_snapshots.py yahoo_transactions ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py yahoo_transactions ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}

@@ -11,6 +11,15 @@ from sportsdataverse.cfb import model_vars as _mv
 EP_FEATURES: list[str] = list(_mv.ep_final_names)            # 8
 WP_SPREAD_FEATURES: list[str] = list(_mv.wp_final_names)     # 13
 WP_NAIVE_FEATURES: list[str] = [c for c in _mv.wp_final_names if c != "spread_time"]  # 12
+# EP half feature (ACC-2026-0311): 1 from the third period on, else 0. `TimeSecsRem` counts the
+# seconds left in the HALF, so the shipped 8-feature model reads the last two minutes of Q2 and of
+# Q4 as one state. They are not: on 2023-25 snaps the shipped booster under-predicts Q2 there by
+# 0.6-1.0 points and over-predicts Q4 by 0.3-0.9 (models/ep/PREREG_ep_half.md). The 9-feature
+# recipe is a candidate until the owner promotes it, so `train-ep` keeps `shipped` by default:
+# the annual cron must not publish a booster the pinned sdv-py cannot score.
+EP_HALF_FEATURE = "is_second_half"
+EP_HALF_FEATURES: list[str] = [*EP_FEATURES, EP_HALF_FEATURE]  # 9
+EP_FEATURE_SETS: dict[str, list[str]] = {"shipped": EP_FEATURES, "half": EP_HALF_FEATURES}
 EP_CLASS_TO_SCORE: dict[int, int] = dict(_mv.ep_class_to_score_mapping)
 # class order: 0 TD, 1 Opp_TD, 2 FG, 3 Opp_FG, 4 Safety, 5 Opp_Safety, 6 No_Score
 NEXT_SCORE_TO_LABEL: dict[str, int] = {

@@ -1,4 +1,4 @@
-"""Builder: ESPN team depth charts, daily append snapshot (NFL / NBA / MLB).
+"""Builder: ESPN team depth charts, daily append snapshot (NFL / NBA / MLB, NHL opt-in).
 
 ESPN's ``teams/{team_id}/depthcharts`` endpoint reports **CURRENT STATE ONLY**:
 who is listed where on the chart today. There is no history behind it, so the
@@ -8,24 +8,31 @@ in October is only visible if both days were snapshotted. Every run therefore
 exactly like ``espn_injuries_daily_snapshot.py``, whose append / publish /
 empty-skip machinery this stage reuses instead of re-implementing.
 
-Three leagues, measured live 2026-09-02 (and re-probed before this was wired):
+Three leagues by default, measured live 2026-09-02 (and re-probed before this
+was wired); NHL re-probed live 2026-12-15:
 
-===========  ======  ============  ==============
+===========  ======  ============  ====================================
 league       teams   groups/team   requests/day
-===========  ======  ============  ==============
+===========  ======  ============  ====================================
 nfl          32      3             32
 nba          30      1             30
 mlb          30      1             30
-nhl          --      **none**      0 (excluded)
+nhl          32      3             32, only with ``SDV_DEPTHCHARTS_NHL=1``
 wnba         --      **none**      0 (excluded)
 cfb          --      **none**      0 (excluded)
-===========  ======  ============  ==============
+===========  ======  ============  ====================================
 
-**92 requests a day, not the ~400 the stocktake costed.** NHL, WNBA and college
-football answer HTTP 200 with the ``depthchart`` key absent entirely -- ESPN
-publishes no depth chart for them, so polling them is 122 wasted requests a day
-for zero rows, not an empty dataset waiting to fill. ESPN's ``transactions``
-endpoint (the third item costed alongside this one) is **dead**: ``{}`` on 10 of
+**92 requests a day by default, not the ~400 the stocktake costed.** WNBA and
+college football answer HTTP 200 with the ``depthchart`` key absent entirely --
+ESPN publishes no depth chart for them, so polling them is wasted requests for
+zero rows, not an empty dataset waiting to fill. NHL answered the same way on
+2026-09-02 but publishes depth charts again as of 2026-12-15 (groups Default,
+Power Play and Penalty Kill on every team probed). It is wired but **off by
+default**: the stage skips it unless the environment sets
+``SDV_DEPTHCHARTS_NHL=1`` (the workflow reads the repository variable of the same
+name), so merging the wiring publishes nothing. See :data:`OPT_IN_LEAGUES`.
+
+ESPN's ``transactions`` endpoint (the third item costed alongside this one) is **dead**: ``{}`` on 10 of
 10 probes across six leagues, most recently 2026-09-02. It is not wired here and
 should not be -- and if it ever returns, transactions are timestamped *events*,
 so the right shape is an append-on-new-id event log, not a daily state snapshot.
@@ -41,9 +48,13 @@ Output: one row per ``(as_of_date, league, team, group, position slot, depth)``,
 published as ``espn_{league}_depthcharts`` / ``depthcharts_{season}.parquet``.
 
 Example:
-    Build all three leagues into ``out/depthcharts`` without publishing::
+    Build the default three leagues into ``out/depthcharts`` without publishing::
 
         uv run python python/espn_depthcharts_daily_snapshot.py
+
+    Include NHL (build only)::
+
+        SDV_DEPTHCHARTS_NHL=1 uv run python python/espn_depthcharts_daily_snapshot.py -l nhl
 
     One league, then publish::
 
@@ -54,6 +65,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -64,7 +77,7 @@ from sportsdataverse.espn_snapshots import (
     espn_depthcharts_snapshot,
 )
 
-from espn_injuries_daily_snapshot import LEAGUES as ALL_LEAGUES
+from espn_injuries_daily_snapshot import LEAGUES as WORKFLOW_LEAGUES
 from espn_injuries_daily_snapshot import (
     REPO,
     _publish,
@@ -74,7 +87,25 @@ from espn_injuries_daily_snapshot import (
 
 logger = logging.getLogger(__name__)
 
+#: The leagues a default run snapshots.
 LEAGUES: tuple[str, ...] = ("nfl", "nba", "mlb")
+
+#: Leagues that are wired but OFF until their switch is set, league -> env var.
+#: The switch is on only when the variable is ``1`` or ``true`` (any case); unset,
+#: empty or anything else leaves the league out, even when ``-l`` names it, so on
+#: the CLI path (``main``, which the workflow runs) the switch is the single gate
+#: on whether the league is fetched and published; ``build`` itself trusts the
+#: league list it is given. ``espn_daily_snapshots.yml`` maps the repository
+#: variable of the same name into the step's environment. A value that is neither
+#: on nor an explicit off (``0`` / ``false``) is logged, so a typo such as ``yes``
+#: does not leave the league silently off.
+OPT_IN_LEAGUES: dict[str, str] = {"nhl": "SDV_DEPTHCHARTS_NHL"}
+
+#: Every league ``-l`` accepts.
+ALL_LEAGUES: tuple[str, ...] = LEAGUES + tuple(OPT_IN_LEAGUES)
+
+_SWITCH_ON = frozenset({"1", "true"})
+_SWITCH_OFF = frozenset({"", "0", "false"})
 
 #: ESPN answers aggressive polling with 403. One request per team, sequential,
 #: 1.5s apart -- the same pace the injuries stage runs at. 92 requests is ~2.5
@@ -99,6 +130,49 @@ SORT_KEYS = [
     "position_slot",
     "depth_rank",
 ]
+
+
+def enabled_leagues(environ: Optional[Mapping[str, str]] = None) -> tuple[str, ...]:
+    """The default leagues plus each opt-in league whose switch is on."""
+    env = os.environ if environ is None else environ
+    enabled = list(LEAGUES)
+    for league, var in OPT_IN_LEAGUES.items():
+        value = env.get(var, "").strip().lower()
+        if value in _SWITCH_ON:
+            enabled.append(league)
+        elif value not in _SWITCH_OFF:
+            logger.warning(
+                "depthcharts_switch_unrecognized %s=%r -- %s stays off; use 1 or true to include it",
+                var,
+                env.get(var),
+                league,
+            )
+    return tuple(enabled)
+
+
+def select_leagues(requested: Optional[list[str]], environ: Optional[Mapping[str, str]] = None) -> list[str]:
+    """Resolve ``-l`` against the switches: no ``-l`` means every enabled league.
+
+    An opt-in league named in ``-l`` while its switch is off is dropped with a
+    log line rather than run: the workflow's ``leagues`` input is shared with the
+    injuries step, where ``nhl`` is a normal league, so naming it there must not
+    start publishing NHL depth charts behind the switch's back.
+    """
+    enabled = enabled_leagues(environ)
+    if not requested:
+        return list(enabled)
+    for league in requested:
+        if league in enabled:
+            continue
+        if league in OPT_IN_LEAGUES:
+            logger.warning(
+                "depthcharts_switch_off league=%s -- set %s=1 to include it",
+                league,
+                OPT_IN_LEAGUES[league],
+            )
+        else:
+            logger.info("depthcharts_skip league=%s -- ESPN publishes none", league)
+    return [league for league in requested if league in enabled]
 
 
 def fetch_league(league: str, as_of: Any) -> pl.DataFrame:
@@ -196,11 +270,12 @@ def _parser() -> argparse.ArgumentParser:
         "-l",
         "--leagues",
         nargs="+",
-        choices=ALL_LEAGUES,
-        default=list(LEAGUES),
+        # every league the shared workflow input may name; select_leagues drops the rest
+        choices=WORKFLOW_LEAGUES,
+        default=None,
         help=(
-            "leagues to snapshot (default: all 3 ESPN publishes depth charts for; any"
-            " other league is skipped, so one workflow leagues input fits every step)"
+            "leagues to snapshot (default: nfl nba mlb, plus each opt-in league whose switch is on; "
+            "nhl needs SDV_DEPTHCHARTS_NHL=1 even when named here)"
         ),
     )
     ap.add_argument("--out", default="out/depthcharts", help="output directory")
@@ -214,10 +289,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = _parser().parse_args(argv)
     out = Path(args.out)
-    skipped = [lg for lg in args.leagues if lg not in LEAGUES]
-    if skipped:
-        print(f"depth charts: ESPN publishes none for {skipped} -- skipped")
-    written = build([lg for lg in args.leagues if lg in LEAGUES], out, repo=args.repo)
+    written = build(select_leagues(args.leagues), out, repo=args.repo)
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")
     if not written:

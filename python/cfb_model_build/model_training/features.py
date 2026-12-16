@@ -30,9 +30,21 @@ def _append_era_onehot(X: pd.DataFrame, df: pl.DataFrame, feats: list[str]) -> p
     return out[C.with_era_onehot(feats)]
 
 
-def ep_matrix(df: pl.DataFrame, *, era_onehot: bool = False):
+def ep_matrix(df: pl.DataFrame, *, era_onehot: bool = False, feature_set: str = "shipped"):
+    """EP design matrix, label and ``ScoreDiff_W`` weight.
+
+    ``feature_set="half"`` appends ``is_second_half`` (``period >= 3``), the ACC-2026-0311
+    candidate (``C.EP_HALF_FEATURES``). The play's period is pre-snap state, so the feature
+    carries no outcome information.
+    """
+    if feature_set not in C.EP_FEATURE_SETS:
+        raise ValueError(f"Unknown EP feature set: {feature_set!r} (expected one of {sorted(C.EP_FEATURE_SETS)})")
     X = _select(df, C.EP_SOURCE)[C.EP_FEATURES]
+    if feature_set == "half":
+        X = X.assign(**{C.EP_HALF_FEATURE: (df["period"].to_numpy() >= 3).astype("int64")})[C.EP_HALF_FEATURES]
     if era_onehot:
+        if feature_set != "shipped":
+            raise ValueError("era_onehot is only defined for the shipped EP feature set")
         X = _append_era_onehot(X, df, C.EP_FEATURES)
     y = df["label"].to_numpy()
     w = df["ScoreDiff_W"].to_numpy()

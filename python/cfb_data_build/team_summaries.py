@@ -38,6 +38,7 @@ import sportsdataverse
 from sportsdataverse.cfb import cfb_adjusted_epa, load_cfb_team_group_seasons
 
 from .checks import assert_adjustment_is_real, assert_passer_epa_includes_sacks
+from .drive_points import with_drive_points
 from .league_averages import build_league_averages
 from .summaries_input import LUCK_INPUTS
 from .tendencies import ONE_SCORE_MARGIN
@@ -49,77 +50,6 @@ _EXPLOSIVE_RUSH_EPA = 1.8
 #: sdv-py's per-play ``scoring_opp`` (``start.yardsToEndzone <= 40``), the flag
 #: the shared ``tendencies`` producer reads. ``yards_to_goal`` is that column here.
 _SCORING_OPP_YARDS_TO_GOAL = 40
-#: Offensive points by ESPN ``drive.result`` (7 per TD, as ``tendencies`` scores
-#: it), for both points per scoring opportunity and points per drive. 2004-2013
-#: spell the outcomes out -- "RUSHING TD", "PASSING TD", "FG GOOD", "MADE FG",
-#: and 2004 has no plain "TD"/"FG" drive at all -- so a "TD"/"FG"-only match
-#: scores those seasons at zero. Return TDs ("INT TD", "PUNT RETURN TD", ...)
-#: are the other team's points: 0 here. Where the label misleads, the drive's
-#: plays decide instead (:func:`_drive_points`).
-_DRIVE_POINTS: dict[str, float] = {
-    "TD": 7.0,
-    "RUSHING TD": 7.0,
-    "PASSING TD": 7.0,
-    "RUSHING TD TD": 7.0,
-    "PASSING TD TD": 7.0,
-    "FG": 3.0,
-    "FG GOOD": 3.0,
-    "MADE FG": 3.0,
-}
-#: ESPN drive labels that name the clock, an overtime possession or a missing value,
-#: not the outcome (every such label in the 2004-2026 releases). A drive under one is
-#: scored from its plays: until 2026-12 they all scored 0, so a field goal as the half
-#: ran out was worth nothing (C15).
-_CLOCK_LABELS = (
-    "END OF HALF",
-    "END OF GAME",
-    "END OF QUARTER",
-    "END OF 4TH QUARTER",
-    "END OF HALF TD",
-    "END OF GAME TD",
-    "POSSESSION (FOR OT DRIVES)",
-    "POSSESSION (FOR OT DRIVES) TD",
-    "UNKNOWN",
-    "Not provided",
-)
-
-
-def _drive_points(own: pl.Expr, plays: pl.DataFrame) -> pl.Expr:
-    """A drive's points for its owner (an aggregation over the drive's snaps).
-
-    ESPN's ``drive.result`` label, except where it misleads and the plays
-    (:func:`cfb_data_build.summaries_input.drive_scoring`) decide:
-
-    * a clock or data label (:data:`_CLOCK_LABELS`): 7 for the owner's touchdown,
-      3 for its field goal, else 0;
-    * an offensive TD label on a drive whose only touchdown was the DEFENSE's (a
-      pick-six filed under the passer's "TD" drive): 0, not 7 to the team that
-      gave it up (C14: 15 FBS drives in 2025).
-
-    Without the play flags (an R-captured frame) the label alone scores.
-    """
-    label = pl.col("drive.result").first()
-    points = label.replace_strict(_DRIVE_POINTS, default=0.0, return_dtype=pl.Float64)
-    if not {"drive_off_td", "drive_fg_made", "drive_def_td"} <= set(plays.columns):
-        return points
-    off_td = pl.col("drive_off_td").filter(own).any()
-    from_plays = (
-        pl.when(off_td)
-        .then(7.0)
-        .when(pl.col("drive_fg_made").filter(own).any())
-        .then(3.0)
-        .otherwise(0.0)
-    )
-    defense_td = pl.col("drive_def_td").fill_null(False).any()
-    return (
-        pl.when(label.is_null() | label.is_in(_CLOCK_LABELS))
-        .then(from_plays)
-        .when((points == 7.0) & defense_td & ~off_td)
-        .then(0.0)
-        .otherwise(points)
-    )
-
-
 #: Connelly's average point value of a turnover, the scale ``adv_turnover``'s
 #: ``turnover_luck`` and GOP's glossary already use for turnover luck.
 _POINTS_PER_TURNOVER = 5.0
@@ -653,7 +583,7 @@ def _drives(plays: pl.DataFrame, group: str, *, ascending: bool) -> pl.DataFrame
                 own & (pl.col("yards_to_goal") <= _SCORING_OPP_YARDS_TO_GOAL)
             ).any(),
             owned=own.any(),
-            points=_drive_points(own, plays),
+            points=pl.col("drive_pts").first(),
         )
         .with_columns(
             total_gained_yards=pl.when(
@@ -729,6 +659,8 @@ def _drives(plays: pl.DataFrame, group: str, *, ascending: bool) -> pl.DataFrame
 
 def _summarize_drives(plays: pl.DataFrame) -> pl.DataFrame:
     """Offense and defense :func:`_drives` joined on the team, plus their margins."""
+    if "drive_pts" not in plays.columns:  # a frame that skipped prepare_plays_input
+        plays = with_drive_points(plays, drive="drive_id", team="pos_team_id")
     plays = plays.join(_drive_owners(plays), on="drive_id", how="left")
     off_dr = _suffix_nonkey(
         _drives(plays, "pos_team_id", ascending=False), "pos_team_id", "_off"

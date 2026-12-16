@@ -847,13 +847,14 @@ def test_leagues_a_surface_does_not_publish_are_skipped(tmp_path, monkeypatch, c
 
 
 def test_depth_charts_skip_a_league_espn_publishes_none_for(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, caplog
 ):
     """The workflow passes one ``leagues`` input to every step; a league with no depth
     chart must be skipped there, not exit 2 and turn the job red."""
     monkeypatch.setattr(depth, "fetch_league", lambda *_: pytest.fail("fetched wnba"))
-    assert depth.main(["-l", "wnba", "--out", str(tmp_path)]) == 0
-    assert "ESPN publishes none for ['wnba']" in capsys.readouterr().out
+    with caplog.at_level("INFO"):
+        assert depth.main(["-l", "wnba", "--out", str(tmp_path)]) == 0
+    assert "league=wnba -- ESPN publishes none" in caplog.text
 
 
 def test_build_output_is_publishable_end_to_end(tmp_path, monkeypatch):

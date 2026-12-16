@@ -48,8 +48,16 @@ jobs:
 
       # --no-sync: `uv run` would otherwise re-sync and undo the --frozen install
       # (the same revert that silently reverted a git@main pin in the crons).
-      - name: Run tests
-        run: uv run --no-sync pytest -q
+      # uv.lock holds the sdv-py the CFB builds run on, and moving it changes what they
+      # publish. The snapshots workflow runs on sdv-py main instead, so its tests do too.
+      - name: Run tests (locked sdv-py)
+        run: uv run --no-sync pytest -q --ignore=tests/test_daily_snapshots.py
+
+      - name: Run the snapshot tests (sdv-py main, as espn_daily_snapshots.yml runs them)
+        run: |
+          uv pip install \
+            "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py.git@main"
+          uv run --no-sync pytest -q tests/test_daily_snapshots.py tests/test_espn_*_snapshot.py
 
   r:
     name: testthat (R)

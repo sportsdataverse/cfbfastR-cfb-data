@@ -61,7 +61,7 @@ def _auc(y, p) -> float:
     return float((r[y == 1].sum() - npos * (npos + 1) / 2) / (npos * nneg))
 
 
-def loso_cv(df: pl.DataFrame, model_type: str, log=print) -> dict:
+def loso_cv(df: pl.DataFrame, model_type: str, log=print, *, ep_feature_set: str = "shipped") -> dict:
     """Leave-one-season-out CV for ``model_type`` in {ep, wp, fg, xpass, two_pt}.
 
     QBR's out-of-fold frame is written by ``train-qbr`` itself (``train_qbr.loso_oof``):
@@ -72,6 +72,7 @@ def loso_cv(df: pl.DataFrame, model_type: str, log=print) -> dict:
             for WP and ``season``.
         model_type: ``"ep"`` | ``"wp"`` | ``"fg"`` | ``"xpass"`` | ``"two_pt"``.
         log: per-fold progress callback (default ``print``); pass ``lambda *_: None`` to silence.
+        ep_feature_set: EP only, a key of ``constants.EP_FEATURE_SETS`` (``shipped`` or ``half``).
 
     Returns:
         ``{"model": str, "pooled": {...}, "per_season": [...], "oof": pl.DataFrame}``.
@@ -104,8 +105,8 @@ def loso_cv(df: pl.DataFrame, model_type: str, log=print) -> dict:
         tr = df.filter(pl.col("season") != s)
         te = df.filter(pl.col("season") == s)
         if model_type == "ep":
-            m = train_ep(tr)
-            X, y, _ = ep_matrix(te)
+            m = train_ep(tr, feature_set=ep_feature_set)
+            X, y, _ = ep_matrix(te, feature_set=ep_feature_set)
             y = y.astype(int)
             P = m.predict(xgb.DMatrix(X))
             scores = np.array([C.EP_CLASS_TO_SCORE[c] for c in range(7)], float)

@@ -366,7 +366,7 @@ def test_a_feed_that_ran_out_is_written_and_reported(tmp_path, monkeypatch):
         (date(2026, 12, 20), date(2026, 11, 1), False),
         # over New Year: this year's feed never holds December, so refusing would never end
         (date(2026, 1, 8), date(2025, 12, 28), True),
-        (date(2026, 1, 8), date(2026, 1, 1), True),
+        (date(2026, 1, 8), date(2026, 1, 4), True),
     ],
 )
 def test_an_empty_page_before_the_last_is_a_short_read(

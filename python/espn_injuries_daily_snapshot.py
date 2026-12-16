@@ -201,6 +201,19 @@ def append_snapshot(
     as_of = today["as_of_date"][0]
     keep = prior.filter(pl.col("as_of_date") != as_of)
     merged = pl.concat([keep, today], how="diagonal_relaxed")
+    # sort AFTER the cast, never before: `diagonal_relaxed` promotes a prior Utf8
+    # id column to Utf8, and sorting there is lexical -- "10" lands before "2" and
+    # the cast to Int64 preserves that wrong order.
+    return conform_to(merged, today).sort(sort_keys)
+
+
+def conform_to(merged: pl.DataFrame, today: pl.DataFrame) -> pl.DataFrame:
+    """Normalize a prior-plus-today concat back to TODAY's columns and dtypes.
+
+    Shared by :func:`append_snapshot` and the ledger merge in ``daily_snapshots.py``
+    so the retired-column and dtype rules live in one place. A column present only
+    in the prior asset is logged as it is dropped, never silently.
+    """
     retired = [c for c in merged.columns if c not in today.columns]
     if retired:
         logger.warning(
@@ -208,10 +221,7 @@ def append_snapshot(
             " the current schema",
             retired,
         )
-    # sort AFTER the cast, never before: `diagonal_relaxed` promotes a prior Utf8
-    # id column to Utf8, and sorting there is lexical -- "10" lands before "2" and
-    # the cast to Int64 preserves that wrong order.
-    return merged.select(today.columns).cast(dict(today.schema)).sort(sort_keys)
+    return merged.select(today.columns).cast(dict(today.schema))
 
 
 def build(
@@ -274,6 +284,31 @@ def build(
     return written
 
 
+def release_notes(tag: str) -> str:
+    """The body of a release this stage cuts, worded for the tag's host and shape.
+
+    The ESPN Daily Snapshots workflow also feeds ``yahoo_*`` tags and two transaction
+    LEDGERS (``*_transactions``), which are deduplicated unions rather than one
+    snapshot per day; describing those as ESPN append-only snapshots would
+    misdescribe the release's own assets.
+    """
+    host = "Yahoo" if tag.startswith("yahoo_") else "ESPN"
+    if tag.endswith("_transactions"):
+        body = (
+            f"`{tag}` -- daily {host} transaction ledger. The feed lists recent "
+            "transactions only, so each run unions what it lists into the season asset, "
+            "one row per `transaction_key`; the row kept for a key is the one with the "
+            "latest `as_of_date` (the most recently observed wording)."
+        )
+    else:
+        body = (
+            f"`{tag}` -- daily append-only {host} snapshots. The endpoint reports current "
+            "state only, so history exists only because it is snapshotted: every row "
+            "carries `as_of_date` and each run appends to the season asset."
+        )
+    return body + "\n\nCreated automatically by the ESPN Daily Snapshots stage in `cfbfastR-cfb-data`."
+
+
 def _create_release(tag: str, repo: str) -> bool:
     """Cut an empty release so the upload that follows has somewhere to go.
 
@@ -288,12 +323,7 @@ def _create_release(tag: str, repo: str) -> bool:
     ``_publish`` is built to avoid, so both are reported and counted like any
     other failed create.
     """
-    notes = (
-        f"`{tag}` -- daily append-only ESPN snapshots. The endpoint reports current "
-        "state only, so history exists only because it is snapshotted: every row "
-        "carries `as_of_date` and each run appends to the season asset.\n\n"
-        "Created automatically by the ESPN Daily Snapshots stage in `cfbfastR-cfb-data`."
-    )
+    notes = release_notes(tag)
     try:
         proc = subprocess.run(
             ["gh", "release", "create", tag, "--repo", repo, "--title", tag, "--notes", notes],

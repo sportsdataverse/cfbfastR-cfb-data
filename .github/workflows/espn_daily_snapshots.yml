@@ -1,14 +1,23 @@
 name: ESPN Daily Snapshots
 
-# Appends today's league-wide ESPN state to the release, for the two families that
-# ESPN publishes as CURRENT STATE ONLY:
+# Appends today's league-wide state to the release, for the families that ESPN
+# (and Yahoo, as a second host) publish as CURRENT STATE ONLY:
 #   * injuries     -> `espn_{league}_injuries`      (8 leagues)
 #   * depth charts -> `espn_{league}_depthcharts`   (NFL / NBA / MLB)
+#   * python/daily_snapshots.py, one step per surface:
+#       transactions -> `espn_{league}_transactions` (LEDGER: one row per
+#                       transaction_key, newest as_of_date wins; NFL/NBA/WNBA/NHL/MLB)
+#       coaches      -> `espn_{league}_coaches`      (pro daily, college Mondays only)
+#       futures      -> `espn_{league}_futures`      (8 leagues)
+#       event odds   -> `espn_{league}_event_odds`   (8 leagues, today + 7 days)
+#       Yahoo        -> `yahoo_nfl_injuries`, `yahoo_{nfl,nba}_odds`,
+#                       `yahoo_nfl_transactions` (LEDGER)
 #
 # They share one workflow because they share the thing that matters: the same
 # daily cadence, the same append-to-prior-asset contract, and the same reason a
-# missed day cannot be recovered. Two near-identical workflows would be two
-# places to keep in sync.
+# missed day cannot be recovered. Near-identical workflows would be more places
+# to keep in sync. Every fetch is sequential and paced; daily_snapshots.py adds
+# ~270 requests a day (~1,300 on Mondays, when the college coach lists add ~1,030).
 #
 # Why this is NOT folded into daily_cfb.yml: that workflow's cron is CFB-shaped
 # (Aug-Jan). This stage is cross-league -- NFL, NBA, MLB, NHL, WNBA and the two
@@ -90,3 +99,51 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
         run: |
           uv run --no-sync python espn_depthcharts_daily_snapshot.py             ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }}             ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+
+      # The transaction ledgers and the remaining current-state surfaces, all from
+      # python/daily_snapshots.py. One step per surface, each always(), so a failing
+      # surface never skips another; inside a step every league is fetched and
+      # written in isolation, and a failed league fails the step only after the
+      # others are published. `-l` leagues a surface does not publish are skipped.
+      - name: ESPN transactions ledger
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python daily_snapshots.py espn_transactions ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+      - name: ESPN coaches snapshot
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python daily_snapshots.py espn_coaches ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+      - name: ESPN futures snapshot
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python daily_snapshots.py espn_futures ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+      - name: ESPN event-odds snapshot
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python daily_snapshots.py espn_event_odds ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+      - name: Yahoo injuries snapshot
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python daily_snapshots.py yahoo_injuries ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+      - name: Yahoo odds snapshot
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python daily_snapshots.py yahoo_odds ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+      - name: Yahoo transactions ledger
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python daily_snapshots.py yahoo_transactions ${{ inputs.leagues && format('-l {0}', inputs.leagues) || '' }} ${{ inputs.dry_run && '--dry-run' || '--publish' }}

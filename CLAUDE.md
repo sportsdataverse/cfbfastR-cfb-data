@@ -24,6 +24,8 @@ parquet/csv/rds. Sibling of `cfbfastR-cfb-raw` (Python/uv).
   ESPN injuries snapshot, all 8 leagues (see "ESPN injuries" below). Build-only by default.
 - `uv run python python/espn_depthcharts_daily_snapshot.py [-l nfl ...] [--publish]` — daily
   ESPN depth-chart snapshot, NFL/NBA/MLB only (see "ESPN depth charts" below).
+- `uv run python python/daily_snapshots.py <surface> [-l nfl ...] [--publish|--dry-run]` — the
+  transaction ledgers and the other daily ESPN / Yahoo surfaces (see "Daily snapshot surfaces" below).
 
 ## Conventions
 - **R reshape is reshape, not re-enrich.** The R pipeline (`R/espn_cfb_0N_*.R`) reads a
@@ -126,9 +128,10 @@ overwrite, never write a zero-row asset. It **reuses** the injuries stage's
 - **`team_transactions` is DEAD** — `{}` (zero top-level keys) on 10 of 10 probes
   across six leagues. It is deliberately not wired. If it ever returns, transactions
   are timestamped *events*: the right shape is an append-on-new-id event log, not a
-  daily state snapshot.
+  daily state snapshot. The LEAGUE-level `transactions?limit=500` feed is alive (probed
+  2026-12-15) and feeds that event log: see "Daily snapshot surfaces" below.
 - **`season_coaches` is season-scoped**, so a daily snapshot is repeated bytes.
-  Weekly if ever, never daily.
+  `daily_snapshots.py espn_coaches` runs the cheap pro lists daily and the college lists weekly.
 - **Cost + pacing:** one request per team, sequential, 1.5s apart — 92 requests,
   ~2.5 minutes. ESPN 403s under aggressive rate; do not parallelise it.
 - **`position_slot` is load-bearing.** NFL's "3WR 1TE" group ships wr1/wr2/wr3, all
@@ -140,6 +143,32 @@ overwrite, never write a zero-row asset. It **reuses** the injuries stage's
 - Output: `espn_{league}_depthcharts` / `depthcharts_{season}.parquet`. Build-only by
   default; `--publish` uploads, `--dry-run` plans. Tests:
   `tests/test_espn_depthcharts_snapshot.py` (offline, no network).
+
+## Daily snapshot surfaces — transaction ledgers, coaches, futures, odds, Yahoo
+
+`python/daily_snapshots.py <surface>`, one registry-driven driver for seven surfaces (one
+workflow step each in `espn_daily_snapshots.yml`). Fetch and flatten live in
+`sportsdataverse.espn_snapshots`; this stage reuses the injuries stage's `append_snapshot` /
+`conform_to` / `read_prior` / `_publish` and owns only the merge, the season asset and cadence.
+
+- **Two merge shapes.** `espn_transactions` and `yahoo_transactions` are LEDGERS: the season asset
+  is the union of every day's rows, one row per `(league, transaction_key)`, the newest
+  `as_of_date` winning (ESPN files one entry per team per day and appends later moves to its
+  description, so the newest observation is the complete one; within one day the fresh fetch, then
+  the longer text, wins). A key that pages off the feed keeps its last row. Everything else
+  (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date` like injuries.
+- **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds}`, `yahoo_nfl_injuries`,
+  `yahoo_{nfl,nba}_odds`, `yahoo_nfl_transactions`; asset `<dataset>_{season}.parquet`.
+  `{season}` is the rows' own `season`; event odds and Yahoo injuries / transactions carry none, so
+  they use sdv-py's `most_recent_<league>_season()` (date math, no request).
+- **Cost (sequential, paced):** transactions 5/day, coaches ~147/day for the 5 pro leagues,
+  futures 16, event odds 64 (today + 7 dates x 8 leagues), Yahoo 35 (32 are per-team transaction
+  pages). College coaches (cfb/mbb/wbb, ~1,030 Core v2 requests) run **Mondays only** (UTC); a
+  league named with `-l` runs any day.
+- **Isolation:** each league is its own call and `try` (the library raises an HTTP 400 as
+  `ValueError`, which its multi-league `_gather` does not isolate); a failed league exits 1 only
+  after the others are written and published. Zero-row days are never written.
+- Tests: `tests/test_daily_snapshots.py`, on real captures in `tests/fixtures/daily_snapshots/`.
 
 ## Inputs / outputs
 - Input: `https://raw.githubusercontent.com/sportsdataverse/cfbfastR-cfb-raw/main/cfb/json/final/{id}.json`

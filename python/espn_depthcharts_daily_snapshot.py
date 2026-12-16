@@ -29,6 +29,9 @@ endpoint (the third item costed alongside this one) is **dead**: ``{}`` on 10 of
 10 probes across six leagues, most recently 2026-09-02. It is not wired here and
 should not be -- and if it ever returns, transactions are timestamped *events*,
 so the right shape is an append-on-new-id event log, not a daily state snapshot.
+(The probes above hit the per-team endpoint. The LEAGUE-level
+``transactions?limit=500`` feed is alive -- re-probed 2026-12-15 -- and is wired
+as exactly that event log, the ledger in ``daily_snapshots.py``.)
 
 The flatten lives in ``sportsdataverse.espn_snapshots.parse_depthchart_snapshot``
 so there is one implementation; this stage owns only the producer-specific parts

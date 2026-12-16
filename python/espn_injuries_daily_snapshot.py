@@ -207,6 +207,18 @@ def append_snapshot(
     return conform_to(merged, today).sort(sort_keys, maintain_order=True)
 
 
+def carry_over(prior: pl.DataFrame, today: pl.DataFrame, entity: str) -> pl.DataFrame:
+    """Add to a PARTIAL re-run the same day's held rows whose ``entity`` it did not fetch.
+
+    A partial fetch drops whole teams or events, and which ones differs between runs, so
+    neither run alone is the complete day. Rows the re-run did fetch win.
+    """
+    held = prior.filter(pl.col("as_of_date") == today["as_of_date"][0])
+    held = held.with_columns(pl.col(entity).cast(today.schema[entity]))
+    missed = held.join(today.select(entity).unique(), on=entity, how="anti", nulls_equal=True)
+    return conform_to(pl.concat([today, missed], how="diagonal_relaxed"), today)
+
+
 def conform_to(merged: pl.DataFrame, today: pl.DataFrame) -> pl.DataFrame:
     """Normalize a prior-plus-today concat back to TODAY's columns and dtypes.
 

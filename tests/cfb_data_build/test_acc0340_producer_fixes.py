@@ -15,6 +15,8 @@ Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data 
   (2026-12-14) for game 401012295, Georgia vs Tennessee.
 * ``acc0340_blocked_fg_td_2010.parquet``: the same columns of ``play_by_play_2010`` for drive
   30247200619, Akron's field goal run back for a touchdown and typed "Field Goal Good".
+* ``acc0340_flagged_kicks.parquet``: the same columns around three kicks flagged good, from
+  ``play_by_play_2005``, ``_2009`` and ``_2011``, under the summaries input's column names.
 * ``acc0340_ranks_2025.parquet``: ``team_id`` and two tied metrics with their released
   ``_rank`` from ``espn_cfb_team_summaries`` ``cfb_team_summaries_2025`` (2026-12-15T03:33Z),
   still on the average method: 70 and 54 x.5 ranks.
@@ -231,6 +233,25 @@ def test_a_fumble_or_kick_touchdown_goes_to_the_team_that_scored(
     )
     rows = with_drive_points(g, team="pos_team_id").filter(
         (pl.col("drive.id") == drive) & (pl.col("pos_team_id") == team)
+    )
+    assert rows.height and rows["drive_pts"].unique().to_list() == [points]
+
+
+@pytest.mark.parametrize(
+    ("drive", "points"),
+    [
+        # Toledo 2011: a good kick on a drive labeled PUNT, beside a board that dips
+        ("31259264912", 3.0),
+        # Nevada 2005, labeled FG MISSED: Nevada's score never rose by it
+        ("25260244011", 0.0),
+        # Houston 2009, labeled TURNOVER ON DOWNS: a second copy of drive 29276263804's kick
+        ("29276263806", 0.0),
+    ],
+)
+def test_a_flagged_kick_the_board_and_the_label_both_deny_scores_nothing(drive, points):
+    g = pl.read_parquet(_FIX / "acc0340_flagged_kicks.parquet")
+    rows = with_drive_points(g, drive="drive_id", team="pos_team_id").filter(
+        (pl.col("drive_id") == drive) & (pl.col("fg_made") == True)  # noqa: E712
     )
     assert rows.height and rows["drive_pts"].unique().to_list() == [points]
 

@@ -177,8 +177,8 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   one (the NBA feed files rows back to January under the next season, so a season-label flip would
   otherwise duplicate a year). Only one season back is checked.
   Everything else (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date`
-  like injuries, except that a same-day re-run that is partial or has
-  FEWER rows keeps the day already published.
+  like injuries, except that a same-day re-run with FEWER rows, or a
+  partial one with no more, keeps the day already published.
 - **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds}`, `yahoo_nfl_injuries`,
   `yahoo_{nfl,nba}_odds`, `yahoo_nfl_transactions`; asset `<dataset>_{season}.parquet`.
   `{season}` is the rows' own `season` for ESPN transactions / coaches / futures; event odds and all
@@ -186,11 +186,11 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   label differs (it calls the 2026-27 NBA season 2026; ESPN and every SDV loader say 2027).
 - **Cost (sequential, paced):** transactions 5+/day, coaches ~148/day for the 5 pro leagues,
   futures 16, event odds 64 (today + 7 dates x 8 leagues), Yahoo 35 (32 are per-team transaction
-  pages), plus one previous-season asset read per ledger league. College coaches (cfb/mbb/wbb,
+  pages), plus two or three release-asset reads per ledger league. College coaches (cfb/mbb/wbb,
   ~1,034 Core v2 requests at 1s) run **Mondays only** (UTC); a league named with `-l` runs any day.
 - **Isolation and exit code:** each league is its own call and `try`. The step exits 1, after the
-  others are written and published, for a FAILED league (raised; a ledger feed, or Yahoo's injuries
-  in season, listing nothing; an ESPN transactions read that stopped early) or a PARTIAL one (any
+  others are written and published, for a FAILED league (raised; a ledger feed outside January, or
+  Yahoo's injuries in season, listing nothing; an ESPN transactions read that stopped early) or a PARTIAL one (any
   library `UserWarning`: dropped teams / coaches, or an id it could not read; the rows are still
   written, since a day cannot be re-taken). A partial re-run that the same-day guard kept out
   changed nothing and is not reported. Any other zero-row snapshot day is a WARNING, never written,
@@ -199,7 +199,8 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
 - **An early stop is never written.** After missed days the ESPN transactions fetch reads back to
   the last day the ledger holds. If a page fails on the way, writing the rest would stamp today on
   the ledger and the next run would see no gap, losing those days. So nothing is written, and the
-  next run reads back from the same day. A feed that simply ran out is written (nothing older exists).
+  next run reads back from the same day. A feed that ran out on its last page is written, and so is
+  any feed that ran out when the day to reach is before it starts (it is filed by calendar year).
 - **Recovery copy.** `--clobber` deletes the old asset before uploading, so a failed upload can lose
   a season's history. Every run keeps `python/out/` as a workflow artifact for 30 days; restore from
   it with `gh run download` and `gh release upload --clobber` before the next scheduled run.

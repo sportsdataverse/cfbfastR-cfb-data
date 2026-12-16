@@ -66,6 +66,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import warnings
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -224,7 +225,8 @@ def build(
     A league that errors, or that returns zero slots, is skipped and logged --
     never written, so an ESPN outage cannot publish a hole in the time series.
     A league that errors anywhere -- the fetch, the prior read, the merge, the write --
-    is also added to ``failed`` when the caller passes it.
+    is also added to ``failed`` when the caller passes it. So is one whose fetch dropped
+    teams: its rows are written, unless today's are already held and it has no more.
     """
     fetch = fetch or fetch_league
     prior_reader = prior_reader or read_prior
@@ -233,7 +235,15 @@ def build(
     for league in leagues:
         tag = f"espn_{league}_depthcharts"
         try:
-            today = cast_ids(fetch(league, as_of))
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                today = cast_ids(fetch(league, as_of))
+            # the library warns and drops a team it could not read
+            notes = [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+            for note in notes:
+                logger.warning("depthcharts_partial league=%s %s", league, note[:300])
+            if notes and failed is not None:
+                failed.append(league)
             coverage = athlete_id_coverage(today)
             if coverage < 1.0:
                 logger.warning(
@@ -247,7 +257,13 @@ def build(
                 continue
             season = today["season"][0]
             asset = f"depthcharts_{season}.parquet"
-            merged = append_snapshot(prior_reader(tag, asset, repo=repo), today, SORT_KEYS)
+            prior = prior_reader(tag, asset, repo=repo)
+            if notes and prior is not None:
+                held = prior.filter(pl.col("as_of_date") == as_of).height
+                if today.height <= held:
+                    logger.warning("depthcharts_rerun_kept league=%s held=%s fetched=%s", league, held, today.height)
+                    continue
+            merged = append_snapshot(prior, today, SORT_KEYS)
             dest = out / tag / asset
             dest.parent.mkdir(parents=True, exist_ok=True)
             merged.write_parquet(dest)
@@ -263,7 +279,7 @@ def build(
             )
         except Exception as exc:  # noqa: BLE001 - one bad league never sinks the run
             logger.warning("depthcharts_skip league=%s error=%s", league, str(exc)[:160])
-            if failed is not None:
+            if failed is not None and league not in failed:
                 failed.append(league)
     return written
 
@@ -302,7 +318,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     elif (args.publish or args.dry_run) and _publish(out, written, args.repo, dry_run=args.dry_run):
         return 1
     if failed:
-        print(f"FAILED for {failed} -- that day is missing until a re-run today; see the warnings above")
+        print(f"FAILED for {failed} -- today is missing or incomplete; re-run it today (see the warnings above)")
     return 1 if failed else 0
 
 

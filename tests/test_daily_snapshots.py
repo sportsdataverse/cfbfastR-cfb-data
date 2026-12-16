@@ -359,6 +359,43 @@ def test_a_feed_that_ran_out_is_written_and_reported(tmp_path, monkeypatch):
     assert (list(written), failed, partial) == ([TX_ASSET], [], ["nfl"])
 
 
+@pytest.mark.parametrize(
+    ("as_of", "last_held", "written"),
+    [
+        # an outage inside the year: the empty page 2 of 6 is a short read
+        (date(2026, 12, 20), date(2026, 11, 1), False),
+        # over New Year: this year's feed never holds December, so refusing would never end
+        (date(2026, 1, 8), date(2025, 12, 28), True),
+        (date(2026, 1, 8), date(2026, 1, 1), True),
+    ],
+)
+def test_an_empty_page_before_the_last_is_a_short_read(
+    tmp_path, monkeypatch, as_of, last_held, written
+):
+    page = _feed_page(1, 6)
+    for row in page["transactions"]:
+        row["date"] = f"{as_of - timedelta(days=2)}T08:00Z"
+    empty = {**_load("transactions_cfb.json"), "pageIndex": 2, "pageCount": 6}
+    _pages(monkeypatch, page, empty)
+    store = _Store()
+    store.assets[("espn_nfl_transactions", f"transactions_{last_held.year}.parquet")] = (
+        _espn_tx(_nfl_tx_day_before(), last_held)
+    )
+    fetch = snap.SURFACES["espn_transactions"].fetch
+    done, failed, partial = _run(
+        "espn_transactions", fetch, tmp_path, as_of=as_of, prior_reader=store.read
+    )
+    assert bool(done) is written
+    assert (failed, partial) == (([], ["nfl"]) if written else (["nfl"], []))
+
+
+def test_a_new_years_feed_without_rows_yet_is_a_quiet_day(tmp_path):
+    empty = _today_tx().clear()
+    jan = date(2027, 1, 1)
+    result = _run("espn_transactions", lambda *_: empty, tmp_path, as_of=jan)
+    assert result == ({}, [], [])
+
+
 def test_an_unreadable_id_does_not_block_the_ledger(tmp_path):
     from sportsdataverse.errors import SchemaDriftWarning
 
@@ -1105,6 +1142,48 @@ def test_a_partial_rerun_never_replaces_a_held_day_even_with_as_many_rows(tmp_pa
         return _futures(TUE)
 
     assert _run("espn_futures", fetch, tmp_path, prior=prior) == ({}, [], [])
+
+
+def test_a_larger_partial_rerun_repairs_a_truncated_day(tmp_path):
+    """One coach came through this morning; the re-run misses one of the rest."""
+    sort = list(snap.SURFACES["espn_futures"].sort_keys)
+    prior = inj.append_snapshot(None, _futures(TUE).head(1), sort)
+
+    def fetch(*_):
+        warnings.warn("espn_futures_snapshot: 1 of 2 fetches failed", stacklevel=1)
+        return _futures(TUE)
+
+    written, failed, partial = _run("espn_futures", fetch, tmp_path, prior=prior)
+    key = "espn_nfl_futures/futures_2026.parquet"
+    assert (written, failed, partial) == ({key: _futures(TUE).height}, [], ["nfl"])
+
+
+@pytest.mark.parametrize(("held", "written"), [(0, True), (1, True), (2, False)])
+def test_depth_charts_missing_teams_fail_the_step_and_keep_a_fuller_day(
+    tmp_path, monkeypatch, held, written
+):
+    def frame(teams):
+        return pl.DataFrame(
+            {"season": [2026] * teams, "as_of_date": [TUE] * teams, "team_id": range(teams)},
+            schema={"season": pl.Int64, "as_of_date": pl.Date, "team_id": pl.Int64},
+        )
+
+    def fetch(*_):
+        warnings.warn("espn_depthcharts_snapshot: 1 of 3 fetches failed", stacklevel=1)
+        return frame(2)
+
+    monkeypatch.setattr(depth, "cast_ids", lambda f: f)
+    monkeypatch.setattr(depth, "SORT_KEYS", ["as_of_date", "team_id"])
+    failed: list[str] = []
+    done = depth.build(
+        ["nfl"],
+        tmp_path,
+        as_of=TUE,
+        fetch=fetch,
+        prior_reader=lambda *_a, **_k: frame(held),
+        failed=failed,
+    )
+    assert (bool(done), failed) == (written, ["nfl"])
 
 
 @pytest.mark.parametrize("stage", [inj, depth])

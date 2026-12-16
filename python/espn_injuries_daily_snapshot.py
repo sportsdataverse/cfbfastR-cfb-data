@@ -47,6 +47,7 @@ import io
 import logging
 import os
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -167,10 +168,20 @@ def read_prior(tag: str, asset: str, *, repo: str = REPO) -> Optional[pl.DataFra
 
     A 404 is "nothing published yet"; any other failure is unknown and raises,
     so a rate limit can never be mistaken for an empty history and silently
-    truncate the time series.
+    truncate the time series. A timeout or a 5xx is tried three times: without the
+    prior asset the league is not written, and most surfaces cannot get the day back.
     """
     url = f"https://github.com/{repo}/releases/download/{tag}/{asset}"
-    resp = requests.get(url, timeout=120)
+    for wait in (5, 15, None):
+        try:
+            # seconds to connect, then without a byte: a dead read must not eat the step
+            resp = requests.get(url, timeout=(10, 45))
+            if resp.status_code < 500 or wait is None:
+                break
+        except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
+            if wait is None:
+                raise
+        time.sleep(wait)
     if resp.status_code == 404:
         return None
     resp.raise_for_status()

@@ -51,8 +51,9 @@ yahoo_transactions  ``yahoo_{league}_transactions``  ``transactions_{season}``  
 Pacing: site-API and Yahoo calls are 1.5s apart (the library default), Core v2 calls
 0.5s (``SDV_PY_ESPN_CORE_DELAY``) except the weekly college coach lists at
 :data:`WEEKLY_CORE_DELAY`. "5+": the transactions pager reads page 2+ only when page 1
-does not reach back to yesterday, which a busy MLB day can trigger, or, after missed days,
-to the last day the ledger holds (the stage passes that day). Each ledger league
+does not reach back to yesterday, or, after missed days, to the last day the ledger holds
+(the stage passes that day). With no ledger yet it reads the whole feed, back to January 1
+(8 pages for MLB on 2026-12-16). Each ledger league
 also reads two to four release assets per day (this season's, the previous one's and, to
 find the last day held, its neighbors').
 
@@ -158,6 +159,9 @@ EVENT_ODDS_DAYS = 7
 #: calendar year, and the NBA's first 2026 row was January 2.
 NEW_FEED_DAYS = 10
 
+#: Rows on a full page of the ESPN transactions feed (the library's page size).
+TRANSACTION_PAGE = 500
+
 #: Yahoo serves transactions per team only. NFL team numbers are 1-30, 33 (BAL), 34 (HOU)
 #: -- 31 and 32 are unused -- and each is also the ESPN team id.
 YAHOO_TRANSACTION_TEAMS: dict[str, tuple[str, ...]] = {
@@ -167,7 +171,7 @@ YAHOO_TRANSACTION_TEAMS: dict[str, tuple[str, ...]] = {
 #: Internal column naming the season asset a row is written to; never published.
 _ASSET_SEASON = "_asset_season"
 
-#: ``(league, as_of)``, plus the last day collected for a ``reads_back`` surface with a gap
+#: ``(league, as_of)``, plus the day to read back to for a ``reads_back`` surface that needs one
 Fetch = Callable[..., pl.DataFrame]
 
 
@@ -189,7 +193,7 @@ class Surface:
     ledger_key: str | None = None
     #: within one ``as_of_date``, the longer text in this column wins (more moves listed)
     ledger_tiebreak: str | None = None
-    #: after missed days, ``fetch`` also takes the last day collected and reads back to it
+    #: after missed days, or with no ledger yet, ``fetch`` also takes the day to read back to
     reads_back: bool = False
     #: months in which zero rows is a broken answer, not a quiet day
     never_empty_months: tuple[int, ...] = ()
@@ -319,21 +323,31 @@ SURFACES: dict[str, Surface] = {
 }
 
 
+def feed_ended(message: str, rows: int | None = None) -> bool:
+    """Whether a warning only says the feed was read to its LAST page before ``since``.
+
+    An empty page before the last one is a short read, not the end. An empty last page gives
+    the same warning, so with ``rows`` (a whole feed's) they must reach into that page.
+    """
+    ran_out = re.search(r"the feed ran out at page (\d+) of (\d+)", message)
+    if not ran_out or int(ran_out[1]) < int(ran_out[2]):
+        return False
+    return rows is None or rows > TRANSACTION_PAGE * (int(ran_out[2]) - 1)
+
+
 def stopped_early(caught: list[warnings.WarningMessage]) -> str | None:
     """The warning that says a ``reads_back`` fetch stopped before the day it had to reach.
 
-    Two warnings do not mean that: an id the library could not read, and a feed that ran
-    out on its LAST page (an empty page before the last is a short read). Any other counts,
-    unknown wording included: refusing a good read costs a red run, accepting a short one
-    loses the days for good.
+    Two warnings do not mean that: an id the library could not read, and :func:`feed_ended`.
+    Any other counts, unknown wording included: refusing a good read costs a red run,
+    accepting a short one leaves a hole.
     """
     for w in caught:
         if not issubclass(w.category, UserWarning) or issubclass(
             w.category, SchemaDriftWarning
         ):
             continue
-        ran_out = re.search(r"the feed ran out at page (\d+) of (\d+)", str(w.message))
-        if ran_out and int(ran_out[1]) >= int(ran_out[2]):
+        if feed_ended(str(w.message)):
             continue
         return str(w.message)
     return None
@@ -476,7 +490,8 @@ def build(
         )
 
     def gap(league: str) -> tuple[date, ...]:
-        """The last day collected, when a ``reads_back`` surface missed days since."""
+        """The day a ``reads_back`` surface must reach: the last one collected if days were
+        missed since, January 1 (as far as the feed goes) if there is no ledger yet."""
         if not surface.reads_back:
             return ()
         tag = surface.tag.format(league=league)
@@ -486,7 +501,7 @@ def build(
             if prior is not None and not prior.is_empty():
                 last = prior["as_of_date"].max()
                 return (last,) if last < as_of - timedelta(days=1) else ()
-        return ()
+        return (date(as_of.year, 1, 1),)
 
     called = False
     for league in leagues:
@@ -509,10 +524,14 @@ def build(
         try:
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
-                today = fetch(league, as_of, *gap(league))
+                reach = gap(league)
+                today = fetch(league, as_of, *reach)
             notes = [
                 str(w.message) for w in caught if issubclass(w.category, UserWarning)
             ]
+            if reach == (date(as_of.year, 1, 1),):
+                # the whole feed was asked for, so its end is the expected answer
+                notes = [note for note in notes if not feed_ended(note, today.height)]
             for note in notes:
                 logger.warning(
                     "%s_partial league=%s %s", surface.name, league, note[:300]

@@ -194,6 +194,10 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   written, since a day cannot be re-taken). Any other zero-row snapshot day is a WARNING, never written,
   and does not fail the step (an empty futures board is a real observation). The injuries and
   depth-chart stages exit 1 for a failed league too.
+- **A new ledger starts with the whole feed.** A page holds 500 rows and the feed runs back to
+  the league's first move of the year (NFL 2,585 rows, NHL 1,681, MLB 3,529 on 2026-12-16), so a league with no ledger reads
+  every page. Earlier years are still there too: the endpoint answers `season=2025` and
+  `dates=20251201-20251231` (not wired).
 - **An early stop is never written.** After missed days the ESPN transactions fetch reads back to
   the last day the ledger holds. If a page fails on the way, writing the rest would stamp today on
   the ledger and the next run would see no gap, losing those days. So nothing is written, and the
@@ -218,9 +222,11 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
 - **Two runs on one UTC day make one day.** The later read wins, except:
   - injuries and depth charts: a player / team the later read does not list keeps the rows held.
     ESPN's lists are not stable within a day (2026-12-16: a later NHL read left out 14 players
-    still on injured reserve), so a day is everyone listed on it;
+    still on injured reserve), so a day is everyone listed on it. The next day starts from that
+    day's own read: whoever came off the list is not carried over;
   - odds: the same for games, and a game that has started since or lists fewer rows keeps the rows
     it had (the slate moves on during the day);
+  - an empty later read never touches the day, in any stage;
   - coaches, futures, Yahoo injuries: the day stays when the later read has fewer rows, unless the
     library warned that the read was partial, in which case the two are merged.
 - **Missing days.** The last step, `python/snapshot_gaps.py`, lists in the job summary every UTC day

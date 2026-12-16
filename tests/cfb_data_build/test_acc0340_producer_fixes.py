@@ -13,6 +13,8 @@ Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data 
   "END OF HALF" over a made field goal.
 * ``acc0340_own_recovery_td_2018.parquet``: the scoring-flag columns of ``play_by_play_2018``
   (2026-12-14) for game 401012295, Georgia vs Tennessee.
+* ``acc0340_blocked_fg_td_2010.parquet``: the same columns of ``play_by_play_2010`` for drive
+  30247200619, Akron's field goal run back for a touchdown and typed "Field Goal Good".
 * ``acc0340_merged_drive_{pbp,schedule}_2025.parquet``: game 401757277, Liberty-UTEP 2025, from the
   same releases and columns as the 2025 pair above.
 * ``acc0340_ranks_2025.parquet``: ``team_id`` and two tied metrics with their released
@@ -128,6 +130,15 @@ def test_an_own_fumble_recovered_for_a_touchdown_is_the_offenses():
     assert row["drive_off_td"].to_list() == [True]
 
 
+def test_a_blocked_kick_returned_for_a_touchdown_is_not_the_kicking_teams():
+    g = pl.read_parquet(_FIX / "acc0340_blocked_fg_td_2010.parquet").with_columns(
+        pl.col("drive.id").alias("drive_id")
+    )
+    assert g.filter(pl.col("fg_made") & pl.col("td_play")).height == 1
+    scored = drive_scoring(g)
+    assert not scored["drive_off_td"].any() and not scored["drive_fg_made"].any()
+
+
 def test_a_pbp_without_the_scoring_flags_scores_from_the_label():
     g = pl.read_parquet(_FIX / "acc0340_own_recovery_td_2018.parquet").with_columns(
         pl.col("drive.id").alias("drive_id")
@@ -181,11 +192,10 @@ def test_a_possession_merged_into_the_other_teams_drive_id_counts_as_a_drive():
     }
     liberty, utep = "2335", "2638"
     assert old[liberty] == (pytest.approx(13 / 9), 9)
-    assert new[liberty] == (
-        pytest.approx(19 / 11),
-        11,
-    )  # 6 more points, on 2 more drives
-    assert new[utep][1] == old[utep][1] == 12  # UTEP's own drives are still its own
+    # 6 more points on 3 more drives: the two field goals and a scoreless possession
+    assert new[liberty] == (pytest.approx(19 / 12), 12)
+    # UTEP's scoreless possession inside a Liberty drive id counts against it too
+    assert (old[utep][1], new[utep][1]) == (12, 13)
 
 
 def test_the_published_drive_columns_move_only_for_those_drives():

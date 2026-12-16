@@ -632,6 +632,7 @@ def _drives(plays: pl.DataFrame, group: str, *, ascending: bool) -> pl.DataFrame
                 own & (pl.col("yards_to_goal") <= _SCORING_OPP_YARDS_TO_GOAL)
             ).any(),
             owned=own.any(),
+            first_down=(pl.col("down") == 1).fill_null(False).any(),
             points=_drive_points(plays),
         )
         .with_columns(
@@ -640,12 +641,12 @@ def _drives(plays: pl.DataFrame, group: str, *, ascending: bool) -> pl.DataFrame
             ).then(pl.min_horizontal("total_gained_yards", "total_available_yards"))
         )
         .with_columns(
-            # points per drive counts the owner's drives, plus a possession that scored
-            # inside a drive id ESPN filed under the other team (a merged id, a few a
-            # season): in both the points and the count. Read from the plays only, since
-            # the label would credit both teams.
+            # points per drive counts the owner's drives, plus the other offense's
+            # possession in a drive id ESPN merged across a change of possession, scored or
+            # not: one with a first-down snap, so a stray two-point try is no drive. Only
+            # when the plays score, since the label would credit both teams.
             scored_drive=pl.col("owned")
-            | (pl.lit(_scores_from_plays(plays)) & (pl.col("points") > 0))
+            | (pl.lit(_scores_from_plays(plays)) & pl.col("first_down"))
         )
         .with_columns(
             _own_yardline=(100 - pl.col("total_available_yards"))

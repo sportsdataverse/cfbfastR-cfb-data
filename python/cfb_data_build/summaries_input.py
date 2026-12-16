@@ -253,18 +253,22 @@ def drive_scoring(df: pl.DataFrame) -> pl.DataFrame | None:
     flag = lambda c: pl.col(c).fill_null(False).cast(pl.Boolean)  # noqa: E731
     # the release flags an offense that recovers its OWN fumble in the end zone as a
     # defensive score (Georgia-Tennessee 2018, drive 4010122952): the play type decides
-    ptype = next((c for c in ("play_type", "type.text") if c in df.columns), None)
-    own = (
-        pl.col(ptype).cast(pl.Utf8).str.contains("(Own)", literal=True).fill_null(False)
-        if ptype
-        else pl.lit(False)
+    ptype = next((c for c in ("type.text", "play_type") if c in df.columns), None)
+    kind = (pl.col(ptype) if ptype else pl.lit(None)).cast(pl.Utf8).fill_null("")
+    own = kind.str.contains("(Own)", literal=True)
+    # a blocked kick run back for a touchdown can be typed "Field Goal Good" with the
+    # kicking team flagged as the scorer (10 CFB plays): nobody on offense scored
+    good_fg = kind == "Field Goal Good"
+    td = flag("td_play")
+    nullified = (
+        flag("penalty_no_play") if "penalty_no_play" in df.columns else pl.lit(False)
     )
     return (
         df.filter(pl.col("drive_id").is_not_null())
         .group_by("drive_id", "pos_team_id")
         .agg(
-            drive_off_td=(flag("td_play") & (flag("offense_score_play") | own)).any(),
-            drive_fg_made=flag("fg_made").any(),
+            drive_off_td=(td & ~good_fg & (flag("offense_score_play") | own)).any(),
+            drive_fg_made=(flag("fg_made") & ~td & ~nullified).any(),
         )
     )
 

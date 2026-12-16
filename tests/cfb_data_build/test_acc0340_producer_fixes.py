@@ -235,6 +235,12 @@ def test_a_fumble_or_kick_touchdown_goes_to_the_team_that_scored(
     assert rows.height and rows["drive_pts"].unique().to_list() == [points]
 
 
+def test_the_summaries_input_reads_the_scoreboard(caplog):
+    """The schedule join renames the home id; a blind check would let wrong play flags stand."""
+    assert "drive_pts" in _plays(2025).columns
+    assert "play flags are not checked" not in caplog.text
+
+
 def test_the_vendored_drive_points_match_the_package():
     """Delete the vendored copy once the locked sportsdataverse ships the module."""
     package = pytest.importorskip("sportsdataverse.football.drive_points")

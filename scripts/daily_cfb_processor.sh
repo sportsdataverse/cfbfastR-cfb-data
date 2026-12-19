@@ -23,7 +23,7 @@
 #                   up side by side, its parquet after both. 1 = upload in the step, one file at
 #                   a time, as before. Either knob at 1 turns the pool off.
 #   CFB_DRY_RUN=1   build only: no --publish/--upload, plus everything CFB_NO_GIT does.
-#   CFB_NO_GIT=1    no git pull/config/commit/push (nor the pin check before the commit), no
+#   CFB_NO_GIT=1    no git config/commit/push (nor the season and commit pin checks), no
 #                   run_summary.R; publishing still happens (a test points gh at a stub).
 #   CFB_DATA_BASE   ABSOLUTE dataset root to build into instead of the repo's cfb/ (a test tree).
 #   CFB_LOG_DIR     where the season logs go (default logs/).
@@ -447,11 +447,20 @@ _sdv_commit_push() {
 }
 
 for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
+  # cron_daily_cfb.sh pulls before syncing the interpreter. A second pull here
+  # can import new code with the old dependencies. Direct callers must also
+  # pull and sync before starting. Recheck after any prior season's push/rebase.
+  if [ "$NO_GIT" != 1 ]; then
+    (cd python && "$PY" -m cfb_data_build.pin_guard) || {
+      echo "::error ::cannot verify the processor pin before season $i. Pull, sync and rerun."
+      rmdir "$RUN_TMP" 2>/dev/null || true
+      exit 1
+    }
+  fi
   LOGFILE="$LOG_DIR/cfbfastR_cfb_data_logfile_${i}.log"
   TMPLOG=$(mktemp "${TMPDIR:-/tmp}/cfbfastR_cfb_data_${i}.XXXXXX.log")
   {
     if [ "$NO_GIT" != 1 ]; then
-      git pull >/dev/null
       git config --local user.email "action@github.com"
       git config --local user.name "Github Action"
     fi

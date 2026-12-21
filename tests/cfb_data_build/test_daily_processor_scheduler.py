@@ -372,6 +372,7 @@ def stub_driver(tmp_path):
         if calls.exists():
             calls.unlink()
         env = {
+            "TMPDIR": tmp_path.as_posix(),
             "CFB_DATA_PY": fake.as_posix(),
             "CFB_DRY_RUN": "0" if publish else "1",
             "CFB_NO_GIT": "1",
@@ -390,9 +391,46 @@ def stub_driver(tmp_path):
             env,
             check=False,
         )
+        assert not list(tmp_path.glob("cfbfastR_cfb_data_run.*"))
         return out.returncode, calls.read_text().splitlines(), out.stdout
 
     return run
+
+
+def test_pin_refusal_removes_only_this_runs_upload_scratch(tmp_path):
+    """A previous season's closed upload queue must not survive a stale pin."""
+    (tmp_path / "python").mkdir()
+    guard = tmp_path / "reject_pin"
+    guard.write_text(
+        """#!/usr/bin/env bash
+set -eu
+[[ "$*" == "-m cfb_data_build.pin_guard" ]] || exit 2
+run=("$TMPDIR"/cfbfastR_cfb_data_run.*)
+other="$TMPDIR/cfbfastR_cfb_data_run.other"
+mkdir "${run[0]}/uploads_2025" "$other"
+touch "${run[0]}/uploads_2025/CLOSED" "${run[0]}/uploads_2025.log" "$other/keep"
+echo "refusing pin with prior uploads"
+exit 1
+""",
+        newline="\n",
+    )
+    guard.chmod(guard.stat().st_mode | stat.S_IEXEC)
+    out = _bash(
+        f"cd {shlex.quote(tmp_path.as_posix())} && bash {shlex.quote(PROCESSOR.as_posix())} -s 2026",
+        {
+            "TMPDIR": tmp_path.as_posix(),
+            "CFB_DATA_PY": guard.as_posix(),
+            "CFB_NO_GIT": "0",
+            "CFB_DRY_RUN": "0",
+        },
+        check=False,
+    )
+    assert out.returncode == 1
+    assert "refusing pin with prior uploads" in out.stdout
+    assert "cannot verify the processor pin before season 2026" in out.stdout
+    other = tmp_path / "cfbfastR_cfb_data_run.other"
+    assert (other / "keep").exists()
+    assert list(tmp_path.glob("cfbfastR_cfb_data_run.*")) == [other]
 
 
 def _step_of(call: str) -> str:

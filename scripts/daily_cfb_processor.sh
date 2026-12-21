@@ -389,7 +389,9 @@ mkdir -p "$LOG_DIR"
 ANY_FAILED=0
 # per-run scratch for the verdicts the tee'd season block hands back (a shared /tmp name would
 # collide with a second build on the same box)
-RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cfbfastR_cfb_data_run.XXXXXX")
+RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cfbfastR_cfb_data_run.XXXXXX") || exit 1
+# A later season's pin check can stop the run with earlier upload queues still here.
+trap 'rm -rf -- "$RUN_TMP"' EXIT
 
 # Commit + push, surviving a remote that moved while the build was running.
 #
@@ -453,7 +455,6 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
   if [ "$NO_GIT" != 1 ]; then
     (cd python && "$PY" -m cfb_data_build.pin_guard) || {
       echo "::error ::cannot verify the processor pin before season $i. Pull, sync and rerun."
-      rmdir "$RUN_TMP" 2>/dev/null || true
       exit 1
     }
   fi
@@ -561,7 +562,6 @@ done
 } 2>&1 | tee -a "$LOG_DIR/cfbfastR_cfb_data_logfile_${END_YEAR}.log"
 # the tee pipeline ran the block in a subshell: read its verdict back
 CAREERS_RC=$(sed 's/CAREERS_RC=//' "$RUN_TMP/rc_careers" 2>/dev/null)
-rm -rf "$RUN_TMP"
 if [ "${CAREERS_RC:-1}" != "0" ]; then
   echo "::error ::coach_careers build/publish exited with code ${CAREERS_RC:-?}"
   ANY_FAILED=1

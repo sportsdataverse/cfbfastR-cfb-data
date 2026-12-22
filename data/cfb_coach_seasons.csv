@@ -1323,7 +1323,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2013,Garrick McGee,UAB,Conference USA,12,2,10,true
 2013,George O'Leary,UCF,American Athletic,13,12,1,true
 2013,Jim Mora,UCLA,Pac-12,13,10,3,true
-2013,Paul Pasqualoni,UConn,American Athletic,4,0,4,true
+2013,Paul Pasqualoni,UConn,American Athletic,4,0,4,false
 2013,Todd Berry,UL Monroe,Sun Belt,12,6,6,true
 2013,Bobby Hauck,UNLV,Mountain West,13,7,6,true
 2013,Clay Helton,USC,Pac-12,1,1,0,false
@@ -1638,7 +1638,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2016,Chris Creighton,Eastern Michigan,Mid-American,13,7,6,true
 2016,Jim McElwain,Florida,SEC,13,9,4,true
 2016,Charlie Partridge,Florida Atlantic,Conference USA,12,3,9,true
-2016,Ron Turner,Florida International,Conference USA,4,0,4,true
+2016,Ron Turner,Florida International,Conference USA,4,0,4,false
 2016,Jimbo Fisher,Florida State,ACC,13,10,3,true
 2016,Eric Kiesau,Fresno State,Mountain West,4,0,4,false
 2016,Tim DeRuyter,Fresno State,Mountain West,8,1,7,false

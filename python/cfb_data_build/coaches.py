@@ -13,10 +13,15 @@ who led at least 80% of the school's counted games owns it, and a split
 season with no clear majority is left unattributed rather than credited to
 either.
 
-``school`` is the CFBD school name, which equals the ESPN ``location`` the
-schedule master carries as ``home_location`` / ``away_location`` (all 137
-schools of the vendored roster match exactly), so the school -> ESPN team id
-map is a join against the season's schedule.
+``school`` is the CFBD school name, which is the ESPN ``location`` the schedule
+master carries as ``home_location`` / ``away_location`` TODAY. CFBD uses it for
+every season; the master keeps each season's own spelling (San Jose State,
+Louisiana Monroe, Connecticut, Florida Intl, Southern Mississippi, UT San
+Antonio, Appalachian State), so :func:`school_team_ids` matches a school on any
+name its ESPN team id has carried in any season.
+
+CFBD can leave an interim coach out, which makes a coach fired in September the
+school's only one; :data:`PART_SEASON` names the seasons to leave unattributed.
 
 Refresh (a new season, or a correction) reads the CFBD ``/coaches`` endpoint::
 
@@ -44,6 +49,8 @@ COACH_SEASONS_CSV = (
 CFBD_COACHES = "https://api.collegefootballdata.com/coaches"
 #: a coach owns a school-season when they led at least this share of its games
 CLEAN_ATTRIBUTION_SHARE = 0.8
+#: (season, CFBD school) whose only listed coach led 4 of 12 games; the interim is missing
+PART_SEASON = {(2013, "UConn"), (2016, "Florida International")}
 COACH_SCHEMA: dict[str, type[pl.DataType]] = {
     "season": pl.Int64,
     "coach": pl.Utf8,
@@ -93,18 +100,40 @@ def load_coach_seasons(path: str | Path = COACH_SEASONS_CSV) -> pl.DataFrame:
 
 
 def school_team_ids(schedule: str | Path, season: int) -> pl.DataFrame:
-    """``(team_id, school)`` for one season from the schedule master's home and away sides."""
-    lf = pl.scan_parquet(str(schedule)).filter(pl.col("season") == int(season))
-    sides = [
-        lf.select(
-            pl.col(f"{side}_id").cast(pl.Int64, strict=False).alias("team_id"),
-            pl.col(f"{side}_location").cast(pl.Utf8).alias("school"),
+    """``(team_id, school)``: every name of each team that plays in ``season``.
+
+    One row per name the schedule master has ever paired with the team id, the
+    season's own name first. A name never points at two teams: the season's own
+    use of a name wins, a name from another season is used only if exactly one
+    team id has ever carried it, and a name two teams share within the season
+    is left out.
+    """
+    lf = pl.scan_parquet(str(schedule))
+    names = (
+        pl.concat(
+            [
+                lf.select(
+                    pl.col("season").cast(pl.Int64),
+                    pl.col(f"{side}_id").cast(pl.Int64, strict=False).alias("team_id"),
+                    pl.col(f"{side}_location").cast(pl.Utf8).alias("school"),
+                )
+                for side in ("home", "away")
+            ]
         )
-        for side in ("home", "away")
-    ]
-    return (
-        pl.concat(sides).drop_nulls().unique(subset=["team_id"], keep="first").collect()
+        .drop_nulls()
+        .unique()
+        .collect()
     )
+    now = names.filter(pl.col("season") == int(season)).select("team_id", "school")
+    other = (
+        names.select("team_id", "school")
+        .unique()
+        .filter(pl.len().over("school") == 1)
+        .join(now, on="team_id", how="semi")
+        .join(now, on="school", how="anti")
+    )
+    now = now.filter(pl.len().over("school") == 1)
+    return pl.concat([now.sort("team_id", "school"), other.sort("team_id", "school")])
 
 
 def team_coaches(
@@ -113,8 +142,8 @@ def team_coaches(
     """``(season, team_id, coach)`` for every cleanly attributed school-season.
 
     A school with two coaches in the roster for the season (neither clean) is
-    absent, and so are schools the schedule does not name; the tendencies
-    build then simply has no coach row for that team.
+    absent, and so are schools the schedule never names, which are printed: a
+    team that did not play, or a spelling no season of the schedule carries.
     """
     roster = load_coach_seasons() if roster is None else roster
     rows = roster.filter(
@@ -124,10 +153,14 @@ def team_coaches(
         return pl.DataFrame(schema=TEAM_COACH_SCHEMA)
     ids = school_team_ids(schedule, season)
     assert rows.schema["school"] == ids.schema["school"]
+    missed = rows.join(ids, on="school", how="anti")["school"].sort().to_list()
+    if missed:
+        print(f"  coaches {season}: no team in the schedule for {missed}")
     out = (
-        rows.join(ids, on="school", how="inner")
+        # ids order (the season's own name first) decides if a roster names a team twice
+        ids.join(rows, on="school", how="inner", maintain_order="left")
         .select("season", "team_id", "coach")
-        .unique(subset=["season", "team_id"], keep="first")
+        .unique(subset=["season", "team_id"], keep="first", maintain_order=True)
     )
     return out.cast(TEAM_COACH_SCHEMA)  # type: ignore[arg-type]
 
@@ -182,8 +215,9 @@ def coach_rows_from_cfbd(payload: list[dict[str, Any]], season: int) -> pl.DataF
         .then(True)
         .otherwise((total > 0) & (share >= CLEAN_ATTRIBUTION_SHARE))
     )
+    part = [school for year, school in PART_SEASON if year == int(season)]
     return (
-        df.with_columns(clean_attribution=clean)
+        df.with_columns(clean_attribution=clean & ~pl.col("school").is_in(part))
         .select(list(COACH_SCHEMA))
         .cast(COACH_SCHEMA)  # type: ignore[arg-type]
         .sort(["school", "coach"])

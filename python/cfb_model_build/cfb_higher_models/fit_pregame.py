@@ -185,6 +185,24 @@ def walk_forward_fit(frame: pl.DataFrame, *, min_train: int = 2, rating: str = _
     )
 
 
+def fitted_ratings_engine(train: pl.DataFrame) -> str | None:
+    """Return the observed engine only when every selected team-rating agrees."""
+    marker_columns = ("_ratings_engine_home_metadata", "_ratings_engine_away_metadata")
+    if train.is_empty() or any(c not in train.columns for c in marker_columns):
+        return None
+    markers = pl.concat([train[c] for c in marker_columns])
+    known = (
+        markers.filter(markers.is_not_null() & (markers.str.strip_chars() != ""))
+        .unique()
+        .to_list()
+    )
+    if len(known) > 1:
+        raise ValueError(f"cannot ship a mixed ratings-engine fit: {sorted(known)}")
+    if not known or markers.null_count() or (markers.str.strip_chars() == "").any():
+        return None
+    return known[0]
+
+
 def fit_for_ship(
     frame: pl.DataFrame, holdout: list[int], rating: str = _RATING
 ) -> PregameFit:
@@ -309,6 +327,7 @@ def main(
     out_json = asdict(final) | {
         "holdout_seasons": holdout,
         "adj_net_sd": float(np.std(adj_net, ddof=1)),
+        "ratings_engine": fitted_ratings_engine(train),
         "sportsdataverse_sha": _sdv_sha(),
     }
     if holdout:

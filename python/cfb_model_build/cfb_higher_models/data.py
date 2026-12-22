@@ -97,13 +97,22 @@ def load_ratings(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     the surface never does. Prefixed ``rt_`` here so the collision is
     impossible to make by accident.
     """
-    key = _CACHE / f"ratings_{min(seasons)}_{max(seasons)}.parquet"
+    # v2 preserves the source marker; v1 stripped it even when present.
+    season_key = "-".join(map(str, sorted(set(seasons))))
+    key = _CACHE / f"ratings_v2_{season_key}.parquet"
     if cache and key.exists():
-        return pl.read_parquet(key)
+        cached = pl.read_parquet(key)
+        if cached.schema.get("ratings_engine") == pl.String:
+            return cached
     from sportsdataverse.cfb import load_cfb_ratings_weekly
 
     df = _as_polars(load_cfb_ratings_weekly(seasons))
-    keys = {"team_id", "season", "through_week"}
+    keys = {"team_id", "season", "through_week", "ratings_engine"}
+    marker = (
+        pl.col("ratings_engine").cast(pl.String)
+        if "ratings_engine" in df.columns
+        else pl.lit(None, dtype=pl.String).alias("ratings_engine")
+    )
     df = df.select(
         *[pl.col(c) for c in ("team_id", "season", "through_week")],
         *[
@@ -111,6 +120,7 @@ def load_ratings(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
             for c, dt in zip(df.columns, df.dtypes)
             if c not in keys and dt.is_numeric() and not c.endswith("_rank")
         ],
+        marker,
     )
     if cache:
         key.parent.mkdir(parents=True, exist_ok=True)
@@ -250,8 +260,13 @@ def build_game_frame(
     # Carry BOTH rating systems (see load_ratings): the shipped closed form is
     # only meaningful on rt_adj_net, while the spine's efficiency detail lives
     # in the summaries. A head may use either or both.
+    ratings = load_ratings(seasons, cache=cache)
+    if "ratings_engine" not in ratings.columns:
+        ratings = ratings.with_columns(
+            pl.lit(None, dtype=pl.String).alias("ratings_engine")
+        )
     weekly = weekly.join(
-        load_ratings(seasons, cache=cache).with_columns(
+        ratings.with_columns(
             pl.col("team_id").cast(pl.Int64),
             pl.col("season").cast(pl.Int64),
             pl.col("through_week").cast(pl.Int64),
@@ -281,6 +296,7 @@ def build_game_frame(
         pl.col("season").cast(pl.Int64),
         pl.col("through_week").cast(pl.Int64),
         *[pl.col(c).cast(pl.Float64) for c in feats],
+        pl.col("ratings_engine"),
     )
     # Rest is derived BEFORE the select, on the full games frame -- the select
     # below drops the kickoff date, and add_rest needs it. Getting this order
@@ -330,7 +346,12 @@ def build_game_frame(
 
     for side in ("home", "away"):
         side_w = w.rename({c: f"{c}_{side}" for c in feats}).rename(
-            {"team_id": f"_tid_{side}", "through_week": "_asof"}
+            {
+                "team_id": f"_tid_{side}",
+                "through_week": "_asof",
+                # Not suffixed _home/_away: paired_features must stay numeric.
+                "ratings_engine": f"_ratings_engine_{side}_metadata",
+            }
         )
         g = g.join(
             side_w,

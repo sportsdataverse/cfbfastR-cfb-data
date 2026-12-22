@@ -127,6 +127,11 @@ def test_every_surface_maps_to_its_tag_asset_and_shape():
         "espn_coaches": ("espn_nfl_coaches", "coaches_2026.parquet", False),
         "espn_futures": ("espn_nfl_futures", "futures_2026.parquet", False),
         "espn_event_odds": ("espn_nfl_event_odds", "event_odds_2026.parquet", False),
+        "espn_team_power_index": (
+            "espn_nfl_team_power_index",
+            "team_power_index_2026.parquet",
+            False,
+        ),
         "yahoo_injuries": ("yahoo_nfl_injuries", "injuries_2026.parquet", False),
         "yahoo_odds": ("yahoo_nfl_odds", "odds_2026.parquet", False),
         "yahoo_transactions": (

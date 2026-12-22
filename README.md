@@ -166,6 +166,7 @@ the current season so far.
 | Coaches | `espn_<league>_coaches` | cfb, mbb, wbb, nfl, nba, wnba, mlb, nhl |
 | Futures | `espn_<league>_futures` | cfb, mbb, nfl, nba, wnba, mlb, nhl |
 | Event odds | `espn_<league>_event_odds` | cfb, mbb, wbb, nfl, nba, nhl |
+| Team power index (ESPN FPI and BPI) | `espn_<league>_team_power_index` | nfl, nba, wnba, mbb, wbb; not published yet |
 | Yahoo | `yahoo_nfl_injuries`, `yahoo_nfl_odds`, `yahoo_nfl_transactions`, `yahoo_nba_odds` | nfl, nba |
 
 ### Two play-by-play lines

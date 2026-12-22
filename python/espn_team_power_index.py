@@ -135,6 +135,33 @@ def flatten(payload: dict[str, Any], *, league: str, as_of: date) -> pl.DataFram
     ).select(*(pl.col(c).cast(t) for c, t in IDENTITY.items()), *metrics)
 
 
+def _one_row_per_team(listed: pl.DataFrame) -> pl.DataFrame:
+    """``listed`` with a team's repeated rows cut to the one with the most games, the first on a tie.
+
+    ESPN's finished NBA 2017 table lists every team twice: once with a 6 to 8 game record and
+    once with the 82-game one, the ratings the same.
+    """
+    record = [pl.col(c).fill_null(0) for c in ("numwins", "numlosses", "numties") if c in listed.columns]
+    if not record:
+        return listed.unique("team_id", keep="first", maintain_order=True)
+    games = pl.sum_horizontal(record)
+    fullest = listed.sort(games, descending=True, maintain_order=True).unique("team_id", keep="first")
+    order = listed.select("team_id").unique(keep="first", maintain_order=True)
+    return order.join(fullest, on="team_id", how="left", maintain_order="left").select(listed.columns)
+
+
+def _league_ranks_only(frame: pl.DataFrame, league: str, teams: int) -> pl.DataFrame:
+    """``frame`` with a rank column that does not rank this league's teams set to null.
+
+    ESPN's NBA 2017 to 2020 tables carry a ``bpirank`` that runs into the tens of thousands.
+    Twice the team count is the limit, so a table missing a few teams keeps its real ranks.
+    """
+    odd = [c for c in frame.columns if c.endswith("rank") and (frame[c].max() or 0) > 2 * teams]
+    if odd:
+        logger.warning("power_index_ranks_dropped league=%s season=%s columns=%s", league, frame["season"][0], odd)
+    return frame.with_columns(pl.lit(None, dtype=pl.Float64).alias(c) for c in odd)
+
+
 def team_power_index(
     league: str,
     as_of: date,
@@ -171,15 +198,18 @@ def team_power_index(
             paging = payload.get("pagination") or {}
             last, count = int(paging.get("pages") or 1), paging.get("count")
         number += 1
-    frame = pl.concat(pages, how="diagonal_relaxed").unique("team_id", keep="first", maintain_order=True)
+    frame = _one_row_per_team(pl.concat(pages, how="diagonal_relaxed"))
     if frame.is_empty():
         if season is not None:
             raise ValueError(f"ESPN has no {league} power index for {season}")
         return frame
+    # ESPN counts a team it lists twice twice; one that only slid onto the next page still leaves a gap
+    twice = sum(page.height - page["team_id"].n_unique() for page in pages)
     if count is None:
         warnings.warn(f"{league} power index: no team count to check", UserWarning, stacklevel=2)
-    elif frame.height < int(count):
+    elif frame.height + twice < int(count):
         warnings.warn(f"{league} power index: {frame.height} of {count} teams", UserWarning, stacklevel=2)
+    frame = _league_ranks_only(frame, league, max(frame.height, int(count or 0)))
     metrics = frame.columns[len(IDENTITY) :]
     logger.info(
         "power_index_read league=%s season=%s last_updated=%s teams=%s metrics=%s empty=%s",

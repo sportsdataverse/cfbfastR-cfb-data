@@ -81,6 +81,44 @@ def test_fewer_teams_than_espn_counts_is_warned():
         assert _read(_payload()).height == 25
 
 
+def _nba_2017() -> dict:
+    """ESPN's NBA 2017 answer (``fpi_nba_2017.json``): 60 entries for 30 teams."""
+    return json.loads(CAPTURE.with_name("fpi_nba_2017.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_a_team_listed_twice_keeps_the_entry_with_the_full_record(flip):
+    """Every NBA 2017 team is listed with a 6 to 8 game record and again with its 82-game one."""
+    payload = _nba_2017()
+    if flip:  # the order of the two entries must not matter
+        payload["teams"].reverse()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # 60 counted and 60 read: a warning would mark the league partial
+        frame = _read(payload, season=2017)
+    assert (frame.height, frame["team_id"].n_unique(), payload["pagination"]["count"]) == (30, 30, 60)
+    assert (frame["numwins"] + frame["numlosses"]).unique().to_list() == [82.0]
+    warriors = frame.row(by_predicate=pl.col("team_abbreviation") == "GS", named=True)
+    assert (warriors["numwins"], warriors["numlosses"], warriors["bpi"]) == (67.0, 15.0, 10.976)
+
+
+def test_a_rank_past_the_league_is_dropped_and_a_real_one_kept(caplog):
+    """``bpirank`` runs to 54,429 in ESPN's NBA 2017 table; NBA 2024's is 1 to 30."""
+    frame = _read(_nba_2017(), season=2017)
+    assert frame["bpirank"].null_count() == 30 and frame.schema["bpirank"] == pl.Float64
+    assert "power_index_ranks_dropped league=nba season=2017 columns=['bpirank']" in caplog.text
+    assert frame["bpi"].null_count() == 0
+    assert _read(_whole())["bpirank"].null_count() == 0
+
+
+def test_a_team_lost_between_two_pages_is_still_warned():
+    """One team on both pages and another on neither: 25 entries read, 24 teams."""
+    pages = [_whole(), _whole()]
+    pages[0]["teams"], pages[1]["teams"] = pages[0]["teams"][:13], pages[1]["teams"][12:24]
+    pages[0]["pagination"].update(count=25, pages=2)
+    with pytest.warns(UserWarning, match="nba power index: 24 of 25 teams"):
+        assert power.team_power_index("nba", TUE, get=lambda **kw: pages[kw["page"] - 1], sleep=lambda _s: None).height == 24
+
+
 def test_every_page_is_read_and_a_repeated_team_is_kept_once():
     """The capture cut into two pages that overlap by one team."""
     pages = [_whole(), _whole()]

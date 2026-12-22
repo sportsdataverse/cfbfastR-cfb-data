@@ -22,6 +22,11 @@ def main(argv=None) -> int:
             s.add_argument("--out-dir", default="artifacts/higher_models")
         if name == "fit-pregame":
             s.add_argument(
+                "--gop-only",
+                action="store_true",
+                help="fit just the GOP candidate from an existing, immutable fit cache",
+            )
+            s.add_argument(
                 "--holdout",
                 nargs="*",
                 type=int,
@@ -64,7 +69,7 @@ def main(argv=None) -> int:
     if args.cmd == "fit-pregame":
         from .fit_pregame import main as run
 
-        return run(args.seasons, args.out_dir, args.holdout)
+        return run(args.seasons, args.out_dir, args.holdout, gop_only=args.gop_only)
     if args.cmd == "hierarchical":
         from .hierarchical import run as run_hier
 

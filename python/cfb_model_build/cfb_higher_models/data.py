@@ -64,9 +64,19 @@ def _as_polars(df) -> pl.DataFrame:
     return df if isinstance(df, pl.DataFrame) else pl.from_pandas(df)
 
 
+def _snapshot_paths(seasons: list[int]) -> tuple[Path, Path, Path]:
+    span = f"{min(seasons)}_{max(seasons)}"
+    season_key = "-".join(map(str, sorted(set(seasons))))
+    return (
+        _CACHE / f"weekly_{span}.parquet",
+        _CACHE / f"games_{span}.parquet",
+        _CACHE / f"ratings_v2_{season_key}.parquet",
+    )
+
+
 def load_weekly(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     """Team-week as-of features, cached to parquet (the release fetch is slow)."""
-    key = _CACHE / f"weekly_{min(seasons)}_{max(seasons)}.parquet"
+    key, _, _ = _snapshot_paths(seasons)
     if cache and key.exists():
         return pl.read_parquet(key)
     from sportsdataverse.cfb import load_cfb_team_summaries_weekly
@@ -99,8 +109,7 @@ def load_ratings(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     impossible to make by accident.
     """
     # v2 preserves the source marker; v1 stripped it even when present.
-    season_key = "-".join(map(str, sorted(set(seasons))))
-    key = _CACHE / f"ratings_v2_{season_key}.parquet"
+    _, _, key = _snapshot_paths(seasons)
     if cache and key.exists():
         try:
             cached = pl.read_parquet(key)
@@ -145,7 +154,7 @@ def load_ratings(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
 
 def load_games(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     """Completed games with scores, one row per game."""
-    key = _CACHE / f"games_{min(seasons)}_{max(seasons)}.parquet"
+    _, key, _ = _snapshot_paths(seasons)
     if cache and key.exists():
         return pl.read_parquet(key)
     from sportsdataverse.cfb import load_cfb_schedule
@@ -252,6 +261,7 @@ def build_game_frame(
     enrich: bool = False,
     blend_k: float = 4.0,
     cache: bool = True,
+    snapshot_only: bool = False,
     verbose: bool = True,
 ) -> pl.DataFrame:
     """One row per game with STRICTLY as-of features for both teams.
@@ -260,6 +270,10 @@ def build_game_frame(
     earlier are dropped -- week 1 has no prior week, and week 2 rests on a
     single game of data (measured MAE 20.98 for weeks 2-4 vs 12.98 for 13+),
     so early weeks are noise that a caller should opt into knowingly.
+
+    For a holdout comparison set snapshot_only=True and point CFB_HM_CACHE
+    at the original fit's dedicated directory. Never fetch or refresh any
+    input in that mode, including ratings whose engine is unknown.
 
     Returns columns: game_id, season, week, neutral_site, home/away ids,
     ``{feat}_home`` / ``{feat}_away`` for every feature, and the three targets
@@ -270,12 +284,16 @@ def build_game_frame(
             everything (which is what a silent key-namespace mismatch looks
             like -- see the home/pos_team namespace bug in cfb_ratings).
     """
-    weekly = load_weekly(seasons, cache=cache)
-    games = load_games(seasons, cache=cache)
-    # Carry BOTH rating systems (see load_ratings): the shipped closed form is
-    # only meaningful on rt_adj_net, while the spine's efficiency detail lives
-    # in the summaries. A head may use either or both.
-    ratings = load_ratings(seasons, cache=cache)
+    if snapshot_only:
+        if not cache:
+            raise ValueError("snapshot_only requires the fit's cache")
+        weekly, games, ratings = (
+            pl.read_parquet(path) for path in _snapshot_paths(seasons)
+        )
+    else:
+        weekly = load_weekly(seasons, cache=cache)
+        games = load_games(seasons, cache=cache)
+        ratings = load_ratings(seasons, cache=cache)
     if "ratings_engine" not in ratings.columns:
         ratings = ratings.with_columns(
             pl.lit(None, dtype=pl.String).alias("ratings_engine")

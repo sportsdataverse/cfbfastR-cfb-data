@@ -1,7 +1,11 @@
 """Near-holdout 2024-25: GOP sdv.ts constants today (48.459 / 2.711 / 17.1697) vs the refit (gop_net_adj_epa),
 both flat on the republished net_adj_epa. Paired 2,000-game bootstrap, seed 0.
 
-Run from python/ with CFB_HM_CACHE pointing at the fit's (fresh) cache:
+Run from python/ with CFB_HM_CACHE pointing at the fit's dedicated 2014-25 cache.
+Keep that directory unchanged between fitting and scoring. Missing inputs fail closed.
+If mixed engine markers prevented the combined fit, rerun fit-pregame with the
+same seasons and holdout plus --gop-only and use its gop_pregame_fit.json here.
+
   python -m cfb_model_build.cfb_higher_models.gop_holdout_compare ../models/pregame_fit.json
 """
 
@@ -13,10 +17,23 @@ import numpy as np
 import polars as pl
 
 from cfb_model_build.cfb_higher_models.data import build_game_frame
+from cfb_model_build.cfb_higher_models.fit_pregame import gop_frame_digest
 
-fit = json.load(open(sys.argv[1]))["gop_net_adj_epa"]
+with open(sys.argv[1], encoding="utf-8") as source:
+    candidate = json.load(source)
+fit = candidate["gop_net_adj_epa"]
+if sorted(candidate["holdout_seasons"]) != [2024, 2025] or set(fit["seasons"]) & {
+    2024,
+    2025,
+}:
+    raise ValueError("The comparison requires 2024 and 2025 to be held out")
 seasons = list(range(2014, 2026))
-ho = build_game_frame(seasons).filter(pl.col("season").is_in([2024, 2025]))
+frame = build_game_frame(seasons, snapshot_only=True)
+if "gop_frame_sha256" in candidate and candidate[
+    "gop_frame_sha256"
+] != gop_frame_digest(frame):
+    raise ValueError("The cached games do not match the GOP fit")
+ho = frame.filter(pl.col("season").is_in([2024, 2025]))
 ho = ho.drop_nulls(["net_adj_epa_home", "net_adj_epa_away"])
 diff = (ho["net_adj_epa_home"] - ho["net_adj_epa_away"]).to_numpy()
 neutral = ho["neutral_site"].to_numpy().astype(bool)

@@ -28,6 +28,7 @@ by sdv-py ``CFB_CONSTANTS`` and GOP ``sdv.ts`` (see ``models/REGISTRY.md``).
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -273,15 +274,54 @@ def _report(label: str, pred: np.ndarray, frame: pl.DataFrame, sd) -> str:
     )
 
 
+def gop_frame_digest(frame: pl.DataFrame) -> str:
+    """Bind a candidate to its exact games, GOP predictors and outcomes."""
+    inputs = frame.select(
+        "game_id",
+        "season",
+        "net_adj_epa_home",
+        "net_adj_epa_away",
+        "neutral_site",
+        "margin",
+        "home_won",
+    ).sort("season", "game_id")
+    return hashlib.sha256(inputs.write_json().encode("utf-8")).hexdigest()
+
+
+def _gop_record(fit: PregameFit) -> dict:
+    return {
+        k: getattr(fit, k)
+        for k in ("net_points_scale", "hfa_points", "margin_sd", "n_train", "seasons")
+    }
+
+
 def main(
     seasons: list[int] | None = None,
     out_dir: str = "artifacts/higher_models",
     holdout: list[int] | None = None,
+    *,
+    gop_only: bool = False,
 ) -> int:
-    from sportsdataverse.cfb.cfb_prediction_constants import get_constants
-
     seasons = seasons or list(range(2016, 2026))
     holdout = sorted(holdout or [])
+    if gop_only:
+        # A refused mixed-engine fit still populated the cache. GOP uses
+        # summaries for the rating, but needs those same games for comparison.
+        frame = build_game_frame(seasons, snapshot_only=True)
+        candidate = fit_for_ship(frame, holdout, rating="net_adj_epa")
+        out = Path(out_dir) / "gop_pregame_fit.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "holdout_seasons": holdout,
+            "gop_net_adj_epa": _gop_record(candidate),
+            "gop_frame_sha256": gop_frame_digest(frame),
+        }
+        out.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        print(f"wrote {out}")
+        return 0
+
+    from sportsdataverse.cfb.cfb_prediction_constants import get_constants
+
     frame = build_game_frame(seasons)
     print(f"as-of frame: {frame.height} games, seasons {min(seasons)}-{max(seasons)}\n")
 
@@ -345,10 +385,8 @@ def main(
     # GOP's sdv.ts: the FLAT form on the summaries' net_adj_epa. Its own fit,
     # scored against the shipped slope applied to that rating (what sdv.ts runs).
     gop = fit_for_ship(frame, holdout, rating="net_adj_epa")
-    out_json["gop_net_adj_epa"] = {
-        k: getattr(gop, k)
-        for k in ("net_points_scale", "hfa_points", "margin_sd", "n_train", "seasons")
-    }
+    out_json["gop_net_adj_epa"] = _gop_record(gop)
+    out_json["gop_frame_sha256"] = gop_frame_digest(frame)
     print(
         f"\nGOP arm (flat, net_adj_epa): scale {gop.net_points_scale:.4f} "
         f"hfa {gop.hfa_points:.4f} margin_sd {gop.margin_sd:.4f}"

@@ -137,6 +137,7 @@ def test_pregame_main_writes_selected_provenance(monkeypatch, tmp_path):
                 {
                     "season": season,
                     "week": 3,
+                    "game_id": season * 100 + game,
                     "neutral_site": bool(game % 2),
                     "rt_adj_net_home": 0.1 * game,
                     "rt_adj_net_away": 0.2,
@@ -254,3 +255,56 @@ def test_preserve_real_2024_fit_across_cache_upgrade(monkeypatch, tmp_path):
     assert fit_pregame.fit_for_ship(tagged, []) == fit_pregame.fit_for_ship(legacy, [])
     assert data.load_ratings([2024]).height == ratings.height
     assert calls == [[2024]]
+
+
+def test_gop_candidate_uses_frozen_games_without_a_combined_fit(monkeypatch, tmp_path):
+    import json
+
+    root = Path(__file__).resolve().parents[1] / "cfb"
+    seasons = [2023, 2024]
+
+    def read(family):
+        return pl.concat(
+            [
+                pl.read_parquet(
+                    root / family / "parquet" / f"{family}_{season}.parquet"
+                )
+                for season in seasons
+            ],
+            how="diagonal_relaxed",
+        )
+
+    monkeypatch.setattr(data, "_CACHE", tmp_path)
+    weekly, games, ratings = data._snapshot_paths(seasons)
+    read("cfb_team_summaries_weekly").write_parquet(weekly)
+    read("cfb_schedules").drop_nulls(["home_points", "away_points"]).write_parquet(
+        games
+    )
+    calls = _loader(
+        monkeypatch, read("cfb_ratings_weekly").drop("ratings_engine", strict=False)
+    )
+    frame = data.build_game_frame(seasons)
+    assert fit_pregame.fitted_ratings_engine(frame) is None
+    pinned = data.build_game_frame(seasons, snapshot_only=True)
+    assert pinned.equals(frame)
+    assert calls == [seasons]
+    reference = fit_pregame.fit_for_ship(frame, [2024], rating="net_adj_epa")
+
+    # Only the provenance changes. The captured coverage and numeric inputs stay fixed.
+    pl.read_parquet(ratings).with_columns(
+        pl.col("through_week").cast(pl.String).alias("ratings_engine")
+    ).write_parquet(ratings)
+    mixed = data.build_game_frame(seasons, snapshot_only=True)
+    with pytest.raises(ValueError, match="mixed"):
+        fit_pregame.fitted_ratings_engine(mixed.filter(pl.col("season") == 2023))
+    assert fit_pregame.main(seasons, str(tmp_path), [2024], gop_only=True) == 0
+    record = json.loads((tmp_path / "gop_pregame_fit.json").read_text())
+    assert record["gop_net_adj_epa"] == fit_pregame._gop_record(reference)
+    assert record["holdout_seasons"] == [2024]
+    assert record["gop_frame_sha256"] == fit_pregame.gop_frame_digest(frame)
+    assert record["gop_frame_sha256"] != fit_pregame.gop_frame_digest(frame.slice(1))
+    assert not (tmp_path / "pregame_fit.json").exists()
+    ratings.unlink()
+    with pytest.raises(FileNotFoundError):
+        data.build_game_frame(seasons, snapshot_only=True)
+    assert calls == [seasons]

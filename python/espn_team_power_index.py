@@ -28,7 +28,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import polars as pl
-from sportsdataverse._common_espn_parsers import parse_fpi
+from sportsdataverse.errors import AssetFetchError, NoDataError
 
 #: Leagues with a power index and no other published table of it.
 LEAGUES: tuple[str, ...] = ("nfl", "nba", "wnba", "mbb", "wbb")
@@ -70,27 +70,60 @@ def _stamp(value: Any) -> datetime | None:
         return None
 
 
+def _numbers_only(payload: dict[str, Any], league: str) -> dict[str, Any]:
+    """The payload with every metric value a number or null; text is dropped and warned about.
+
+    Done before the parse because one text value among numbers makes ``parse_fpi`` raise,
+    which would cost the league a day that cannot be re-taken.
+    """
+    names = {c.get("name"): c.get("names") or [] for c in payload.get("categories") or []}
+    lost: set[str] = set()
+    teams = []
+    for team in payload.get("teams") or []:
+        blocks = []
+        for block in team.get("categories") or []:
+            labels = block.get("names") or names.get(block.get("name")) or []
+            values = []
+            for n, value in enumerate(block.get("values") or []):
+                try:
+                    values.append(None if value is None else float(value))
+                except (TypeError, ValueError):
+                    values.append(None)
+                    lost.add(str(labels[n]) if n < len(labels) else f"{block.get('name')}[{n}]")
+            blocks.append({**block, "values": values})
+        teams.append({**team, "categories": blocks})
+    if lost:
+        warnings.warn(f"{league} power index: text dropped from {sorted(lost)}", UserWarning, stacklevel=3)
+    return {**payload, "teams": teams}
+
+
 def flatten(payload: dict[str, Any], *, league: str, as_of: date) -> pl.DataFrame:
     """One page of the table as a frame: :data:`IDENTITY`, then one Float64 column per metric.
 
-    A text value has no place in a number column: it becomes null and the column is warned
-    about, which marks the league partial. The day is still written, since it cannot be re-taken.
+    Teams with every number null are no table yet and give zero rows, like no teams at all.
+    Teams whose metrics have no names at all are a payload this cannot read, and raise.
     """
-    parsed = parse_fpi(payload)
+    # not at the top: daily_snapshots.py imports this module, and a moved private name
+    # would then stop every other surface too
+    from sportsdataverse._common_espn_parsers import parse_fpi
+
+    parsed = parse_fpi(_numbers_only(payload, league))
     if parsed.is_empty():
         return pl.DataFrame(schema=IDENTITY)
     metrics = [c for c in parsed.columns if c not in IDENTITY and not c.startswith("season.")]
-    numbers = parsed.select(pl.col(metrics).cast(pl.Float64, strict=False))
-    lost = [c for c in metrics if numbers[c].null_count() > parsed[c].null_count()]
-    if lost:
-        warnings.warn(f"{league} power index: text dropped from {lost}", UserWarning, stacklevel=2)
+    if not metrics:
+        raise ValueError(f"{league} power index: {parsed.height} teams and no metric names")
+    if all(parsed[c].null_count() == parsed.height for c in metrics):
+        return pl.DataFrame(schema=IDENTITY)
     season = (payload.get("requestedSeason") or {}).get("year")
+    if season is None:
+        warnings.warn(f"{league} power index: ESPN named no season", UserWarning, stacklevel=2)
     return parsed.with_columns(
         pl.lit(as_of, dtype=pl.Date).alias("as_of_date"),
         pl.lit(league).alias("league"),
         pl.lit(season, dtype=pl.Int64).alias("season"),
         pl.lit(_stamp(payload.get("lastUpdated")), dtype=IDENTITY["last_updated"]).alias("last_updated"),
-        *numbers.get_columns(),
+        pl.col(metrics).cast(pl.Float64),
     ).select(*(pl.col(c).cast(t) for c, t in IDENTITY.items()), *metrics)
 
 
@@ -104,26 +137,39 @@ def team_power_index(
 ) -> pl.DataFrame:
     """The league's whole power index table as ESPN serves it now.
 
-    ``season`` reads a finished season's last run instead of the current one. ESPN naming
-    another season than the one asked for raises: its rows would be filed under the wrong
-    year. Fewer teams than ESPN counts is warned about, which marks the league partial.
+    ``season`` reads a finished season's last run instead of the current one; an answer for
+    another season, or none, raises. A table short of the teams ESPN counts (or with no
+    count to check, or a later page that failed) is returned with a warning, which marks the
+    league partial.
     """
     get = get or _wrapper(league)
     pages: list[pl.DataFrame] = []
-    number, last, count = 1, 1, 0
+    number, last, count = 1, 1, None
     while number <= last:
         if number > 1:
             sleep(PAGE_DELAY)
-        payload = get(season=season, limit=PAGE_SIZE, page=number, return_parsed=False)
+        try:
+            payload = get(season=season, limit=PAGE_SIZE, page=number, return_parsed=False)
+        except (AssetFetchError, NoDataError) as exc:
+            if number == 1:
+                raise
+            warnings.warn(f"{league} power index: page {number} failed: {exc}", UserWarning, stacklevel=2)
+            break
         served = (payload.get("requestedSeason") or {}).get("year")
         if season is not None and payload.get("teams") and served != season:
             raise ValueError(f"asked for season {season}, ESPN answered with {served}")
         pages.append(flatten(payload, league=league, as_of=as_of))
         if number == 1:
             paging = payload.get("pagination") or {}
-            last, count = int(paging.get("pages") or 1), int(paging.get("count") or 0)
+            last, count = int(paging.get("pages") or 1), paging.get("count")
         number += 1
     frame = pl.concat(pages, how="diagonal_relaxed").unique("team_id", keep="first", maintain_order=True)
-    if frame.height < count:
+    if frame.is_empty():
+        if season is not None:
+            raise ValueError(f"ESPN has no {league} power index for {season}")
+        return frame
+    if count is None:
+        warnings.warn(f"{league} power index: no team count to check", UserWarning, stacklevel=2)
+    elif frame.height < int(count):
         warnings.warn(f"{league} power index: {frame.height} of {count} teams", UserWarning, stacklevel=2)
     return frame

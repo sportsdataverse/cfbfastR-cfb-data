@@ -471,6 +471,11 @@ def with_held_columns(prior: pl.DataFrame | None, today: pl.DataFrame) -> pl.Dat
     return today.with_columns(pl.lit(None, dtype=t).alias(c) for c, t in held.items())
 
 
+def filled(frame: pl.DataFrame) -> int:
+    """How many cells hold a value: a table can lose a block without losing a row."""
+    return frame.height * frame.width - sum(frame.null_count().row(0))
+
+
 def _same_day_rows(prior: pl.DataFrame | None, as_of: date) -> int:
     if prior is None or prior.is_empty() or "as_of_date" not in prior.columns:
         return 0
@@ -640,9 +645,19 @@ def build(
                         write(league, tag, asset, merged, part.height)
                     continue
                 prior = prior_of(tag, asset)
+                held = _same_day_rows(prior, as_of)
                 if surface.open_columns:
                     part = with_held_columns(prior, part)
-                held = _same_day_rows(prior, as_of)
+                    day = carry_over(prior, part, surface.entity) if held and notes else part
+                    if held and filled(day) < filled(prior.filter(pl.col("as_of_date") == as_of)):
+                        logger.warning(
+                            "%s_rerun_kept league=%s asset=%s -- a same-day re-run with fewer"
+                            " values keeps the day it has",
+                            surface.name,
+                            league,
+                            asset,
+                        )
+                        continue
                 if held and surface.pregame:
                     part = without_worse_games(prior, part, surface)
                     if part.is_empty():  # nothing better than what is held: the day stands

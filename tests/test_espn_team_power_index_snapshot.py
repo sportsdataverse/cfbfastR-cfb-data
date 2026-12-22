@@ -20,6 +20,8 @@ import daily_snapshots as snap
 import espn_team_power_index as power
 import polars as pl
 import pytest
+import snapshot_gaps as gaps
+from sportsdataverse.errors import AssetFetchError
 
 CAPTURE = Path(__file__).parent / "fixtures" / "daily_snapshots" / "fpi_nba.json"
 MON, TUE = date(2026, 12, 14), date(2026, 12, 15)
@@ -104,13 +106,15 @@ def test_another_season_than_the_one_asked_for_is_refused():
         _read(_whole(), season=2023)
 
 
-def test_text_in_a_number_column_is_warned_and_the_day_kept():
+@pytest.mark.parametrize("teams", [1, 25])
+def test_text_in_a_number_column_is_warned_and_the_day_kept(teams):
     payload = _whole()
-    for team in payload["teams"]:  # ESPN's own printed ranks ("1st") in place of the numbers
+    for team in payload["teams"][:teams]:  # ESPN's printed rank ("1st") in place of the number
         team["categories"][0]["values"][1] = team["categories"][0]["totals"][1]
     with pytest.warns(UserWarning, match=r"text dropped from \['bpirank'\]"):
         frame = _read(payload)
-    assert (frame.height, frame["bpirank"].null_count(), frame.schema["bpirank"]) == (25, 25, pl.Float64)
+    assert (frame.height, frame["bpirank"].null_count()) == (25, teams)
+    assert frame.schema["bpirank"] == pl.Float64
 
 
 def test_an_unreadable_time_stamp_is_warned_and_the_day_kept():
@@ -121,22 +125,67 @@ def test_an_unreadable_time_stamp_is_warned_and_the_day_kept():
     assert frame.height == 25 and frame["last_updated"].null_count() == 25
 
 
-def test_a_league_espn_has_no_table_for_is_not_written(tmp_path):
-    payload = _whole()
+def _nothing(payload: dict) -> None:
     payload["teams"] = []
     payload["pagination"]["count"] = 0
+
+
+def _no_numbers_yet(payload: dict) -> None:
+    for team in payload["teams"]:
+        for block in team["categories"]:
+            block["values"] = [None] * len(block["values"])
+
+
+@pytest.mark.parametrize("change", [_nothing, _no_numbers_yet])
+def test_a_table_without_numbers_is_not_written(tmp_path, change):
+    payload = _whole()
+    change(payload)
     assert _build(tmp_path, lambda *_: _read(payload)) == ({}, [], [])
     assert not list(tmp_path.rglob("*.parquet"))
+    with pytest.raises(ValueError, match="ESPN has no nba power index for 2024"):
+        _read(payload, season=2024)
+
+
+def test_metrics_without_names_are_a_failure_not_a_day(tmp_path):
+    payload = _whole()
+    payload["categories"] = []
+    assert _build(tmp_path, lambda *_: _read(payload)) == ({}, ["nba"], [])
+
+
+def test_a_table_that_cannot_be_checked_is_partial(tmp_path):
+    no_count, no_season = _whole(), _whole()
+    del no_count["pagination"], no_season["requestedSeason"]["year"]
+    with pytest.warns(UserWarning, match="no team count to check"):
+        assert _read(no_count).height == 25
+    with pytest.warns(UserWarning, match="ESPN named no season"):
+        assert _read(no_season).height == 25
+
+
+def test_a_later_page_that_fails_keeps_the_first():
+    first = _whole()
+    first["teams"] = first["teams"][:13]
+    first["pagination"].update(count=25, pages=2)
+
+    def get(**kw):
+        if kw["page"] == 2:
+            raise AssetFetchError("HTTP 403")
+        return first
+
+    with pytest.warns(UserWarning) as caught:
+        frame = power.team_power_index("nba", TUE, get=get, sleep=lambda _s: None)
+    assert frame.height == 13
+    assert [str(w.message) for w in caught] == [
+        "nba power index: page 2 failed: HTTP 403",
+        "nba power index: 13 of 25 teams",
+    ]
+    with pytest.raises(AssetFetchError):
+        power.team_power_index("nba", TUE, get=lambda **_: get(page=2))
 
 
 def test_days_append_and_a_block_espn_drops_keeps_its_history(tmp_path):
     """Tuesday's answer is the capture without its playoffs block."""
     monday = _read(_whole(), MON)
-    payload = _whole()
-    payload["categories"] = [c for c in payload["categories"] if c["name"] != "playoffs"]
-    for team in payload["teams"]:
-        team["categories"] = [c for c in team["categories"] if c["name"] != "playoffs"]
-    tuesday = _read(payload)
+    tuesday = _read(_without_playoffs(_whole()))
     assert "probwintitle" in monday.columns and "probwintitle" not in tuesday.columns
 
     assert _build(tmp_path, lambda *_: tuesday, monday) == ({KEY: 50}, [], [])
@@ -144,6 +193,36 @@ def test_days_append_and_a_block_espn_drops_keeps_its_history(tmp_path):
     held = asset.filter(pl.col("as_of_date") == MON).select(monday.columns)
     assert held.equals(monday.sort("team_id"))
     assert asset.filter(pl.col("as_of_date") == TUE)["probwintitle"].null_count() == 25
+
+
+def _without_playoffs(payload: dict) -> dict:
+    payload["categories"] = [c for c in payload["categories"] if c["name"] != "playoffs"]
+    for team in payload["teams"]:
+        team["categories"] = [c for c in team["categories"] if c["name"] != "playoffs"]
+    return payload
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_a_same_day_rerun_with_fewer_values_keeps_the_day(tmp_path, partial):
+    """As many teams as the morning's read, without the playoffs block."""
+
+    def fetch(*_):
+        if partial:
+            warnings.warn("nba power index: 25 of 30 teams", UserWarning, stacklevel=1)
+        return _read(_without_playoffs(_whole()))
+
+    assert _build(tmp_path, fetch, _read(_whole())) == ({}, [], ["nba"] if partial else [])
+    assert not list(tmp_path.rglob("*.parquet"))
+
+
+def test_a_same_day_rerun_with_as_many_values_wins(tmp_path):
+    payload = _whole()
+    payload["lastUpdated"] = "2024-06-29T02:09Z"
+    written, *_ = _build(tmp_path, lambda *_: _read(payload), _read(_whole()))
+    assert written == {KEY: 25}
+    assert pl.read_parquet(tmp_path / KEY)["last_updated"].unique().to_list() == [
+        datetime(2024, 6, 29, 2, 9, tzinfo=UTC)
+    ]
 
 
 def test_a_partial_rerun_keeps_the_teams_it_missed(tmp_path):
@@ -208,14 +287,30 @@ def test_a_surface_without_past_seasons_refuses_them(capsys):
     assert "espn_futures has no past seasons to read" in capsys.readouterr().err
 
 
+def test_the_missing_days_report_skips_what_is_no_daily_series(tmp_path):
+    for place in ("preview", "finished_seasons", "daily_snapshots"):
+        dest = tmp_path / place / KEY
+        dest.parent.mkdir(parents=True)
+        _read(_whole()).write_parquet(dest)
+    text, _ = gaps.report(tmp_path)
+    assert "in the 1 files built" in text
+
+
 def test_nothing_is_published_until_the_owner_switches_it_on():
     """The first publish creates five release tags, so the workflow plans it until then."""
     import yaml
 
     path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "espn_daily_snapshots.yml"
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-    steps = [s for s in workflow["jobs"]["snapshots"]["steps"] if SURFACE.name in s.get("run", "")]
-    assert len(steps) == 2
-    for step in steps:
-        assert "(inputs.dry_run || vars.SDV_TEAM_POWER_INDEX != '1') && '--dry-run' || '--publish'" in step["run"]
-        assert step["if"].startswith("always()")
+    daily, finished = (
+        s for s in workflow["jobs"]["snapshots"]["steps"] if SURFACE.name in s.get("run", "")
+    )
+    gate = "${{ (inputs.dry_run || vars.SDV_TEAM_POWER_INDEX != '1') && '--dry-run' || '--publish' }}"
+    assert daily["run"].strip().endswith(gate) and finished["run"].strip().endswith(gate)
+    assert daily["if"] == "always()" and "--seasons" not in daily["run"]
+    # a scheduled run has no inputs, and an empty --seasons is an argparse error
+    assert finished["if"] == "always() && inputs.power_index_seasons"
+    assert "--seasons $SEASONS --out out/finished_seasons" in finished["run"]
+    assert finished["env"]["SEASONS"] == "${{ inputs.power_index_seasons }}"
+    places = {"preview", "finished_seasons"}
+    assert places == gaps.NOT_DAILY and "'--out out/preview'" in daily["run"]

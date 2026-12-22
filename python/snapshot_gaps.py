@@ -8,6 +8,7 @@ missing day in the job summary, so a lost day is visible on the next day's run.
 
 The transaction ledgers are left out: their feeds list past events, so the next run still
 collects them, and their ``as_of_date`` is when a row was last seen, not a daily series.
+So are the :data:`NOT_DAILY` directories.
 A league that was not written today (failed, or listed nothing) has no file here; its gap
 shows on the next run that writes it. Days between one season's last snapshot and the next
 season's first are not reported: each file is checked from its own first day.
@@ -28,6 +29,10 @@ from pathlib import Path
 
 import polars as pl
 from daily_snapshots import SURFACES, WEEKLY_WEEKDAY
+
+#: Directories under ``out`` that are no daily series: a surface built but not published yet
+#: (its prior days are nowhere to read), and finished seasons read once.
+NOT_DAILY = {"preview", "finished_seasons"}
 
 LEDGER_TAGS = {
     s.tag.format(league=lg)
@@ -79,7 +84,7 @@ def report(out: Path) -> tuple[str, list[str]]:
     files = 0
     for path in sorted(out.rglob("*.parquet")):
         tag = path.parent.name
-        if tag in LEDGER_TAGS:
+        if tag in LEDGER_TAGS or NOT_DAILY & set(path.relative_to(out).parts):
             continue
         files += 1
         name = f"{tag}/{path.name}"

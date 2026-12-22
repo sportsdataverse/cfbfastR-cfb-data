@@ -181,7 +181,8 @@ jobs:
           uv run --no-sync python daily_snapshots.py espn_event_odds ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
       # Built every day and kept in the artifact below, but published only once the repository
       # variable SDV_TEAM_POWER_INDEX is 1 (`gh variable set SDV_TEAM_POWER_INDEX --body 1`):
-      # the first publish creates five release tags, which is the owner's call.
+      # the first publish creates five release tags, which is the owner's call. Until then it
+      # builds under out/preview, which the missing-days report below skips.
       - name: ESPN team power index snapshot
         if: always()
         timeout-minutes: 30
@@ -189,7 +190,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
           LEAGUES: ${{ inputs.leagues }}
         run: |
-          uv run --no-sync python daily_snapshots.py espn_team_power_index ${LEAGUES:+-l $LEAGUES} ${{ (inputs.dry_run || vars.SDV_TEAM_POWER_INDEX != '1') && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py espn_team_power_index ${LEAGUES:+-l $LEAGUES} ${{ vars.SDV_TEAM_POWER_INDEX != '1' && '--out out/preview' || '' }} ${{ (inputs.dry_run || vars.SDV_TEAM_POWER_INDEX != '1') && '--dry-run' || '--publish' }}
       # ESPN keeps a finished season's last table, so past seasons are read on request only.
       - name: ESPN team power index, finished seasons
         if: always() && inputs.power_index_seasons
@@ -199,7 +200,7 @@ jobs:
           LEAGUES: ${{ inputs.leagues }}
           SEASONS: ${{ inputs.power_index_seasons }}
         run: |
-          uv run --no-sync python daily_snapshots.py espn_team_power_index ${LEAGUES:+-l $LEAGUES} --seasons $SEASONS ${{ (inputs.dry_run || vars.SDV_TEAM_POWER_INDEX != '1') && '--dry-run' || '--publish' }}
+          uv run --no-sync python daily_snapshots.py espn_team_power_index ${LEAGUES:+-l $LEAGUES} --seasons $SEASONS --out out/finished_seasons ${{ (inputs.dry_run || vars.SDV_TEAM_POWER_INDEX != '1') && '--dry-run' || '--publish' }}
       - name: Yahoo injuries snapshot
         if: always()
         timeout-minutes: 30

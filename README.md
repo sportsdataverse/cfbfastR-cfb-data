@@ -575,7 +575,7 @@ Every numbered pipeline stage in `python/`. The scripts in `scripts/` run them i
 - **Checks to run before a pull request:**
 
   ```sh
-  uv run --no-sync pytest -q --ignore=tests/test_daily_snapshots.py
+  uv run --no-sync pytest -q --ignore=tests/test_daily_snapshots.py --ignore=tests/test_espn_team_power_index_snapshot.py
   Rscript -e 'testthat::test_dir("tests/testthat")'
   ```
 

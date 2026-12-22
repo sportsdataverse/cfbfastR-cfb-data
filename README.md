@@ -73,8 +73,8 @@ Rscript R/releases_init.R                                # one-time: create rele
 
 ### Recruiting datasets (backfill / manual)
 
-`scripts/10_build_recruiting.sh` builds `cfb_recruits`, `cfb_team_talent` and
-`cfb_returning_production`. The daily processor already builds the current
+`scripts/10_build_recruiting.sh` builds `cfb_recruits`, `cfb_team_talent`,
+`cfb_returning_production` and `cfb_team_portal`. The daily processor already builds the current
 season; this script is the **backfill** entry point, and it carries each
 dataset's measured floor so a below-floor request is clamped rather than
 silently producing a thinner number:
@@ -84,9 +84,20 @@ silently producing a thinner number:
 | `cfb_recruits` | 2002 | 247 composite ratings collapse before then (2001: 52% rated on page 1, 0% by page 4) |
 | `cfb_team_talent` | 2005 | 2002 + the 4-class window |
 | `cfb_returning_production` | 2005 | needs the season S-1 ESPN player box, which floors at 2004 |
+| `cfb_team_portal` | 2015 | needs two full ESPN rosters in a row, and 2014 is the first full one |
+
+The floors are what this script builds. `cfb_team_talent` and
+`cfb_returning_production` are also published for 2004, built separately; use
+those files with care:
+
+- 2004 talent runs low, because few of the 2001 class were rated (mean composite
+  598, against 691 in 2005).
+- 2004 returning production covers offense only: 2003 production was read from
+  play-by-play (`python/cfb_data_build/build_production_2003.py`), `def_returning`
+  is null for every team, and `overall_returning` equals `off_returning`.
 
 ```sh
-bash scripts/10_build_recruiting.sh                                   # all three, floor..current
+bash scripts/10_build_recruiting.sh                                   # all four, floor..current
 bash scripts/10_build_recruiting.sh --publish                         # + upload to the release tags
 bash scripts/10_build_recruiting.sh --dataset team_talent --start 2020 --end 2024
 ```

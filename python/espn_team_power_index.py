@@ -5,7 +5,12 @@ The ``espn_team_power_index`` surface of ``daily_snapshots.py``. ESPN's fitt-v3
 with the rating, its offense / defense parts, projections and postseason odds. It
 serves the CURRENT run only (there is no week or date to ask for: the endpoint accepts
 ``week`` and ignores it), so the in-season history exists only if it is snapshotted. A
-finished season keeps one table, its last run, which ``season=`` reads.
+finished season keeps one table, its last run, which ``season=`` reads; asked for a season
+it does not have, ESPN answers with the current one (seen for the NBA and WNBA 2015 on
+2026-12-22), so the answer's own season is checked.
+
+ESPN answers women's college basketball with HTTP 400, "Power index is not supported", and
+has no NHL table and no usable MLB one, so those leagues are not here.
 
 The request and the flatten are sportsdataverse-py's (``espn_{league}_fpi`` and
 ``parse_fpi``). This module adds what the producer needs: every page of the table, the
@@ -21,6 +26,7 @@ because it already has both.
 from __future__ import annotations
 
 import importlib
+import logging
 import time
 import warnings
 from collections.abc import Callable
@@ -30,8 +36,10 @@ from typing import Any
 import polars as pl
 from sportsdataverse.errors import AssetFetchError, NoDataError
 
+logger = logging.getLogger(__name__)
+
 #: Leagues with a power index and no other published table of it.
-LEAGUES: tuple[str, ...] = ("nfl", "nba", "wnba", "mbb", "wbb")
+LEAGUES: tuple[str, ...] = ("nfl", "nba", "wnba", "mbb")
 
 #: Rows asked for per page. Men's college basketball, the largest league, has about 365 teams.
 PAGE_SIZE = 500
@@ -172,4 +180,14 @@ def team_power_index(
         warnings.warn(f"{league} power index: no team count to check", UserWarning, stacklevel=2)
     elif frame.height < int(count):
         warnings.warn(f"{league} power index: {frame.height} of {count} teams", UserWarning, stacklevel=2)
+    metrics = frame.columns[len(IDENTITY) :]
+    logger.info(
+        "power_index_read league=%s season=%s last_updated=%s teams=%s metrics=%s empty=%s",
+        league,
+        frame["season"][0],
+        frame["last_updated"][0],
+        frame.height,
+        len(metrics),
+        [c for c in metrics if frame[c].null_count() == frame.height],
+    )
     return frame

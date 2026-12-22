@@ -241,7 +241,7 @@ def test_the_live_fetch_calls_each_leagues_wrapper(monkeypatch):
     import importlib
     import inspect
 
-    assert SURFACE.leagues == power.LEAGUES == ("nfl", "nba", "wnba", "mbb", "wbb")
+    assert SURFACE.leagues == power.LEAGUES == ("nfl", "nba", "wnba", "mbb")
     for league in power.LEAGUES:
         wrapper = power._wrapper(league)
         assert {"season", "limit", "page", "return_parsed"} <= set(inspect.signature(wrapper).parameters)
@@ -297,7 +297,7 @@ def test_the_missing_days_report_skips_what_is_no_daily_series(tmp_path):
 
 
 def test_nothing_is_published_until_the_owner_switches_it_on():
-    """The first publish creates five release tags, so the workflow plans it until then."""
+    """The first publish creates four release tags, so the workflow plans it until then."""
     import yaml
 
     path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "espn_daily_snapshots.yml"

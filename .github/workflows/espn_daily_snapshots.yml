@@ -12,7 +12,7 @@ name: ESPN Daily Snapshots
 #       futures      -> `espn_{league}_futures`      (8 leagues)
 #       event odds   -> `espn_{league}_event_odds`   (8 leagues, today + 7 days)
 #       team power index -> `espn_{league}_team_power_index` (NFL FPI, NBA / WNBA /
-#                       MBB / WBB BPI; behind the SDV_TEAM_POWER_INDEX variable)
+#                       MBB BPI; behind the SDV_TEAM_POWER_INDEX variable)
 #       Yahoo        -> `yahoo_nfl_injuries`, `yahoo_{nfl,nba}_odds`,
 #                       `yahoo_nfl_transactions` (LEDGER)
 #
@@ -181,7 +181,7 @@ jobs:
           uv run --no-sync python daily_snapshots.py espn_event_odds ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
       # Built every day and kept in the artifact below, but published only once the repository
       # variable SDV_TEAM_POWER_INDEX is 1 (`gh variable set SDV_TEAM_POWER_INDEX --body 1`):
-      # the first publish creates five release tags, which is the owner's call. Until then it
+      # the first publish creates four release tags, which is the owner's call. Until then it
       # builds under out/preview, which the missing-days report below skips.
       - name: ESPN team power index snapshot
         if: always()

@@ -44,7 +44,7 @@ espn_coaches           ``espn_{league}_coaches``               ``coaches_{season
                                                                                                          +~1,034 college Mon
 espn_futures           ``espn_{league}_futures``               ``futures_{season}``              append  16 (2 per league)
 espn_event_odds        ``espn_{league}_event_odds``            ``event_odds_{season}``           append  64 (8 dates x 8)
-espn_team_power_index  ``espn_{league}_team_power_index``      ``team_power_index_{season}``     append  5 (1 per league)
+espn_team_power_index  ``espn_{league}_team_power_index``      ``team_power_index_{season}``     append  4 (1 per league)
 yahoo_injuries         ``yahoo_{league}_injuries``             ``injuries_{season}``             append  1 (nfl)
 yahoo_odds             ``yahoo_{league}_odds``                 ``odds_{season}``                 append  2 (nfl, nba)
 yahoo_transactions     ``yahoo_{league}_transactions``         ``transactions_{season}``         ledger  32 (nfl, per team)

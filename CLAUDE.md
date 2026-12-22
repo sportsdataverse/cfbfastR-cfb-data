@@ -186,21 +186,23 @@ runs them in their own step on main. Locally: `uv pip install
   Yahoo surfaces use sdv-py's `most_recent_<league>_season()` (date math, no request) -- Yahoo's own
   label differs (it calls the 2026-27 NBA season 2026; ESPN and every SDV loader say 2027).
 - **Team power index is wired but not published.** `espn_team_power_index` is ESPN's one-row-per-team
-  rating table (NFL FPI; NBA, WNBA, MBB, WBB BPI) from the fitt-v3 `powerindex` page, tag
+  rating table (NFL FPI; NBA, WNBA, MBB BPI) from the fitt-v3 `powerindex` page, tag
   `espn_{league}_team_power_index`, asset `team_power_index_{season}`. The daily job builds it and only
   plans the upload until the repository variable `SDV_TEAM_POWER_INDEX` is `1` (owner's call: it creates
-  five tags). Fetch glue is `python/espn_team_power_index.py`; the flatten is sdv-py's `parse_fpi`.
+  four tags). Fetch glue is `python/espn_team_power_index.py`; the flatten is sdv-py's `parse_fpi`.
   - Not `espn_cfb_power_index` (one row per GAME and team) and not `cfb_fpi_weekly`; CFB is left out
-    because it has both. ESPN has no NHL table and no usable MLB one.
+    because it has both. ESPN answers WBB with HTTP 400 ("not supported") and has no NHL table and no usable
+    MLB one. First live read, 2026-12-22: NFL 32 teams, NBA 30, WNBA 15, MBB 365.
   - `last_updated` is when ESPN computed the run; two days with the same stamp are the same run.
     A metric listed in two blocks gets the second block's name as a suffix (`playoffbpi_playoffs`).
   - ESPN decides the columns, so one it stops listing stays in the season asset as nulls
     (`open_columns`); every other surface still drops a column the library retired.
   - Until it is switched on it builds under `out/preview`, which the missing-days report skips.
   - A finished season keeps its last table: `--seasons 2024 2025`, or the workflow's
-    `power_index_seasons` input. `as_of_date` on those rows is the day they were read.
+    `power_index_seasons` input. Asked for a season it lacks, ESPN answers with the CURRENT one, so
+    the stage checks the season in the answer and names the league and season as FAILED. `as_of_date` on those rows is the day they were read.
 - **Cost (sequential, paced):** transactions 5+/day, coaches ~148/day for the 5 pro leagues,
-  futures 16, event odds 64 (today + 7 dates x 8 leagues), team power index 5, Yahoo 35 (32 are per-team transaction
+  futures 16, event odds 64 (today + 7 dates x 8 leagues), team power index 4, Yahoo 35 (32 are per-team transaction
   pages), plus two to four release-asset reads per ledger league. College coaches (cfb/mbb/wbb,
   ~1,034 Core v2 requests at 1s) run **Mondays only** (UTC); a league named with `-l` runs any day.
 - **Isolation and exit code:** each league is its own call and `try`. The step exits 1, after the

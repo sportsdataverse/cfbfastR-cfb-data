@@ -21,3 +21,5 @@ Columns:
 - `sdv_commit` is the sportsdataverse-py the snapshot ran on.
 
 After the CFP final, `forward_check.py` scores the window against `cfb_schedules`.
+It stops without a verdict if a game leaked into a forecast: a corpus that holds a game at or after its slot or one of
+its snapshot's own games, or a predicted game the schedule places before its slot (amendment 3, 2026-12-22).

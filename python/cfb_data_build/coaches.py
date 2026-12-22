@@ -20,6 +20,11 @@ Louisiana Monroe, Connecticut, Florida Intl, Southern Mississippi, UT San
 Antonio, Appalachian State), so :func:`school_team_ids` matches a school on any
 name its ESPN team id has carried in any season.
 
+CFBD can leave an interim coach out, which makes a coach fired in September the
+school's only one. UConn 2013 and Florida International 2016 (4 of 12 games
+each) are marked not clean in the CSV by hand; a refresh of those seasons from
+CFBD would bring them back.
+
 Refresh (a new season, or a correction) reads the CFBD ``/coaches`` endpoint::
 
     uv run python -m cfb_data_build.coaches -s 2026 -e 2026
@@ -137,8 +142,8 @@ def team_coaches(
     """``(season, team_id, coach)`` for every cleanly attributed school-season.
 
     A school with two coaches in the roster for the season (neither clean) is
-    absent, and so are schools the schedule does not name; the tendencies
-    build then simply has no coach row for that team.
+    absent, and so are schools the schedule never names, which are printed: a
+    team that did not play, or a spelling no season of the schedule carries.
     """
     roster = load_coach_seasons() if roster is None else roster
     rows = roster.filter(
@@ -148,6 +153,9 @@ def team_coaches(
         return pl.DataFrame(schema=TEAM_COACH_SCHEMA)
     ids = school_team_ids(schedule, season)
     assert rows.schema["school"] == ids.schema["school"]
+    missed = rows.join(ids, on="school", how="anti")["school"].sort().to_list()
+    if missed:
+        print(f"  coaches {season}: no team in the schedule for {missed}")
     out = (
         # ids order (the season's own name first) decides if a roster names a team twice
         ids.join(rows, on="school", how="inner", maintain_order="left")

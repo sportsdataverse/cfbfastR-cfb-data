@@ -217,10 +217,41 @@ def test_older_names_only_add_coaches_and_never_share_a_name():
         for team_id, _ in after - before:
             gained[team_id] = gained.get(team_id, 0) + 1
     assert set(gained) == {t for t, *_ in RENAMED}
-    assert sum(gained.values()) >= 87
+    assert sum(gained.values()) == 89  # 2003-2023, the two part-season coaches left out
 
 
-def test_a_school_name_never_matches_two_teams(tmp_path):
+def test_a_coach_fired_after_four_games_does_not_own_the_season():
+    # CFBD names no interim, so each reads as the school's only coach (4 of 12 games)
+    for season, team_id in ((2013, 41), (2016, 2229)):
+        got = coaches_mod.team_coaches(season, NAMES_FIX)
+        assert got.height > 100 and team_id not in got["team_id"].to_list()
+
+
+def test_careers_list_a_renamed_school_once(tmp_path):
+    rows = [
+        (2010, 41, "Connecticut Huskies"),
+        (2011, 120, "Maryland Terrapins"),
+        (2017, 41, "UConn Huskies"),
+    ]
+    files = []
+    for season, team_id, name in rows:
+        files.append(tmp_path / f"coach_tendencies_{season}.parquet")
+        pl.DataFrame(
+            {
+                "season": [season],
+                "pos_team_id": [team_id],
+                "pos_team": [name],
+                "coach": ["Randy Edsall"],
+                "role": ["HC"],
+                "games": [12],
+                "plays": [800],
+            }
+        ).write_parquet(files[-1])
+    out = tend.coach_careers(files)
+    assert out["teams"].to_list() == ["UConn Huskies, Maryland Terrapins"]
+
+
+def test_a_school_name_never_matches_two_teams(tmp_path, capsys):
     path = tmp_path / "sched.parquet"
     pl.DataFrame(
         {
@@ -243,6 +274,18 @@ def test_a_school_name_never_matches_two_teams(tmp_path):
         coaches_mod.school_team_ids(path, 2010).select("school", "team_id").iter_rows()
     )
     assert ids == {"Old A": 1, "New A": 1, "B": 2, "C": 3, "Taken": 4, "D": 4}
+    # a school the schedule never names is reported, not dropped in silence
+    unseen = (
+        coaches_mod.load_coach_seasons()
+        .head(1)
+        .with_columns(
+            season=pl.lit(2020, pl.Int64),
+            school=pl.lit("Unseen"),
+            clean_attribution=True,
+        )
+    )
+    assert coaches_mod.team_coaches(2020, path, unseen).height == 0
+    assert "Unseen" in capsys.readouterr().out
     # a roster that names one team twice: the season's own name wins
     roster = pl.DataFrame(
         {

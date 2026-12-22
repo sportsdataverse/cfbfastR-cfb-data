@@ -288,6 +288,29 @@ def gop_frame_digest(frame: pl.DataFrame) -> str:
     return hashlib.sha256(inputs.write_json().encode("utf-8")).hexdigest()
 
 
+def gop_holdout(
+    frame: pl.DataFrame, candidate: dict, seasons: list[int]
+) -> pl.DataFrame:
+    """Validate the cohort and stabilize the order of the seeded bootstrap."""
+    if sorted(candidate["holdout_seasons"]) != sorted(seasons):
+        raise ValueError("The requested seasons were not held out")
+    training = set(candidate["gop_net_adj_epa"]["seasons"])
+    if training & set(seasons) or training != set(frame["season"].unique()) - set(
+        seasons
+    ):
+        raise ValueError("Cached training seasons do not match the GOP fit")
+    if "gop_frame_sha256" in candidate and candidate[
+        "gop_frame_sha256"
+    ] != gop_frame_digest(frame):
+        raise ValueError("The cached games do not match the GOP fit")
+    held = frame.filter(pl.col("season").is_in(seasons)).drop_nulls(
+        ["net_adj_epa_home", "net_adj_epa_away"]
+    )
+    if set(held["season"].unique()) != set(seasons):
+        raise ValueError("Missing a held-out season in the cached games")
+    return held.sort("season", "game_id")
+
+
 def _gop_record(fit: PregameFit) -> dict:
     return {
         k: getattr(fit, k)

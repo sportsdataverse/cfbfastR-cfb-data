@@ -14,27 +14,20 @@ import sys
 from math import erf, sqrt
 
 import numpy as np
-import polars as pl
 
 from cfb_model_build.cfb_higher_models.data import build_game_frame
-from cfb_model_build.cfb_higher_models.fit_pregame import gop_frame_digest
+from cfb_model_build.cfb_higher_models.fit_pregame import gop_holdout
 
 with open(sys.argv[1], encoding="utf-8") as source:
     candidate = json.load(source)
 fit = candidate["gop_net_adj_epa"]
-if sorted(candidate["holdout_seasons"]) != [2024, 2025] or set(fit["seasons"]) & {
-    2024,
-    2025,
-}:
-    raise ValueError("The comparison requires 2024 and 2025 to be held out")
-seasons = list(range(2014, 2026))
-frame = build_game_frame(seasons, snapshot_only=True)
-if "gop_frame_sha256" in candidate and candidate[
-    "gop_frame_sha256"
-] != gop_frame_digest(frame):
-    raise ValueError("The cached games do not match the GOP fit")
-ho = frame.filter(pl.col("season").is_in([2024, 2025]))
-ho = ho.drop_nulls(["net_adj_epa_home", "net_adj_epa_away"])
+if "gop_frame_sha256" not in candidate:
+    print(
+        "Warning: legacy fit has no digest. Exact input identity is unverified.",
+        file=sys.stderr,
+    )
+frame = build_game_frame(list(range(2014, 2026)), snapshot_only=True)
+ho = gop_holdout(frame, candidate, [2024, 2025])
 diff = (ho["net_adj_epa_home"] - ho["net_adj_epa_away"]).to_numpy()
 neutral = ho["neutral_site"].to_numpy().astype(bool)
 y = ho["margin"].to_numpy()

@@ -303,6 +303,13 @@ def test_gop_candidate_uses_frozen_games_without_a_combined_fit(monkeypatch, tmp
     assert record["holdout_seasons"] == [2024]
     assert record["gop_frame_sha256"] == fit_pregame.gop_frame_digest(frame)
     assert record["gop_frame_sha256"] != fit_pregame.gop_frame_digest(frame.slice(1))
+    held = fit_pregame.gop_holdout(frame, record, [2024])
+    assert fit_pregame.gop_holdout(frame.reverse(), record, [2024]).equals(held)
+    with pytest.raises(ValueError, match="cached games"):
+        fit_pregame.gop_holdout(frame.slice(1), record, [2024])
+    legacy = {k: v for k, v in record.items() if k != "gop_frame_sha256"}
+    with pytest.raises(ValueError, match="Missing a held-out season"):
+        fit_pregame.gop_holdout(frame.filter(pl.col("season") == 2023), legacy, [2024])
     assert not (tmp_path / "pregame_fit.json").exists()
     ratings.unlink()
     with pytest.raises(FileNotFoundError):

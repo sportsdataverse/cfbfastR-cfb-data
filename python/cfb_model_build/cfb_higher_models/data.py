@@ -424,6 +424,8 @@ def build_game_frame(
                 f"with no opponent-adjusted rating (ridge needs a few games; "
                 f"mostly weeks 2-3). Pass require_rating=False to keep them."
             )
+    if snapshot_only and set(g["season"].unique()) != set(seasons):
+        raise ValueError("Cached game frame does not cover the requested seasons")
     return g
 
 

@@ -1,6 +1,7 @@
 """Offline exercise of the as-of join and shipping provenance."""
 
 import sys
+from pathlib import Path
 from types import ModuleType
 
 import polars as pl
@@ -48,9 +49,16 @@ def test_cache_does_not_reuse_legacy_or_cross_season_sets(monkeypatch, tmp_path)
     assert loaded["rt_adj_net"].to_list() == _ratings()["adj_net"].to_list()
     assert loaded.schema["ratings_engine"] == pl.String
     assert loaded["ratings_engine"].null_count() == loaded.height
-    data.load_ratings([2024, 2022])
+    # Incomplete provenance must be refreshed after upstream adds a stamp.
+    stamped = _ratings().with_columns(pl.lit("current").alias("ratings_engine"))
+    assert calls == [[2022, 2024]]
+    calls = _loader(monkeypatch, stamped)
+    assert data.load_ratings([2024, 2022])["ratings_engine"].unique().to_list() == [
+        "current"
+    ]
+    data.load_ratings([2022, 2024])
     data.load_ratings([2022, 2023, 2024])
-    assert calls == [[2022, 2024], [2022, 2023, 2024]]
+    assert calls == [[2024, 2022], [2022, 2023, 2024]]
 
 
 @pytest.mark.parametrize(
@@ -66,6 +74,14 @@ def test_cache_does_not_reuse_legacy_or_cross_season_sets(monkeypatch, tmp_path)
 )
 def test_selected_asof_rows_only(monkeypatch, ids, expected):
     raw = _ratings()
+    # Same team and season, different sides of the as-of boundary.
+    other_weeks = pl.concat(
+        [
+            raw.head(2).with_columns(pl.lit(week, dtype=pl.Int64).alias("through_week"))
+            for week in (1, 3)
+        ]
+    )
+    raw = pl.concat([raw, other_weeks])
     weekly = raw.drop("adj_net").with_columns(
         pl.lit(0.1).alias("net_adj_epa"),
         pl.lit(0.2).alias("adj_off_epa"),
@@ -92,9 +108,10 @@ def test_selected_asof_rows_only(monkeypatch, ids, expected):
     _loader(monkeypatch, raw)
     baseline = data.build_game_frame([2023, 2024], cache=False)
     if ids is not None:
-        raw = raw.with_columns(pl.Series("ratings_engine", ids))
+        raw = raw.with_columns(pl.Series("ratings_engine", ids + ["wrong-week"] * 4))
     _loader(monkeypatch, raw)
     frame = data.build_game_frame([2023, 2024], cache=False)
+    assert frame.height == 2
     feats = data.paired_features(frame)
     assert feats == data.paired_features(baseline)
     assert frame.select(feats).equals(baseline.select(feats))
@@ -160,3 +177,80 @@ def test_pregame_main_writes_selected_provenance(monkeypatch, tmp_path):
     assert record["net_points_scale"] == reference.net_points_scale
     assert record["ratings_engine"] == "trained"
     assert record["sportsdataverse_sha"] == "package-sha-not-engine"
+
+
+def test_partial_write_never_replaces_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(data, "_CACHE", tmp_path)
+    key = tmp_path / "ratings_v2_2023.parquet"
+    key.write_bytes(b"partial")
+    ratings = _ratings().filter(pl.col("season") == 2023)
+    _loader(
+        monkeypatch, ratings.with_columns(pl.lit("current").alias("ratings_engine"))
+    )
+
+    def interrupt(self, path):
+        path.write_bytes(b"interrupted")
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pl.DataFrame, "write_parquet", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            data.load_ratings([2023])
+    assert list(tmp_path.iterdir()) == [key]
+    assert key.read_bytes() == b"partial"
+    assert data.load_ratings([2023]).equals(pl.read_parquet(key))
+
+
+def test_preserve_real_2024_fit_across_cache_upgrade(monkeypatch, tmp_path):
+    """Exercise actual publisher parquet inputs. Never label the legacy file in place."""
+    root = Path(__file__).resolve().parents[1] / "cfb"
+
+    def read(family):
+        return pl.read_parquet(root / family / "parquet" / f"{family}_2024.parquet")
+
+    weekly = read("cfb_team_summaries_weekly")
+    ratings = read("cfb_ratings_weekly").drop("ratings_engine", strict=False)
+    games = read("cfb_schedules").filter(
+        pl.col("home_points").is_not_null() & pl.col("away_points").is_not_null()
+    )
+    monkeypatch.setattr(data, "_CACHE", tmp_path)
+    monkeypatch.setattr(data, "load_weekly", lambda *args, **kwargs: weekly)
+    monkeypatch.setattr(data, "load_games", lambda *args, **kwargs: games)
+    _loader(monkeypatch, ratings)
+    legacy = data.build_game_frame([2024])
+    assert fit_pregame.fitted_ratings_engine(legacy) is None
+    # Stage a controlled metadata change on the same captured weekly rows.
+    engine = "adj-epa-margin-2026-11-25"
+    calls = _loader(
+        monkeypatch, ratings.with_columns(pl.lit(engine).alias("ratings_engine"))
+    )
+    tagged = data.build_game_frame([2024])
+    assert calls == [[2024]]
+    # Compute the exact expected game set from both team-week keys and
+    # non-null model inputs, independently of the Polars as-of join.
+    eligible = set(
+        weekly.drop_nulls([c for c in data.RATING_COLS if c in weekly.columns])
+        .select("team_id", "through_week")
+        .iter_rows()
+    )
+    eligible &= set(
+        ratings.drop_nulls(
+            [c.removeprefix("rt_") for c in data.RATING_COLS if c.startswith("rt_")]
+        )
+        .select("team_id", "through_week")
+        .iter_rows()
+    )
+    expected = {
+        int(game)
+        for game, week, home, away in games.select(
+            "game_id", "week", "home_id", "away_id"
+        ).iter_rows()
+        if week >= 2 and (home, week - 1) in eligible and (away, week - 1) in eligible
+    }
+    assert expected
+    assert set(tagged["game_id"]) == expected == set(legacy["game_id"])
+    assert tagged.height == legacy.height == len(expected)
+    assert fit_pregame.fitted_ratings_engine(tagged) == engine
+    assert fit_pregame.fit_for_ship(tagged, []) == fit_pregame.fit_for_ship(legacy, [])
+    assert data.load_ratings([2024]).height == ratings.height
+    assert calls == [[2024]]

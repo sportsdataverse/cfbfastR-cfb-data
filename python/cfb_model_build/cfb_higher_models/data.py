@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import polars as pl
 
@@ -101,9 +102,16 @@ def load_ratings(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     season_key = "-".join(map(str, sorted(set(seasons))))
     key = _CACHE / f"ratings_v2_{season_key}.parquet"
     if cache and key.exists():
-        cached = pl.read_parquet(key)
-        if cached.schema.get("ratings_engine") == pl.String:
-            return cached
+        try:
+            cached = pl.read_parquet(key)
+        except (OSError, pl.exceptions.PolarsError):
+            # A failed legacy write must not prevent a fresh source read.
+            pass
+        else:
+            if cached.schema.get("ratings_engine") == pl.String:
+                ids = cached["ratings_engine"].str.strip_chars()
+                if len(ids) and not ids.null_count() and not (ids == "").any():
+                    return cached
     from sportsdataverse.cfb import load_cfb_ratings_weekly
 
     df = _as_polars(load_cfb_ratings_weekly(seasons))
@@ -124,7 +132,14 @@ def load_ratings(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     )
     if cache:
         key.parent.mkdir(parents=True, exist_ok=True)
-        df.write_parquet(key)
+        # Close the handle before replacing the destination on Windows.
+        with NamedTemporaryFile(dir=key.parent, prefix=key.stem, delete=False) as f:
+            staged = Path(f.name)
+        try:
+            df.write_parquet(staged)
+            staged.replace(key)
+        finally:
+            staged.unlink(missing_ok=True)
     return df
 
 

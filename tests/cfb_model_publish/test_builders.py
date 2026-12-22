@@ -7,13 +7,15 @@ the ratings math (that is gated in sdv-py's own oracle suite).
 
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 
 import polars as pl
 import pytest
 
-from cfb_model_build.cfb_model_publish.artifacts import upload_artifacts
+from cfb_data_build.io import assert_int64_ids
+from cfb_model_build.cfb_model_publish.artifacts import published_season_rows, upload_artifacts
 from cfb_model_build.cfb_model_publish.builders import (
     MIN_SEASON,
     MIN_SEASON_RECRUITING,
@@ -49,6 +51,35 @@ def test_build_ratings_writes_one_parquet_per_season_in_order(tmp_path):
         assert path.exists()
         # season round-trips -- guards against every file being the same season
         assert pl.read_parquet(path)["season"].unique().to_list() == [season]
+
+
+def test_the_builders_publish_team_id_as_int64(tmp_path):
+    """NM-0543: sdv-py types team_id as text, and all 23 published cfb_ratings seasons carried it while
+    cfb_ratings_weekly (written by ``write_dataset``) is Int64, so a join on team_id raised."""
+    build_ratings([2023], tmp_path, compute=_fake_ratings)
+    build_recruiting([2023], tmp_path, compute=_fake_recruiting)
+
+    for name in ("cfb_ratings_2023", "cfb_recruiting_proj_2023"):
+        path = tmp_path / f"{name}.parquet"
+        assert_int64_ids(path)
+        assert pl.read_parquet(path)["team_id"].to_list() == [130, 194]
+    # the csv and rds come from the same cast frame: an R character vector would hold the ids as text
+    assert b"130" not in gzip.decompress((tmp_path / "cfb_ratings_2023.rds").read_bytes())
+
+
+def test_a_team_id_that_is_no_integer_is_refused(tmp_path):
+    bad = _fake_ratings(2023).with_columns(team_id=pl.Series(["130", "UNK"]))
+
+    with pytest.raises(pl.exceptions.InvalidOperationError, match="team_id"):
+        build_ratings([2023], tmp_path, compute=lambda s: bad)
+
+    assert not (tmp_path / "cfb_ratings_2023.parquet").exists()
+
+
+def test_the_history_pass_covers_both_tags():
+    from cfb_data_build.migrate_ids import SPECS
+
+    assert {"cfb_ratings", "cfb_recruiting_proj"} <= {s.tag for s in SPECS}
 
 
 def test_build_ratings_refuses_an_empty_season(tmp_path):
@@ -181,6 +212,99 @@ def test_recruiting_card_carries_seasons_and_gate_anchors(tmp_path):
     assert card["seasons"] == [2023]
     assert card["rows_by_season"] == {"2023": 2}
     assert card["gate_anchors_t22"]["talent_spearman"] == pytest.approx(0.896)
+    # the model leaves def_returning out; the card once listed it anyway
+    assert card["features"] == ["talent_composite", "blue_chip_ratio", "off_returning", "prior_wins"]
+
+
+@pytest.mark.parametrize(
+    ("build", "write", "fake"),
+    [(build_ratings, write_ratings_card, _fake_ratings), (build_recruiting, write_recruiting_card, _fake_recruiting)],
+)
+def test_a_one_season_card_keeps_the_seasons_already_published(tmp_path, build, write, fake):
+    """The 2026 ratings card replaced one covering 2004-2025: a run's card listed only its own season."""
+    path = write(build([2023], tmp_path, compute=fake), tmp_path, {2022: 130, 2023: 99, 2021: 128})
+
+    card = json.loads(path.read_text(encoding="utf-8"))
+    assert card["seasons"] == [2021, 2022, 2023]
+    assert card["rows_by_season"] == {"2021": 128, "2022": 130, "2023": 2}  # this run's count wins
+
+
+def _release(rows: dict[str, int], calls: list):
+    """A `gh release download` stand-in that writes the picked season files, and records its calls."""
+
+    def run(args):
+        calls.append(args)
+        out = Path(args[args.index("-D") + 1])
+        for name in (args[i + 1] for i, a in enumerate(args) if a == "-p"):
+            pl.DataFrame({"x": range(rows[name])}).write_parquet(out / name)
+
+    return run
+
+
+def test_published_season_rows_counts_the_season_files_and_skips_the_rebuilt_ones():
+    rows = {"cfb_ratings_2025.parquet": 5, "cfb_ratings_2004.parquet": 3, "cfb_ratings_2026.parquet": 9}
+    served = {*rows, "cfb_ratings_2004.csv", "cfb_ratings_card.json", "cfb_ratings_weekly_2004.parquet"}
+    calls: list = []
+
+    got = published_season_rows(
+        "cfb_ratings",
+        "o/r",
+        "cfb_ratings",
+        skip=[2026],
+        run=_release(rows, calls),
+        exists=lambda tag, repo: True,
+        list_assets=lambda tag, repo: served,
+    )
+
+    assert got == {2004: 3, 2025: 5}
+    assert len(calls) == 1 and "--clobber" in calls[0]  # the runner retries only repeatable calls
+
+
+def test_published_season_rows_is_empty_only_when_nothing_is_published():
+    def refuse(args):
+        raise RuntimeError("HTTP 502")
+
+    def ask(exists, served):
+        return published_season_rows(
+            "t", "o/r", "s", run=refuse, exists=lambda tag, repo: exists, list_assets=lambda tag, repo: served
+        )
+
+    assert ask(False, {"s_2024.parquet"}) == {}
+    assert ask(True, {"s_card.json"}) == {}
+    # a failed read is not an empty tag: it must stop the publish, not shrink the card
+    with pytest.raises(RuntimeError, match="502"):
+        ask(True, {"s_2024.parquet"})
+
+
+def test_cli_recruiting_publish_writes_the_whole_tag_into_the_card(tmp_path, monkeypatch):
+    import cfb_model_build.cfb_model_publish.cli as cli
+
+    monkeypatch.setattr(
+        cli, "build_recruiting", lambda seasons, out: build_recruiting(seasons, out, compute=_fake_recruiting)
+    )
+    asked: list = []
+    monkeypatch.setattr(
+        cli, "published_season_rows", lambda *a, **kw: asked.append((a, kw)) or {2022: 219, 2025: 232}
+    )
+    monkeypatch.setattr(cli, "upload_artifacts", lambda *a, **k: {"uploaded": 2, "files": [], "tag": a[1]})
+
+    assert main(["recruiting", "--seasons", "2026", "--out", str(tmp_path)]) == 0
+
+    card = json.loads((tmp_path / "cfb_recruiting_proj_card.json").read_text(encoding="utf-8"))
+    assert card["seasons"] == [2022, 2025, 2026]
+    assert asked == [
+        (("cfb_recruiting_proj", "sportsdataverse/sportsdataverse-data", "cfb_recruiting_proj"), {"skip": [2026]})
+    ]
+
+
+def test_no_model_publish_workflow_installs_an_unlocked_sdv_py():
+    """upload_artifacts' pin guard refuses such a venv, so the job can only fail once main passes the lock."""
+    workflows = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+    text = {p.name: p.read_text(encoding="utf-8") for p in workflows.glob("*.yml")}
+    publishers = {name for name, body in text.items() if "-m cfb_model_build.cfb_model_publish" in body}
+
+    assert {"cfb_ratings_cron.yml", "cfb_recruiting_proj_cron.yml"} <= publishers
+    assert [n for n in sorted(publishers) if "sportsdataverse-py.git@" in text[n]] == []
 
 
 def test_cli_recruiting_build_only_writes_files_and_skips_upload(tmp_path, monkeypatch):

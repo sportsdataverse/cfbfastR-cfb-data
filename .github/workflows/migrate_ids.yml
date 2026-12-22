@@ -1,0 +1,88 @@
+name: Republish text ids as integers
+
+# One-pass, dtype-only republish: every season of the chosen tags whose team_id is still
+# text is downloaded from the release, cast to Int64 and uploaded again (NM-0543). Seasons
+# that are already Int64 are skipped, so a re-run resumes. Manual only, and it plans
+# (builds and checks, uploads nothing) unless `publish` is ticked.
+#
+# The current files are kept as a workflow artifact for 30 days before anything uploads.
+# Credential scoping: SDV_GH_TOKEN is set only on the publish step.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'Release tags, space separated (e.g. "cfb_ratings cfb_recruiting_proj")'
+        required: true
+        type: string
+      publish:
+        description: 'Upload the cast files (default: build only)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrate-ids
+  cancel-in-progress: false
+
+env:
+  PUBLISH_REPO: sportsdataverse/sportsdataverse-data
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - name: Checkout cfb-data
+        uses: actions/checkout@v5
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync deps
+        run: uv sync --frozen
+
+      - name: Keep a copy of the current files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          for tag in $TAGS; do
+            mkdir -p "$RUNNER_TEMP/before/$tag"
+            gh release download "$tag" --repo "$PUBLISH_REPO" -D "$RUNNER_TEMP/before/$tag"
+          done
+
+      - name: Upload the copy
+        uses: actions/upload-artifact@v4
+        with:
+          name: before-migrate-ids
+          path: ${{ runner.temp }}/before
+          retention-days: 30
+          if-no-files-found: error
+
+      # Build every season first: an id that will not cast stops the run before any upload.
+      - name: Cast every season (no upload)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          args=(); for tag in $TAGS; do args+=(--tag "$tag"); done
+          uv run --no-sync python -m cfb_data_build.migrate_ids "${args[@]}" --base "$RUNNER_TEMP/plan"
+
+      - name: Publish
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          args=(); for tag in $TAGS; do args+=(--tag "$tag"); done
+          uv run --no-sync python -m cfb_data_build.migrate_ids "${args[@]}" --base "$RUNNER_TEMP/out" --publish

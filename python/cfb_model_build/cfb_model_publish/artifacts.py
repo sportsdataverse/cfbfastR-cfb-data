@@ -323,6 +323,45 @@ def _gh_release_assets(tag: str, repo: str) -> set[str]:
     raise RuntimeError(f"cannot list the assets of release {repo}:{tag} (gh: {err[:200]})")
 
 
+def published_season_rows(
+    tag: str, repo: str, stem: str, *, skip=(), run=None, exists=None, list_assets=None
+) -> dict[int, int]:
+    """Rows of every ``{stem}_{season}.parquet`` already on ``tag``, except the seasons in ``skip``.
+
+    A run usually builds one season, but the tag's card describes the whole tag. Counting the published
+    files, rather than trusting the previous card, also repairs a card an earlier run cut down to its own
+    season. Only a missing release or a tag with no season file is empty; a failed read raises, so a run
+    never replaces the card with one that lost seasons. It only reads.
+
+    Args:
+        skip: Seasons this run is about to replace.
+        run: ``gh`` runner (default :func:`_gh_runner`); injectable, as are ``exists`` and ``list_assets``.
+
+    Returns:
+        ``{season: rows}``, oldest season first.
+    """
+    import re
+    import tempfile
+
+    import polars as pl
+
+    run, exists, list_assets = run or _gh_runner, exists or _gh_release_exists, list_assets or _gh_release_assets
+    if not exists(tag, repo):
+        return {}
+    pattern = re.compile(rf"{re.escape(stem)}_(\d{{4}})\.parquet")
+    names = {int(m[1]): m[0] for m in map(pattern.fullmatch, list_assets(tag, repo)) if m}
+    names = {season: names[season] for season in sorted(names) if season not in set(skip)}
+    if not names:
+        return {}
+    with tempfile.TemporaryDirectory() as tmp:
+        picks = [arg for name in names.values() for arg in ("-p", name)]
+        run(["release", "download", tag, "--repo", repo, *picks, "-D", tmp, "--clobber"])
+        return {
+            season: pl.scan_parquet(Path(tmp) / name).select(pl.len()).collect().item()
+            for season, name in names.items()
+        }
+
+
 def guard_card_shapes(files, tag: str, repo: str, *, run, list_assets, allow: str | None = None) -> None:
     """Refuse to publish a bundle card whose shape the release's card does not have (card_shape.py).
 

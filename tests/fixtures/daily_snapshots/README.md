@@ -21,6 +21,7 @@ itself and says how.
 | `scoreboard_odds_nfl_final.json` | `tests/fixtures/espn/` | <https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard> | 2 of 15 week-15 events, all final and carrying no `odds` |
 | `scoreboard_odds_nba.json` | `tests/fixtures/espn/` | <https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard> | 2 pregame events, one DraftKings `odds` entry each |
 | `fpi_nba.json` | `tests/fixtures/espn/` | <https://site.web.api.espn.com/apis/fitt/v3/sports/basketball/nba/powerindex?season=2024&limit=50> | NBA 2024, last run 2024-06-28; 25 of 30 teams kept. Added to sdv-py on 2026-12-19 and copied from `main` at `80ca538e`, not from the branch above |
+| `fpi_nba_2017.json` | captured for this repo | <https://site.web.api.espn.com/apis/fitt/v3/sports/basketball/nba/powerindex?season=2017&limit=200> | NBA 2017, read 2026-12-22, all 60 entries (30 teams, two each); `glossary` dropped |
 | `shangrila_league_injuries_nfl.json` | `tests/fixtures/yahoo/` | `.../shangrila/leagueInjuries?...&leagueId=nfl` | 2 of 32 teams x 3 players |
 | `shangrila_playbook_league_odds_nfl.json` | `tests/fixtures/yahoo/` | `.../shangrila/playbookLeagueOdds?...&league=nfl` | 2 of 15 final games, `PREGAME` and `LIVE` bets |
 | `shangrila_team_transactions_nfl_22.json` | `tests/fixtures/yahoo/` | `.../shangrila/teamTransactions?...&teamId=nfl.t.22` | first 5 of 290 transactions |

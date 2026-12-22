@@ -1,7 +1,11 @@
 """Near-holdout 2024-25: GOP sdv.ts constants today (48.459 / 2.711 / 17.1697) vs the refit (gop_net_adj_epa),
 both flat on the republished net_adj_epa. Paired 2,000-game bootstrap, seed 0.
 
-Run from python/ with CFB_HM_CACHE pointing at the fit's (fresh) cache:
+Run from python/ with CFB_HM_CACHE pointing at the fit's dedicated 2014-25 cache.
+Keep that directory unchanged between fitting and scoring. Missing inputs fail closed.
+If mixed engine markers prevented the combined fit, rerun fit-pregame with the
+same seasons and holdout plus --gop-only and use its gop_pregame_fit.json here.
+
   python -m cfb_model_build.cfb_higher_models.gop_holdout_compare ../models/pregame_fit.json
 """
 
@@ -10,14 +14,20 @@ import sys
 from math import erf, sqrt
 
 import numpy as np
-import polars as pl
 
 from cfb_model_build.cfb_higher_models.data import build_game_frame
+from cfb_model_build.cfb_higher_models.fit_pregame import gop_holdout
 
-fit = json.load(open(sys.argv[1]))["gop_net_adj_epa"]
-seasons = list(range(2014, 2026))
-ho = build_game_frame(seasons).filter(pl.col("season").is_in([2024, 2025]))
-ho = ho.drop_nulls(["net_adj_epa_home", "net_adj_epa_away"])
+with open(sys.argv[1], encoding="utf-8") as source:
+    candidate = json.load(source)
+fit = candidate["gop_net_adj_epa"]
+if "gop_frame_sha256" not in candidate:
+    print(
+        "Warning: legacy fit has no digest. Exact input identity is unverified.",
+        file=sys.stderr,
+    )
+frame = build_game_frame(list(range(2014, 2026)), snapshot_only=True)
+ho = gop_holdout(frame, candidate, [2024, 2025])
 diff = (ho["net_adj_epa_home"] - ho["net_adj_epa_away"]).to_numpy()
 neutral = ho["neutral_site"].to_numpy().astype(bool)
 y = ho["margin"].to_numpy()

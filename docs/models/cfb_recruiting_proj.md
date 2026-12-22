@@ -10,9 +10,11 @@ on seasons < S — no leakage by construction.
 
 ## Features (from the published card)
 
-`talent_composite`, `blue_chip_ratio`, `off_returning`, `def_returning`,
-`prior_wins` — recruiting talent plus roster continuity plus a prior-results
-anchor, fit with ridge regression.
+`talent_composite`, `blue_chip_ratio`, `off_returning`, `prior_wins` —
+recruiting talent plus offensive roster continuity plus a prior-results anchor,
+fit with ridge regression. `def_returning` is left out on purpose: its early
+coverage was too thin when the model was fit, and adding it needs the backtest
+gate re-run.
 
 ## Evaluation (T2.2 oracle gates, FBS 2018-2023 backtest window)
 
@@ -29,8 +31,10 @@ sit outside the gated window.
 
 ## Reproducibility
 
-`cfb_model_publish recruiting` (`cfb_recruiting_proj_cron.yml`); inputs are
-live at build time (247 RDB recruit feed + returning-production).
+`cfb_model_publish recruiting` (`cfb_recruiting_proj_cron.yml`), on the sdv-py
+commit `uv.lock` pins; inputs are the published `cfb_team_talent` and
+`cfb_returning_production` releases plus ESPN schedules. Each run builds the
+seasons it is given, and the card lists every season on the release.
 
 ## Limitations
 

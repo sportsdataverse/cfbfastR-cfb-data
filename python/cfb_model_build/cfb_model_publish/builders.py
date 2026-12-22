@@ -80,11 +80,19 @@ def build_ratings(seasons: list[int], out_dir, *, compute=None) -> list[dict]:
     return results
 
 
-def write_ratings_card(results: list[dict], out_dir) -> Path:
+def _season_rows(results: list[dict], published: dict[int, int] | None) -> dict:
+    """A card's ``seasons`` and ``rows_by_season``: the tag's published seasons, then this run's over them."""
+    rows = {**(published or {}), **{r["season"]: r["rows"] for r in results}}
+    return {"seasons": sorted(rows), "rows_by_season": {str(s): rows[s] for s in sorted(rows)}}
+
+
+def write_ratings_card(results: list[dict], out_dir, published: dict[int, int] | None = None) -> Path:
     """Write the ``cfb_ratings`` model card next to the season parquet.
 
     Carries the parity anchors the ratings were gated on, so a consumer can
     tell which oracle values this tag's numbers were validated against.
+    ``published`` is the rows of the seasons already on the tag
+    (:func:`.artifacts.published_season_rows`), so a one-season run keeps them listed.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -92,8 +100,7 @@ def write_ratings_card(results: list[dict], out_dir) -> Path:
         "tag": "cfb_ratings",
         "grain": "one row per team per season",
         "source": "sdv-py sportsdataverse.cfb.cfb_ratings() over the released espn_cfb_pbp asset",
-        "seasons": [r["season"] for r in results],
-        "rows_by_season": {str(r["season"]): r["rows"] for r in results},
+        **_season_rows(results, published),
         "parity_anchors_2023": {
             "note": "Spearman vs published oracles, measured on the released pbp (not the fixture)",
             "adj_net_vs_espn_fpi": 0.9259,
@@ -168,12 +175,17 @@ def build_recruiting(seasons: list[int], out_dir, *, compute=None) -> list[dict]
     return results
 
 
-def write_recruiting_card(results: list[dict], out_dir) -> Path:
+def write_recruiting_card(results: list[dict], out_dir, published: dict[int, int] | None = None) -> Path:
     """Write the ``cfb_recruiting_proj`` model card next to the season parquet.
 
     Carries the T2.2 gate anchors and the documented data caveats so a consumer
-    can tell what this tag's projections were validated against.
+    can tell what this tag's projections were validated against. ``published``
+    is as in :func:`write_ratings_card`.
     """
+    from importlib import import_module
+
+    # the module, not the package attribute of the same name (the function)
+    features = import_module("sportsdataverse.cfb.cfb_recruiting_projection").FEATURES
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     card = {
@@ -183,15 +195,8 @@ def write_recruiting_card(results: list[dict], out_dir) -> Path:
             "sdv-py sportsdataverse.cfb.cfb_recruiting_projection() -- an as-of "
             "ridge from preseason roster features to team-season outcomes"
         ),
-        "features": [
-            "talent_composite",
-            "blue_chip_ratio",
-            "off_returning",
-            "def_returning",
-            "prior_wins",
-        ],
-        "seasons": [r["season"] for r in results],
-        "rows_by_season": {str(r["season"]): r["rows"] for r in results},
+        "features": list(features),
+        **_season_rows(results, published),
         "gate_anchors_t22": {
             "note": "T2.2 oracle gates; wins MAE gated on the FBS 2018-2023 backtest window",
             "talent_spearman": 0.896,
@@ -204,9 +209,10 @@ def write_recruiting_card(results: list[dict], out_dir) -> Path:
             "The fit is strictly as-of: projecting season S trains only on"
             " seasons < S, so early seasons (2016-2017) train on fewer than the"
             " default six prior seasons and sit outside the validated window.",
-            "Inputs are live at build time: the 247 RDB recruit feed (talent /"
-            " blue-chip) and cfbfastR-data player_stats parquet (returning"
-            " production); no API key required.",
+            "Inputs are the published cfb_team_talent and cfb_returning_production"
+            " releases plus ESPN schedules (results); no API key required.",
+            "Seasons are built in separate runs, each on the inputs published at"
+            " that time, so a rebuild of an older season can differ slightly.",
         ],
     }
     path = out_dir / "cfb_recruiting_proj_card.json"

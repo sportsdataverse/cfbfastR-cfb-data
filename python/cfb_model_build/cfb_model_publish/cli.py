@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 
-from .artifacts import BUNDLE_TAG, stage_bundle, upload_artifacts, verify_bundle
+from .artifacts import BUNDLE_TAG, published_season_rows, stage_bundle, upload_artifacts, verify_bundle
 from .builders import (
     build_player_war,
     build_ratings,
@@ -42,6 +42,13 @@ def _seasons(spec: str) -> list[int]:
             raise ValueError(f"season range {spec} runs backward; write it oldest first")
         return list(range(start, end + 1))
     return [int(spec)]
+
+
+def _published_rows(args, stem: str, results: list[dict]) -> dict[int, int]:
+    """The tag's other seasons, for its card; ``--build-only`` stays off the network and lists its own."""
+    if args.build_only:
+        return {}
+    return published_season_rows(args.tag, args.repo, stem, skip=[r["season"] for r in results])
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -169,7 +176,7 @@ def main(argv=None) -> int:
                 return 1
     elif args.cmd == "ratings":
         results = build_ratings(_seasons(args.seasons), args.out)
-        write_ratings_card(results, args.out)
+        write_ratings_card(results, args.out, _published_rows(args, "cfb_ratings", results))
         total = sum(r["rows"] for r in results)
         if args.build_only:
             print(
@@ -192,7 +199,7 @@ def main(argv=None) -> int:
         )
     elif args.cmd == "recruiting":
         results = build_recruiting(_seasons(args.seasons), args.out)
-        write_recruiting_card(results, args.out)
+        write_recruiting_card(results, args.out, _published_rows(args, "cfb_recruiting_proj", results))
         total = sum(r["rows"] for r in results)
         if args.build_only:
             print(

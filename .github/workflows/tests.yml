@@ -51,7 +51,7 @@ jobs:
       # uv.lock holds the sdv-py the CFB builds run on, and moving it changes what they
       # publish. The snapshots workflow runs on sdv-py main instead, so its tests do too.
       - name: Run tests (locked sdv-py)
-        run: uv run --no-sync pytest -q --ignore=tests/test_daily_snapshots.py
+        run: uv run --no-sync pytest -q --ignore=tests/test_daily_snapshots.py --ignore=tests/test_espn_team_power_index_snapshot.py
 
       - name: Run the snapshot tests (sdv-py main, as espn_daily_snapshots.yml runs them)
         run: |

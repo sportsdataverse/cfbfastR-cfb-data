@@ -1,22 +1,23 @@
 """Builder: daily transaction ledgers plus ESPN / Yahoo current-state snapshots.
 
 The third member of the ESPN Daily Snapshots family, after
-``espn_injuries_daily_snapshot.py`` and ``espn_depthcharts_daily_snapshot.py``. Seven
+``espn_injuries_daily_snapshot.py`` and ``espn_depthcharts_daily_snapshot.py``. Eight
 surfaces share one driver because they share one contract: fetch today's state through
-``sportsdataverse.espn_snapshots``, read the prior release asset, merge, write, and
+``sportsdataverse.espn_snapshots`` (or, for the team power index,
+``espn_team_power_index.py``), read the prior release asset, merge, write, and
 publish only what this run wrote. The append, the dtype/retired-column normalization,
 the release creation and the upload are the injuries stage's own (``append_snapshot``,
 ``conform_to``, ``read_prior``, ``_publish``), reused rather than copied.
 
 Two merge shapes:
 
-* **append** (coaches, futures, event odds, Yahoo injuries and odds): today's rows
+* **append** (coaches, futures, event odds, team power index, Yahoo injuries and odds): today's rows
   replace any rows already stamped with today's ``as_of_date``; earlier days stay. The
   endpoint reports current state only, so the ``as_of_date`` series *is* the dataset.
   One guard on top of the injuries contract: a same-day re-run that
   fetched FEWER rows than the day already holds keeps the day it has (it must not
   overwrite a complete earlier snapshot that can never be re-taken). A PARTIAL re-run is
-  merged with the day instead: the coaches, events or futures it missed keep their held rows.
+  merged with the day instead: the coaches, events, futures or teams it missed keep their held rows.
   Odds re-runs are always merged, since the list of games itself moves on during the day, and
   a game that has started since, or lists fewer rows, keeps the rows already held.
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
@@ -35,18 +36,19 @@ Two merge shapes:
 Surfaces, tags and request budget (sequential; counts from the sdv-py functions'
 2026-12-15 measurements):
 
-==================  ===============================  =========================  ======  =====================
-surface             tag                              asset                      shape   requests / day
-==================  ===============================  =========================  ======  =====================
-espn_transactions   ``espn_{league}_transactions``   ``transactions_{season}``  ledger  5+ (1 per league)
-espn_coaches        ``espn_{league}_coaches``        ``coaches_{season}``       append  ~148 pro daily;
-                                                                                        +~1,034 college Mon
-espn_futures        ``espn_{league}_futures``        ``futures_{season}``       append  16 (2 per league)
-espn_event_odds     ``espn_{league}_event_odds``     ``event_odds_{season}``    append  64 (8 dates x 8)
-yahoo_injuries      ``yahoo_{league}_injuries``      ``injuries_{season}``      append  1 (nfl)
-yahoo_odds          ``yahoo_{league}_odds``          ``odds_{season}``          append  2 (nfl, nba)
-yahoo_transactions  ``yahoo_{league}_transactions``  ``transactions_{season}``  ledger  32 (nfl, per team)
-==================  ===============================  =========================  ======  =====================
+=====================  ======================================  ================================  ======  =====================
+surface                tag                                     asset                             shape   requests / day
+=====================  ======================================  ================================  ======  =====================
+espn_transactions      ``espn_{league}_transactions``          ``transactions_{season}``         ledger  5+ (1 per league)
+espn_coaches           ``espn_{league}_coaches``               ``coaches_{season}``              append  ~148 pro daily;
+                                                                                                         +~1,034 college Mon
+espn_futures           ``espn_{league}_futures``               ``futures_{season}``              append  16 (2 per league)
+espn_event_odds        ``espn_{league}_event_odds``            ``event_odds_{season}``           append  64 (8 dates x 8)
+espn_team_power_index  ``espn_{league}_team_power_index``      ``team_power_index_{season}``     append  4 (1 per league)
+yahoo_injuries         ``yahoo_{league}_injuries``             ``injuries_{season}``             append  1 (nfl)
+yahoo_odds             ``yahoo_{league}_odds``                 ``odds_{season}``                 append  2 (nfl, nba)
+yahoo_transactions     ``yahoo_{league}_transactions``         ``transactions_{season}``         ledger  32 (nfl, per team)
+=====================  ======================================  ================================  ======  =====================
 
 Pacing: site-API and Yahoo calls are 1.5s apart (the library default), Core v2 calls
 0.5s (``SDV_PY_ESPN_CORE_DELAY``) except the weekly college coach lists at
@@ -57,14 +59,19 @@ does not reach back to yesterday, or, after missed days, to the last day the led
 also reads two to four release assets per day (this season's, the previous one's and, to
 find the last day held, its neighbors').
 
+The team power index is off until the owner switches it on: the workflow builds it and plans
+the upload, and publishes only once the repository variable ``SDV_TEAM_POWER_INDEX`` is 1.
+ESPN keeps a finished season's last table, so ``--seasons 2024 2025`` reads those into their
+own season assets (one request per league and season; ``as_of_date`` is the day read).
+
 Coaches are season-scoped and the college lists are a ``$ref`` per coach (cfb 269, mbb
 381, wbb 378 on 2026-12-15), so the college leagues run **weekly** (Mondays, UTC
 ``as_of_date``) and the pro leagues daily. A league named explicitly with ``-l`` runs
 whatever the day.
 
 ``{season}`` is the rows' own ``season`` for the ESPN surfaces that ship one
-(transactions: the season the feed is filed under; coaches / futures: the season
-requested). ESPN event odds carry none, and the Yahoo surfaces carry none or Yahoo's own
+(transactions: the season the feed is filed under; coaches / futures / team power index:
+the season requested). ESPN event odds carry none, and the Yahoo surfaces carry none or Yahoo's own
 label (Yahoo calls the 2026-27 NBA season 2026, ESPN 2027), so those assets are named by
 sdv-py's public ``most_recent_<league>_season()`` on the run day -- the ESPN convention
 every other asset and loader in the ecosystem uses. Ids are already ``Int64`` at the
@@ -90,11 +97,16 @@ Example:
     Plan the futures uploads for two leagues::
 
         uv run python python/daily_snapshots.py espn_futures -l nfl nba --dry-run
+
+    Build two finished seasons of the men's college basketball power index::
+
+        uv run python python/daily_snapshots.py espn_team_power_index -l mbb --seasons 2025 2026
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
 import logging
 import re
@@ -114,6 +126,8 @@ from espn_injuries_daily_snapshot import (
     conform_to,
     read_prior,
 )
+from espn_team_power_index import LEAGUES as POWER_INDEX_LEAGUES
+from espn_team_power_index import team_power_index
 from sportsdataverse.errors import SchemaDriftWarning
 from sportsdataverse.espn_snapshots import (
     ESPN_COACH_LEAGUES,
@@ -201,6 +215,10 @@ class Surface:
     weekly_leagues: tuple[str, ...] = ()
     #: name the asset by the rows' ``season`` (False: always by :func:`current_season`)
     season_from_rows: bool = True
+    #: the source decides the columns, so one it leaves out today stays in the asset, null
+    open_columns: bool = False
+    #: ``fetch`` also takes ``season=``: a finished season can still be read
+    past_seasons: bool = False
 
 
 def _coaches(league: str, as_of: date) -> pl.DataFrame:
@@ -262,6 +280,17 @@ SURFACES: dict[str, Surface] = {
                 league, as_of_date=as_of, days=EVENT_ODDS_DAYS
             ),
             sort_keys=("as_of_date", "league", "event_date", "event_id", "provider_id"),
+        ),
+        Surface(
+            name="espn_team_power_index",
+            entity="team_id",
+            tag="espn_{league}_team_power_index",
+            asset="team_power_index_{season}.parquet",
+            leagues=POWER_INDEX_LEAGUES,
+            fetch=lambda league, as_of, season=None: team_power_index(league, as_of, season),
+            sort_keys=("as_of_date", "league", "team_id"),
+            open_columns=True,
+            past_seasons=True,
         ),
         Surface(
             name="yahoo_injuries",
@@ -427,6 +456,24 @@ def without_worse_games(prior: pl.DataFrame, today: pl.DataFrame, surface: Surfa
     better = pl.col(column).eq_missing(value) & (pl.len().over(key) >= pl.col("_held"))
     joined = today.join(held, on=key, how="left", maintain_order="left")
     return joined.filter(pl.col("_held").is_null() | better).drop("_held")
+
+
+def with_held_columns(prior: pl.DataFrame | None, today: pl.DataFrame) -> pl.DataFrame:
+    """Today's rows plus, as nulls, the columns only the prior asset has.
+
+    :func:`conform_to` drops a column today's rows lack, which is right for a column the
+    library retired. Where ESPN decides the columns it would erase a season of history on the
+    first day a block is not listed (the playoff odds, say).
+    """
+    if prior is None:
+        return today
+    held = {c: t for c, t in prior.schema.items() if c not in today.columns}
+    return today.with_columns(pl.lit(None, dtype=t).alias(c) for c, t in held.items())
+
+
+def filled(frame: pl.DataFrame) -> int:
+    """How many cells hold a value: a table can lose a block without losing a row."""
+    return frame.height * frame.width - sum(frame.null_count().row(0))
 
 
 def _same_day_rows(prior: pl.DataFrame | None, as_of: date) -> int:
@@ -599,6 +646,18 @@ def build(
                     continue
                 prior = prior_of(tag, asset)
                 held = _same_day_rows(prior, as_of)
+                if surface.open_columns:
+                    part = with_held_columns(prior, part)
+                    day = carry_over(prior, part, surface.entity) if held and notes else part
+                    if held and filled(day) < filled(prior.filter(pl.col("as_of_date") == as_of)):
+                        logger.warning(
+                            "%s_rerun_kept league=%s asset=%s -- a same-day re-run with fewer"
+                            " values keeps the day it has",
+                            surface.name,
+                            league,
+                            asset,
+                        )
+                        continue
                 if held and surface.pregame:
                     part = without_worse_games(prior, part, surface)
                     if part.is_empty():  # nothing better than what is held: the day stands
@@ -648,6 +707,16 @@ def _parser() -> argparse.ArgumentParser:
             " it does not publish are skipped; named leagues run even off their weekly day)"
         ),
     )
+    ap.add_argument(
+        "--seasons",
+        nargs="+",
+        type=int,
+        default=None,
+        help=(
+            "read these seasons instead of the current one (ending years), for a surface"
+            " whose source still serves finished seasons"
+        ),
+    )
     ap.add_argument("--out", default="out/daily_snapshots", help="output directory")
     ap.add_argument("--repo", default=REPO, help="release repo")
     ap.add_argument("--publish", action="store_true", help="upload the built assets")
@@ -661,8 +730,11 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     surface = SURFACES[args.surface]
+    if args.seasons and not surface.past_seasons:
+        parser.error(f"{surface.name} has no past seasons to read")
     requested = args.leagues or list(surface.leagues)
     leagues = [lg for lg in requested if lg in surface.leagues]
     if len(leagues) < len(requested):
@@ -671,14 +743,27 @@ def main(argv: list[str] | None = None) -> int:
             f"{[lg for lg in requested if lg not in surface.leagues]} -- skipped"
         )
     out = Path(args.out)
-    written, failed, partial = build(
-        surface,
-        leagues,
-        out,
-        as_of=datetime.now(UTC).date(),
-        repo=args.repo,
-        force_weekly=args.leagues is not None,
-    )
+    as_of = datetime.now(UTC).date()
+    written: dict[str, int] = {}
+    failed: list[str] = []
+    partial: list[str] = []
+    for n, season in enumerate(args.seasons or [None]):
+        if n:
+            time.sleep(LEAGUE_GAP_SECONDS)
+        fetch = surface.fetch if season is None else functools.partial(surface.fetch, season=season)
+        wrote, lost, short = build(
+            surface,
+            leagues,
+            out,
+            as_of=as_of,
+            fetch=fetch,
+            repo=args.repo,
+            force_weekly=args.leagues is not None,
+        )
+        written |= wrote
+        label = "" if season is None else f" {season}"
+        failed += [f"{lg}{label}" for lg in lost]
+        partial += [f"{lg}{label}" for lg in short]
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")
     if failed:

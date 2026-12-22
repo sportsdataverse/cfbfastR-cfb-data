@@ -25,6 +25,8 @@ from pathlib import Path
 import polars as pl
 from sportsdataverse._rds import write_rds
 
+from cfb_data_build.io import conform_ids
+
 # One row per team per season, so a season that produces nothing is a real
 # failure (an empty/absent pbp asset), not a quiet zero-row parquet. sdv-py's
 # `cfb_ratings` returns a correctly-typed empty frame rather than raising when
@@ -68,6 +70,8 @@ def build_ratings(seasons: list[int], out_dir, *, compute=None) -> list[dict]:
             raise ValueError(
                 f"cfb_ratings: season {season} produced 0 rows -- refusing to publish an empty tag"
             )
+        # sdv-py types team_id as text; the releases publish it Int64 (NM-0543)
+        df = conform_ids(df)
         # Every release ships parquet + csv + rds (program plan P7). The upload
         # glob is cfb_ratings_*.* so all three ship without a publisher change;
         # this tag previously carried 22 parquet and ZERO csv/rds.
@@ -168,6 +172,7 @@ def build_recruiting(seasons: list[int], out_dir, *, compute=None) -> list[dict]
                 f"cfb_recruiting_proj: season {season} produced 0 rows -- "
                 "refusing to publish an empty tag"
             )
+        df = conform_ids(df)  # as in build_ratings
         path = out_dir / f"cfb_recruiting_proj_{season}.parquet"
         df.write_parquet(path)
         results.append({"season": season, "rows": df.height, "path": str(path)})

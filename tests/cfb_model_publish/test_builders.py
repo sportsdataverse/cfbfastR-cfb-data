@@ -7,12 +7,14 @@ the ratings math (that is gated in sdv-py's own oracle suite).
 
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 
 import polars as pl
 import pytest
 
+from cfb_data_build.io import assert_int64_ids
 from cfb_model_build.cfb_model_publish.artifacts import published_season_rows, upload_artifacts
 from cfb_model_build.cfb_model_publish.builders import (
     MIN_SEASON,
@@ -49,6 +51,35 @@ def test_build_ratings_writes_one_parquet_per_season_in_order(tmp_path):
         assert path.exists()
         # season round-trips -- guards against every file being the same season
         assert pl.read_parquet(path)["season"].unique().to_list() == [season]
+
+
+def test_the_builders_publish_team_id_as_int64(tmp_path):
+    """NM-0543: sdv-py types team_id as text, and all 23 published cfb_ratings seasons carried it while
+    cfb_ratings_weekly (written by ``write_dataset``) is Int64, so a join on team_id raised."""
+    build_ratings([2023], tmp_path, compute=_fake_ratings)
+    build_recruiting([2023], tmp_path, compute=_fake_recruiting)
+
+    for name in ("cfb_ratings_2023", "cfb_recruiting_proj_2023"):
+        path = tmp_path / f"{name}.parquet"
+        assert_int64_ids(path)
+        assert pl.read_parquet(path)["team_id"].to_list() == [130, 194]
+    # the csv and rds come from the same cast frame: an R character vector would hold the ids as text
+    assert b"130" not in gzip.decompress((tmp_path / "cfb_ratings_2023.rds").read_bytes())
+
+
+def test_a_team_id_that_is_no_integer_is_refused(tmp_path):
+    bad = _fake_ratings(2023).with_columns(team_id=pl.Series(["130", "UNK"]))
+
+    with pytest.raises(pl.exceptions.InvalidOperationError, match="team_id"):
+        build_ratings([2023], tmp_path, compute=lambda s: bad)
+
+    assert not (tmp_path / "cfb_ratings_2023.parquet").exists()
+
+
+def test_the_history_pass_covers_both_tags():
+    from cfb_data_build.migrate_ids import SPECS
+
+    assert {"cfb_ratings", "cfb_recruiting_proj"} <= {s.tag for s in SPECS}
 
 
 def test_build_ratings_refuses_an_empty_season(tmp_path):

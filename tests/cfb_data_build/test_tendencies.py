@@ -225,6 +225,20 @@ def test_a_coach_fired_after_four_games_does_not_own_the_season():
     for season, team_id in ((2013, 41), (2016, 2229)):
         got = coaches_mod.team_coaches(season, NAMES_FIX)
         assert got.height > 100 and team_id not in got["team_id"].to_list()
+    # the daily refresh rereads CFBD, which still lists the fired coach alone
+    record = {"school": "UConn", "games": 4, "wins": 0, "losses": 4}
+    payload = [
+        {
+            "firstName": "Paul",
+            "lastName": "Pasqualoni",
+            "seasons": [record | {"year": 2012}, record | {"year": 2013}],
+        }
+    ]
+    clean = [
+        coaches_mod.coach_rows_from_cfbd(payload, y)["clean_attribution"].to_list()
+        for y in (2012, 2013)
+    ]
+    assert clean == [[True], [False]]
 
 
 def test_careers_list_a_renamed_school_once(tmp_path):

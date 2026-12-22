@@ -21,9 +21,7 @@ Antonio, Appalachian State), so :func:`school_team_ids` matches a school on any
 name its ESPN team id has carried in any season.
 
 CFBD can leave an interim coach out, which makes a coach fired in September the
-school's only one. UConn 2013 and Florida International 2016 (4 of 12 games
-each) are marked not clean in the CSV by hand; a refresh of those seasons from
-CFBD would bring them back.
+school's only one; :data:`PART_SEASON` names the seasons to leave unattributed.
 
 Refresh (a new season, or a correction) reads the CFBD ``/coaches`` endpoint::
 
@@ -51,6 +49,8 @@ COACH_SEASONS_CSV = (
 CFBD_COACHES = "https://api.collegefootballdata.com/coaches"
 #: a coach owns a school-season when they led at least this share of its games
 CLEAN_ATTRIBUTION_SHARE = 0.8
+#: (season, CFBD school) whose only listed coach led 4 of 12 games; the interim is missing
+PART_SEASON = {(2013, "UConn"), (2016, "Florida International")}
 COACH_SCHEMA: dict[str, type[pl.DataType]] = {
     "season": pl.Int64,
     "coach": pl.Utf8,
@@ -215,8 +215,9 @@ def coach_rows_from_cfbd(payload: list[dict[str, Any]], season: int) -> pl.DataF
         .then(True)
         .otherwise((total > 0) & (share >= CLEAN_ATTRIBUTION_SHARE))
     )
+    part = [school for year, school in PART_SEASON if year == int(season)]
     return (
-        df.with_columns(clean_attribution=clean)
+        df.with_columns(clean_attribution=clean & ~pl.col("school").is_in(part))
         .select(list(COACH_SCHEMA))
         .cast(COACH_SCHEMA)  # type: ignore[arg-type]
         .sort(["school", "coach"])

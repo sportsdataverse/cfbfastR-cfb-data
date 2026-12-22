@@ -226,11 +226,12 @@ def test_a_school_name_never_matches_two_teams(tmp_path):
         {
             # 2010: 1 = "Old A", 2 = "Shared", 3 = "Shared", 4 = "Taken"
             # 2020: 1 = "New A", 2 = "B", 3 = "C", 5 = "Taken"; 6 and 7 both "Twin"
-            "season": [2010, 2010, 2020, 2020, 2020, 2020],
-            "home_id": ["1", "3", "1", "3", "4", "6"],
-            "home_location": ["Old A", "Shared", "New A", "C", "D", "Twin"],
-            "away_id": ["2", "4", "2", "5", "5", "7"],
-            "away_location": ["Shared", "Taken", "B", "Taken", "Taken", "Twin"],
+            # a "New A" row with no id is not a second team
+            "season": [2010, 2010, 2020, 2020, 2020, 2020, 2020],
+            "home_id": ["1", "3", "1", "3", "4", "6", None],
+            "home_location": ["Old A", "Shared", "New A", "C", "D", "Twin", "New A"],
+            "away_id": ["2", "4", "2", "5", "5", "7", "2"],
+            "away_location": ["Shared", "Taken", "B", "Taken", "Taken", "Twin", "B"],
         }
     ).write_parquet(path)
     ids = dict(

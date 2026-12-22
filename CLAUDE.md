@@ -194,6 +194,8 @@ runs them in their own step on main. Locally: `uv pip install
     because it has both. ESPN answers WBB with HTTP 400 ("not supported"), and has
     no NHL table and no usable MLB one. First live read, 2026-12-22: NFL 32 teams, NBA 30, WNBA 15, MBB 365.
   - `last_updated` is when ESPN computed the run; two days with the same stamp are the same run.
+  - Finished seasons come from a manual run (`power_index_seasons`). A complete re-read replaces the held rows with
+    the same `last_updated`, on any day; a re-read missing a team or a column with values, or one that warned, does not.
     A metric listed in two blocks gets the second block's name as a suffix (`playoffbpi_playoffs`).
   - ESPN decides the columns, so one it stops listing stays in the season asset as nulls
     (`open_columns`); every other surface still drops a column the library retired.

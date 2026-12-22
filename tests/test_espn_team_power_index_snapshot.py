@@ -44,7 +44,7 @@ def _read(payload: dict, as_of: date = TUE, league: str = "nba", **kw) -> pl.Dat
     return power.team_power_index(league, as_of, get=lambda **_: payload, sleep=lambda _s: None, **kw)
 
 
-def _build(tmp_path, fetch, prior=None, as_of=TUE):
+def _build(tmp_path, fetch, prior=None, as_of=TUE, **kw):
     return snap.build(
         SURFACE,
         ["nba"],
@@ -54,6 +54,7 @@ def _build(tmp_path, fetch, prior=None, as_of=TUE):
         prior_reader=lambda *a, **k: prior,
         season_resolver=lambda _: pytest.fail("the rows carry a season"),
         sleep=lambda _s: None,
+        **kw,
     )
 
 
@@ -263,6 +264,39 @@ def test_a_same_day_rerun_with_as_many_values_wins(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("read_on", [MON, TUE])
+def test_a_finished_season_read_again_replaces_its_table(tmp_path, read_on):
+    """The NBA 2017 file as first published (6 to 8 game records, ``bpirank`` to 54,429) and the
+    corrected read, which holds fewer values. A second table of the season stays."""
+    key = KEY.replace("2024", "2017")
+    fixed = _read(_nba_2017(), season=2017)
+    bad = fixed.with_columns(pl.lit(read_on).alias("as_of_date"), numwins=pl.lit(4.0), bpirank=pl.lit(54429.0))
+    stamp = pl.lit(datetime(2017, 6, 1, tzinfo=UTC))
+    older = bad.with_columns(pl.lit(date(2026, 1, 1)).alias("as_of_date"), last_updated=stamp)
+    older = older.with_columns(pl.col("last_updated").cast(bad.schema["last_updated"]))
+
+    written = _build(tmp_path, lambda *_: fixed, pl.concat([older, bad]), finished=True)
+    assert written == ({key: 60}, [], [])
+    asset = pl.read_parquet(tmp_path / key)
+    assert asset.filter(pl.col("as_of_date") == TUE).equals(fixed.sort("team_id"))
+    assert asset.filter(pl.col("as_of_date") != TUE).equals(older.sort("team_id"))
+
+
+@pytest.mark.parametrize("lost", ["team", "block", "warned"])
+def test_an_incomplete_reread_of_a_finished_season_replaces_nothing(tmp_path, lost):
+    whole = _read(_whole(), MON)
+
+    def fetch(*_):
+        if lost == "warned":
+            warnings.warn("nba power index: unreadable text", UserWarning, stacklevel=1)
+        frame = _read(_without_playoffs(_whole()) if lost == "block" else _whole())
+        return frame.head(24) if lost == "team" else frame
+
+    _build(tmp_path, fetch, whole, finished=True)
+    asset = pl.read_parquet(tmp_path / KEY)
+    assert asset.filter(pl.col("as_of_date") == MON).select(whole.columns).equals(whole.sort("team_id"))
+
+
 def test_a_partial_rerun_keeps_the_teams_it_missed(tmp_path):
     whole = _read(_whole())
 
@@ -299,7 +333,8 @@ def test_finished_seasons_are_read_one_at_a_time(tmp_path, monkeypatch, capsys):
         return _read(payload, as_of, league, season=season)
 
     monkeypatch.setitem(snap.SURFACES, SURFACE.name, dataclasses.replace(SURFACE, fetch=fetch))
-    monkeypatch.setattr(snap, "read_prior", lambda *a, **k: None)
+    held = _read(_whole(), MON)
+    monkeypatch.setattr(snap, "read_prior", lambda tag, asset, **k: held if f"{tag}/{asset}" == KEY else None)
     monkeypatch.setattr(snap.time, "sleep", slept.append)
     argv = [SURFACE.name, "-l", "nba", "mbb", "--seasons", "2024", "2023", "--out", str(tmp_path)]
     assert snap.main(argv) == 0

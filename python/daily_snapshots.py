@@ -20,6 +20,8 @@ Two merge shapes:
   merged with the day instead: the coaches, events, futures or teams it missed keep their held rows.
   Odds re-runs are always merged, since the list of games itself moves on during the day, and
   a game that has started since, or lists fewer rows, keeps the rows already held.
+  A finished season read on request (``--seasons``) is a correction, not a day: a complete
+  re-read replaces the held rows of the same ESPN table (same ``last_updated``).
 * **ledger** (ESPN and Yahoo transactions): the feeds list recent *events*, not state,
   and the same event is listed again on many days (ESPN NFL page 1 spans ~40 days; the
   Yahoo team page lists the whole season). The season asset is the union of every day's
@@ -476,6 +478,24 @@ def filled(frame: pl.DataFrame) -> int:
     return frame.height * frame.width - sum(frame.null_count().row(0))
 
 
+def without_same_table(prior: pl.DataFrame, reread: pl.DataFrame, surface: Surface) -> pl.DataFrame:
+    """The held rows of a finished season, less the copy of the table just read again.
+
+    ESPN keeps a finished season's last table, so a re-read is a correction, not a new day:
+    held rows with its ``last_updated`` give way to it, on whatever day they were read. A
+    re-read missing a held team, or a column that holds values, replaces nothing.
+    """
+    same = pl.col("last_updated").is_in(reread["last_updated"].unique().to_list())
+    held = prior.filter(same)
+    filled_columns = {c for c in held.columns if held[c].null_count() < held.height}
+    missed = held.select(pl.col(surface.entity).cast(reread.schema[surface.entity])).join(
+        reread, on=surface.entity, how="anti"
+    )
+    if missed.height or not filled_columns <= set(reread.columns):
+        return prior
+    return prior.filter(~same.fill_null(False))
+
+
 def _same_day_rows(prior: pl.DataFrame | None, as_of: date) -> int:
     if prior is None or prior.is_empty() or "as_of_date" not in prior.columns:
         return 0
@@ -493,6 +513,7 @@ def build(
     season_resolver: Callable[[str], int] | None = None,
     repo: str = REPO,
     force_weekly: bool = False,
+    finished: bool = False,
     sleep: Callable[[float], None] | None = None,
 ) -> tuple[dict[str, int], list[str], list[str]]:
     """Snapshot each league and merge it into its season asset(s).
@@ -501,7 +522,8 @@ def build(
     anywhere -- the fetch, a prior read, the merge, the write -- or whose ledger feed
     lists nothing is named in ``failed`` and the loop moves on; one the library fetched
     only partly (it warned) is written and named in ``partial``. A snapshot league with
-    zero rows is skipped and logged. Nothing empty is ever written.
+    zero rows is skipped and logged. Nothing empty is ever written. ``finished``: the rows
+    are a finished season's table, which replaces the held copy of the same table.
     """
     fetch = fetch or surface.fetch
     prior_reader = prior_reader or read_prior
@@ -645,6 +667,8 @@ def build(
                         write(league, tag, asset, merged, part.height)
                     continue
                 prior = prior_of(tag, asset)
+                if finished and prior is not None and not prior.is_empty() and not notes:
+                    prior = without_same_table(prior, part, surface)
                 held = _same_day_rows(prior, as_of)
                 if surface.open_columns:
                     part = with_held_columns(prior, part)
@@ -759,6 +783,7 @@ def main(argv: list[str] | None = None) -> int:
             fetch=fetch,
             repo=args.repo,
             force_weekly=args.leagues is not None,
+            finished=season is not None,
         )
         written |= wrote
         label = "" if season is None else f" {season}"

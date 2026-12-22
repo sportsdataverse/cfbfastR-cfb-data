@@ -14,6 +14,7 @@ from cfb_data_build.config import PKG_FUNCTION, REGISTRY, TENDENCIES_ORDER
 from cfb_data_build.io import dataset_stem, write_dataset
 
 FIX = Path(__file__).parent / "fixtures" / "final_401628455.json"
+NAMES_FIX = FIX.parent / "coach_school_names_schedule.parquet"
 
 
 @pytest.fixture(scope="module")
@@ -146,6 +147,113 @@ def test_vendored_roster_and_school_ids(tmp_path):
     assert tc.schema == coaches_mod.TEAM_COACH_SCHEMA
     assert tc.filter(pl.col("team_id") == 194)["coach"].to_list() == ["Ryan Day"]
     assert coaches_mod.team_coaches(1999, path, roster).height == 0
+
+
+#: ESPN id, the roster's (CFBD) school name, the older schedule spelling and a season that used it
+RENAMED = [
+    (23, "San José State", "San Jose State", 2004),
+    (23, "San José State", "San José St", 2019),
+    (2433, "UL Monroe", "Louisiana Monroe", 2010),
+    (41, "UConn", "Connecticut", 2007),
+    (2229, "Florida International", "Florida Intl", 2012),
+    (2572, "Southern Miss", "Southern Mississippi", 2011),
+    (2636, "UTSA", "UT San Antonio", 2015),
+    (2026, "App State", "Appalachian State", 2020),
+]
+
+
+@pytest.mark.parametrize(("team_id", "school", "older", "season"), RENAMED)
+def test_a_renamed_school_keeps_its_coach(team_id, school, older, season):
+    sched = pl.read_parquet(NAMES_FIX)  # real schedule-master games
+    sides = [
+        sched.select(
+            "season",
+            team_id=pl.col(f"{s}_id").cast(pl.Int64),
+            school=pl.col(f"{s}_location"),
+        )
+        for s in ("home", "away")
+    ]
+    used = pl.concat(sides).filter(
+        (pl.col("season") == season) & (pl.col("team_id") == team_id)
+    )
+    assert used["school"].unique().to_list() == [older]
+    roster = coaches_mod.load_coach_seasons().filter(
+        (pl.col("season") == season) & (pl.col("school") == school)
+    )
+    clean = roster.filter(pl.col("clean_attribution"))["coach"].to_list()
+    assert len(clean) == 1
+    got = coaches_mod.team_coaches(season, NAMES_FIX)
+    assert got.filter(pl.col("team_id") == team_id)["coach"].to_list() == clean
+
+
+def test_older_names_only_add_coaches_and_never_share_a_name():
+    """Every roster season: the same-season join's rows are unchanged, the rest are renames."""
+    sched = pl.read_parquet(NAMES_FIX)
+    clean = coaches_mod.load_coach_seasons().filter(pl.col("clean_attribution"))
+    gained: dict[int, int] = {}
+    for season in clean["season"].unique().sort().to_list():
+        now = sched.filter(pl.col("season") == season)
+        exact = pl.concat(
+            [
+                now.select(
+                    team_id=pl.col(f"{s}_id").cast(pl.Int64), school=f"{s}_location"
+                )
+                for s in ("home", "away")
+            ]
+        ).unique()
+        before = set(
+            clean.filter(pl.col("season") == season)
+            .join(exact, on="school")
+            .select("team_id", "coach")
+            .iter_rows()
+        )
+        got = coaches_mod.team_coaches(season, NAMES_FIX)
+        after = set(got.select("team_id", "coach").iter_rows())
+        assert before <= after, season
+        assert got["team_id"].is_unique().all(), season
+        assert (
+            coaches_mod.school_team_ids(NAMES_FIX, season)["school"].is_unique().all()
+        )
+        for team_id, _ in after - before:
+            gained[team_id] = gained.get(team_id, 0) + 1
+    assert set(gained) == {t for t, *_ in RENAMED}
+    assert sum(gained.values()) >= 87
+
+
+def test_a_school_name_never_matches_two_teams(tmp_path):
+    path = tmp_path / "sched.parquet"
+    pl.DataFrame(
+        {
+            # 2010: 1 = "Old A", 2 = "Shared", 3 = "Shared", 4 = "Taken"
+            # 2020: 1 = "New A", 2 = "B", 3 = "C", 5 = "Taken"; 6 and 7 both "Twin"
+            "season": [2010, 2010, 2020, 2020, 2020, 2020],
+            "home_id": ["1", "3", "1", "3", "4", "6"],
+            "home_location": ["Old A", "Shared", "New A", "C", "D", "Twin"],
+            "away_id": ["2", "4", "2", "5", "5", "7"],
+            "away_location": ["Shared", "Taken", "B", "Taken", "Taken", "Twin"],
+        }
+    ).write_parquet(path)
+    ids = dict(
+        coaches_mod.school_team_ids(path, 2020).select("school", "team_id").iter_rows()
+    )
+    assert ids == {"New A": 1, "Old A": 1, "B": 2, "C": 3, "D": 4, "Taken": 5}
+    # a later name resolves an earlier season too, and a team that did not play is absent
+    ids = dict(
+        coaches_mod.school_team_ids(path, 2010).select("school", "team_id").iter_rows()
+    )
+    assert ids == {"Old A": 1, "New A": 1, "B": 2, "C": 3, "Taken": 4, "D": 4}
+    # a roster that names one team twice: the season's own name wins
+    roster = pl.DataFrame(
+        {
+            "season": [2020, 2020],
+            "coach": ["Older Name", "Season Name"],
+            "school": ["Old A", "New A"],
+            "clean_attribution": [True, True],
+        }
+    )
+    assert coaches_mod.team_coaches(2020, path, roster)["coach"].to_list() == [
+        "Season Name"
+    ]
 
 
 def test_cfbd_rows_and_refresh(tmp_path):

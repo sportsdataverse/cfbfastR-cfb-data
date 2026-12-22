@@ -1,6 +1,6 @@
 """Score the 2026 forward check of the hierarchical model, once, after the CFP final.
 
-The rule is fixed by the promotion pre-registration (2026-11-27, amendments 1-2). Run it only after the
+The rule is fixed by the promotion pre-registration (2026-11-27, amendments 1-3). Run it only after the
 window closes, from a checkout whose ``origin/main`` is fetched:
 
     cd python && python -m cfb_model_build.cfb_higher_models.forward_check --season 2026
@@ -12,6 +12,10 @@ GitHub's push time (the push activity whose range first contains that commit), n
 Window: FBS games of the season in regular-season slot >= 13 or the postseason, kicking off after T0.
 A game counts from its first snapshot published before its kickoff. Window games no snapshot covers in time
 are listed, not imputed.
+
+A leaked game stops the run before anything is printed (amendment 3, 2026-12-22): a committed corpus that holds
+a game at or after its slot, or one of the games its snapshot predicts; or a predicted game that the schedule
+places before the slot (or in no slot), which ``cfb_predict_games`` refuses. No verdict is written then.
 
 PASS needs all four clauses (exit 0 only on PASS):
 1. wiring parity: sportsdataverse-py ``cfb_hierarchical_ratings`` on the snapshot's committed as-of corpus, plus
@@ -115,6 +119,43 @@ def _read(sha: str, path: str) -> pl.DataFrame:
     return pl.read_parquet(io.BytesIO(raw))
 
 
+def refuse_leaks(
+    name: str, corpus: pl.DataFrame, season: int, t: int, snap: pl.DataFrame
+) -> None:
+    """Raise if the as-of corpus ``name`` holds a game at or after slot ``t``, or a game ``snap`` predicts."""
+    leak = corpus.filter((pl.col("season") == season) & (_slot(corpus) >= t)).height
+    if leak:
+        raise RuntimeError(f"{name} holds {leak} game(s) at or after slot {t}")
+    # the slot test trusts the week label; a bowl filed under an early week passes it, so match ids too
+    own = snap.join(corpus.select("game_id"), on="game_id", how="semi")
+    if own.height:
+        raise RuntimeError(
+            f"{name} holds {own.height} game(s) its snapshot predicts (first game_id {own['game_id'][0]})"
+        )
+
+
+def game_slots(
+    snap: pl.DataFrame, sched: pl.DataFrame, season: int, t: int
+) -> tuple[pl.DataFrame, list[int]]:
+    """``snap`` with the schedule's season / week / season_type, and the game_ids the schedule no longer lists.
+
+    A delisted game has no score, so it is never scored. It keeps the slot it was predicted in, so that a
+    canceled game does not stop the run. A listed game with a null week stays null, and is refused.
+    """
+    slots = sched.select(
+        pl.col("game_id").cast(pl.Int64), "season", "week", "season_type"
+    )
+    gone = snap.join(slots, on="game_id", how="anti").select("game_id")
+    own = gone.select(
+        "game_id",
+        pl.lit(season).cast(slots.schema["season"]).alias("season"),
+        pl.lit(t - 100 if t > 100 else t).cast(slots.schema["week"]).alias("week"),
+        pl.lit("postseason" if t > 100 else "regular").alias("season_type"),
+    )
+    out = snap.join(pl.concat([slots, own]), on="game_id", how="left", validate="m:1")
+    return out, gone["game_id"].to_list()
+
+
 def parity(
     corpus: pl.DataFrame,
     season: int,
@@ -122,7 +163,11 @@ def parity(
     snap: pl.DataFrame,
     ratings_weekly: pl.DataFrame,
 ) -> float:
-    """Largest |served-path hierarchical value - snapshot value| over the snapshot's games (inf on any gap)."""
+    """Largest |served-path hierarchical value - snapshot value| over the snapshot's games (inf on any gap).
+
+    ``snap`` comes from ``game_slots``: its season / week / season_type make ``cfb_predict_games`` raise
+    ValueError on a game before slot ``t``. Without them it only warns.
+    """
     from sportsdataverse.cfb.cfb_game_predict import cfb_predict_games
     from sportsdataverse.cfb.cfb_hierarchical import cfb_hierarchical_ratings
 
@@ -135,6 +180,9 @@ def parity(
         pl.col("home_id").cast(pl.Int64).cast(key).alias("home_team_id"),
         pl.col("away_id").cast(pl.Int64).cast(key).alias("away_team_id"),
         pl.col("neutral_site").cast(pl.Boolean),
+        "season",
+        "week",
+        "season_type",
     )
     got = cfb_predict_games(games, ratings, model="hierarchical", hierarchical=hier)
     j = snap.select("game_id", "hier_margin", "hier_home_win_prob").join(
@@ -166,7 +214,7 @@ def main(argv=None) -> int:
         for n in _git("ls-tree", "--name-only", "origin/main", f"{REL}/").split()
         if re.fullmatch(rf"{REL}/{season}_t\d+(_\d+)?\.parquet", n)
     )
-    rows, worst = [], 0.0
+    rows, worst, delisted = [], 0.0, []
     for name in names:
         sha, pub = _published(name, pushes)
         snap = _read(sha, name)
@@ -174,12 +222,10 @@ def main(argv=None) -> int:
         csha, _ = _published(corpus_name, pushes)
         t = int(snap["asof_t"][0])
         corpus = _read(csha, corpus_name)
-        leak = corpus.filter((pl.col("season") == season) & (_slot(corpus) >= t)).height
-        if leak:
-            raise RuntimeError(
-                f"{corpus_name} holds {leak} game(s) at or after slot {t}"
-            )
-        worst = max(worst, parity(corpus, season, t, snap, rw))
+        refuse_leaks(corpus_name, corpus, season, t, snap)
+        slotted, gone = game_slots(snap, sched, season, t)
+        delisted += gone
+        worst = max(worst, parity(corpus, season, t, slotted, rw))
         rows.append(
             snap.with_columns(
                 pl.lit(pub).alias("published"), pl.lit(name).alias("snapshot")
@@ -270,6 +316,7 @@ def main(argv=None) -> int:
                 "scored": len(y),
                 "missed": missed,
                 "unscored": unscored,
+                "delisted": sorted(set(delisted)),
             }
         )
     )

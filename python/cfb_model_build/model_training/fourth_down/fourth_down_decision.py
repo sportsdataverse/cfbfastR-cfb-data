@@ -289,12 +289,10 @@ def get_go_wp_py(pbp_df, fd_model, ep_model, wp_model):
         A pandas DataFrame copy of ``pbp_df`` augmented with four columns:
         ``go_wp`` (prob-weighted WP of going for it), ``first_down_prob``
         (P(conversion)), ``wp_succeed`` (mean WP over conversion outcomes) and
-        ``wp_fail`` (mean WP over failure outcomes). ``go_wp`` is always defined
-        and in [0, 1]; the conditional columns are in [0, 1] but can be NaN for
-        degenerate goal-line plays where one outcome bucket is empty (e.g.
-        4th-and-goal at the 1, where every modeled gain is a touchdown) -- this
-        matches the R reference's ``pivot_wider`` NA behavior. A play with no
-        distance or yards to goal gets NaN in all four.
+        ``wp_fail`` (mean WP over failure outcomes), each in [0, 1]. A conditional
+        column is NaN when no outcome lands in its bucket (e.g. 4th-and-70, past the
+        model's 65-yard cap) -- this matches the R reference's ``pivot_wider`` NA
+        behavior. A play with no distance or yards to goal gets NaN in all four.
 
     Raises:
         ValueError: if ``pbp_df`` is missing a fourth-down state column or has a null season,

@@ -23,3 +23,10 @@
   `cfbfastR-cfb-raw/tests/fixtures/qbr_endpoint_sample.json` (captured 2026-07-17). Game
   ids 401628460 / 401632062 / 401643776, raw QBR 65.613 / 94.469 / 85.816. It pins
   `qbr_labels.parse_week`.
+- `fourth_down_plays.csv` — 96 real fourth downs from the `espn_cfb_pbp` release
+  (`play_by_play_{2005,2010,2018,2024}.parquet`, assets updated 2026-12-14, read 2026-12-23), one season per
+  rule era. Three plays per season, sampled with a fixed seed, from each `situation`: first half receiving /
+  kicking off after halftime / at the goal line, third quarter, last 78 seconds trailing / leading, last snap
+  within 8 points, overtime. Columns are the 15 `get_go_wp` state inputs, unchanged, plus the ESPN ids; there is
+  no expected value in the file, because `test_fourth_down_decision.py` scores the plays with
+  sportsdataverse-py's own `get_go_wp` as the oracle.

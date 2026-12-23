@@ -37,7 +37,8 @@ def drive(request, tmp_path):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CFB_"))}
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    stub = "#!/usr/bin/env bash\nexit 1\n"
+    # the pin check passes, every build step fails
+    stub = '#!/usr/bin/env bash\n[[ "$*" == *pin_guard* ]]\n'
     for name in ("Rscript", "fake_python"):
         (bin_dir / name).write_text(stub, newline="\n")
         (bin_dir / name).chmod(0o755)

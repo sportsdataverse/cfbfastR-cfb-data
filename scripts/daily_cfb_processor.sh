@@ -452,8 +452,10 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
   {
     if [ "$NO_GIT" != 1 ]; then
       git pull >/dev/null
-      git config --local user.email "action@github.com"
-      git config --local user.name "Github Action"
+      # Only when unset: run by hand, this must not replace your own name in .git/config. A checkout
+      # with none (an Actions runner) gets this one; the droplet's already has it stored.
+      git config user.email >/dev/null || git config --local user.email "action@github.com"
+      git config user.name >/dev/null || git config --local user.name "Github Action"
     fi
     SEASON_RC=0
 

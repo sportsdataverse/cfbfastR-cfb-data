@@ -78,8 +78,10 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
   TMPLOG=$(mktemp "/tmp/cfbfastR_cfb_data_${i}.XXXXXX.log")
   {
     git pull >/dev/null
-    git config --local user.email "action@github.com"
-    git config --local user.name "Github Action"
+    # Only when unset: run by hand, this must not replace your own name in .git/config. A checkout
+    # with none (an Actions runner) gets this one; the droplet's already has it stored.
+    git config user.email >/dev/null || git config --local user.email "action@github.com"
+    git config user.name >/dev/null || git config --local user.name "Github Action"
     SEASON_RC=0
     for SCRIPT in "${SCRIPTS[@]}"; do
       Rscript "$SCRIPT" -s "$i" -e "$i" || {

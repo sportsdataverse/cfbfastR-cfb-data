@@ -1,7 +1,7 @@
 """Fourth-down yards-gained model trainer.
 
-Trains the 6-feature, 76-class multi:softprob XGBoost model that projects yards gained
-on any 3rd/4th-down play. No sample weights (the original model trains without them,
+Trains the 76-class multi:softprob XGBoost model that projects yards gained
+on any 3rd/4th-down play, with the rule era one-hot (9 features, the published model) or ordinal (6). No sample weights (the original model trains without them,
 unlike the EP/WP models in Track 1). Feature input is the X pandas DataFrame returned
 by fd_features(); the caller is responsible for the df -> (X, y) split.
 """
@@ -40,13 +40,15 @@ def train_from_plays(
     plays: pl.DataFrame,
     nrounds: int = FD_NROUNDS,
     *,
-    era_onehot: bool = False,
+    era_onehot: bool = True,
 ) -> xgb.Booster:
     """Filter plays, build features, and train in one step.
 
     Args:
         plays: polars DataFrame of final.json play records.
         nrounds: Number of boosting rounds.
+        era_onehot: Fit the one-hot era features (the default, and the only contract sportsdataverse-py
+            scores) or, when False, the ordinal ``era`` factor.
 
     Returns:
         Trained Booster.

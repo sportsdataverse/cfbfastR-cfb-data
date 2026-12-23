@@ -55,20 +55,20 @@ def test_train_feature_names_match_fd_features():
     assert m.feature_names == C.FD_FEATURES
 
 
-def test_train_from_plays_with_fixture():
+def test_train_from_plays_ordinal_era():
     from cfb_model_build.model_training.fourth_down.train import train_from_plays
 
     plays = pl.DataFrame(json.loads(FIX.read_text()), infer_schema_length=None)
-    m = train_from_plays(plays, nrounds=2)
+    m = train_from_plays(plays, nrounds=2, era_onehot=False)
     assert isinstance(m, xgb.Booster)
-    assert m.num_features() == 6
+    assert m.feature_names == C.FD_FEATURES
 
 
 def test_train_from_plays_fits_the_one_hot_era_recipe_sdv_py_serves():
     from cfb_model_build.model_training.fourth_down.train import train_from_plays
 
     plays = pl.DataFrame(json.loads(FIX.read_text()), infer_schema_length=None).with_columns(season=pl.lit(2024))
-    m = train_from_plays(plays, nrounds=2, era_onehot=True)
+    m = train_from_plays(plays, nrounds=2)  # the default: the only contract sdv-py scores
     assert m.feature_names == C.FD_FEATURES_ERA_ONEHOT
 
 

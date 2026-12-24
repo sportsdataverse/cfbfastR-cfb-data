@@ -51,6 +51,8 @@ CFBD_COACHES = "https://api.collegefootballdata.com/coaches"
 CLEAN_ATTRIBUTION_SHARE = 0.8
 #: (season, CFBD school) whose only listed coach led 4 of 12 games; the interim is missing
 PART_SEASON = {(2013, "UConn"), (2016, "Florida International")}
+#: (season, school) CFBD lists no coach for, added to the CSV by hand; a refresh keeps them
+HAND_ADDED = {(2004, "Florida A&M"), *((year, "Idaho") for year in range(2007, 2013))}
 COACH_SCHEMA: dict[str, type[pl.DataType]] = {
     "season": pl.Int64,
     "coach": pl.Utf8,
@@ -275,7 +277,8 @@ def refresh_coach_seasons(
     """Replace the roster rows of ``seasons`` with CFBD's and rewrite the CSV.
 
     Other seasons are untouched (the vendored 2004-2025 rows carry a
-    conference CFBD's coaches endpoint does not).
+    conference CFBD's coaches endpoint does not), and so are the
+    :data:`HAND_ADDED` rows until CFBD names a coach for that school.
     """
     current = load_coach_seasons(path)
     fresh = [coach_rows_from_cfbd(fetch(s, api_key=api_key), s) for s in seasons]
@@ -285,7 +288,14 @@ def refresh_coach_seasons(
     for s, f in zip(seasons, fresh):
         if not f.height:
             print(f"coaches {s}: CFBD returned no coach-seasons; existing rows kept")
-    kept = current.filter(~pl.col("season").is_in(replaced))
+    named = {(int(s), school) for s, f in zip(seasons, fresh) for school in f["school"]}
+    by_hand = [
+        (pl.col("season") == s) & (pl.col("school") == school)
+        for s, school in sorted(HAND_ADDED - named)
+    ]
+    kept = current.filter(
+        pl.any_horizontal(~pl.col("season").is_in(replaced), *by_hand)
+    )
     out = pl.concat(
         [kept, *[f for f in fresh if f.height]], how="vertical_relaxed"
     ).sort(["season", "school", "coach"])

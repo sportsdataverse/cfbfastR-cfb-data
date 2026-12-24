@@ -48,9 +48,10 @@ Expected `col_name | col_type | col_description` for each per-game-compiled **se
 
 > † **Season-level summary datasets.** Unlike every table above (per-game `final`
 > JSON reshaped into a compiled season), these six are produced by
-> `R/espn_cfb_15_team_summaries_creation.R` (`cfb_league_averages` is Python-only,
-> `python/cfb_data_build/league_averages.py`), which aggregates a *full season* of
-> enriched play-by-play (`cfbfastR::load_cfb_pbp()`) into season-grained,
+> `python/cfb_data_build/team_summaries.py` (the port of
+> `R/espn_cfb_15_team_summaries_creation.R`, now retired) and
+> `python/cfb_data_build/league_averages.py`, which aggregate a *full season* of
+> enriched play-by-play (sdv-py's `load_cfb_pbp()`) into season-grained,
 > opponent-adjusted team and player summaries (the "Binion Box Score"). See the
 > [Season-level summary datasets](#season-level-summary-datasets) section at the end
 > of this file.
@@ -1466,8 +1467,9 @@ _Release tag: `espn_cfb_teams`_
 
 The six datasets below are **not** reshaped per-game `final` JSON like every table
 above. Five of them (`team_summaries`, `passing`, `rushing`, `receiving`,
-`percentiles`) are produced by `R/espn_cfb_15_team_summaries_creation.R`, which loads a
-full season of enriched play-by-play via `cfbfastR::load_cfb_pbp()` and aggregates it
+`percentiles`) are produced by `python/cfb_data_build/team_summaries.py` (the R script it
+was ported from is retired), which loads a full season of enriched play-by-play via
+sdv-py's `load_cfb_pbp()` and aggregates it
 into season-grained, opponent-adjusted team and player summaries (the "Binion Box
 Score", ported from game-on-paper's `cfb-team-summaries`). Garbage-time plays are
 filtered before aggregation. The sixth, `cfb_league_averages`, is Python-only

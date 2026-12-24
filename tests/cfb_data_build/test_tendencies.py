@@ -120,7 +120,7 @@ def test_coach_attribution_and_careers(plays, tmp_path):
 
 
 def test_coach_seasons_cfbd_lacks_stay_in_the_roster():
-    """Added by hand: a CFBD refresh of these seasons drops them, and this fails."""
+    """Added by hand, and kept by a CFBD refresh (see the next test)."""
     roster = coaches_mod.load_coach_seasons()
 
     def rows(school, seasons):
@@ -141,6 +141,38 @@ def test_coach_seasons_cfbd_lacks_stay_in_the_roster():
     assert [r for r in idaho if r[0] == 2012] == [
         (2012, "Jason Gesser", 0, 4, False),
         (2012, "Robb Akey", 1, 7, False),
+    ]
+
+
+def test_a_refresh_keeps_the_hand_added_coaches(tmp_path):
+    path = tmp_path / "coaches.csv"
+    coaches_mod.load_coach_seasons().filter(pl.col("season") == 2009).write_csv(path)
+
+    def cfbd(*names):
+        def fetch(season, api_key=None):
+            return [
+                {
+                    "firstName": "A",
+                    "lastName": n,
+                    "seasons": [{"year": season, "school": n, "games": 12, "wins": 12}],
+                }
+                for n in names
+            ]
+
+        return fetch
+
+    out = coaches_mod.refresh_coach_seasons([2009], path=path, fetch=cfbd("Ohio State"))
+    assert out.select("school", "coach").rows() == [
+        ("Idaho", "Robb Akey"),
+        ("Ohio State", "A Ohio State"),
+    ]
+    # once CFBD names a coach for the school, CFBD's row is the only one
+    out = coaches_mod.refresh_coach_seasons(
+        [2009], path=path, fetch=cfbd("Idaho", "Ohio State")
+    )
+    assert out.select("school", "coach").rows() == [
+        ("Idaho", "A Idaho"),
+        ("Ohio State", "A Ohio State"),
     ]
 
 

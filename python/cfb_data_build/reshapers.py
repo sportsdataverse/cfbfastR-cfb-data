@@ -226,8 +226,13 @@ def reshape_betting(game: dict[str, Any]) -> pl.DataFrame:
         "game_spread_available": _bool(b.get("game_spread_available")),
         "over_under_available": _over_under_available(b),
         "odds_source": _chr(b.get("odds_source")),
+        "odds_provider": _chr(b.get("odds_provider")),
+        "odds_line_type": _chr(b.get("odds_line_type")),
     }
-    return pl.from_dicts([row], infer_schema_length=None)
+    # Keep legacy seasons readable alongside newly captured, identified quotes.
+    return pl.from_dicts(
+        [row], schema_overrides={"odds_provider": pl.String, "odds_line_type": pl.String}
+    )
 
 
 def _odds_num(v: Any) -> float | None:

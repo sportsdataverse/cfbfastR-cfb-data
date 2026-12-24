@@ -66,7 +66,7 @@ exit 3 and no model; `cfb_model_publish` refuses a QBR model without a passing
 Supporting packages: `cfb_data_ingest`, `cfb_model_pbp`, `cfb_model_publish`,
 `cfb_model_reports`. Figures: `uv sync --group figures` (plotnine). GAM tests (`rb_eval`):
 `uv sync --group gam`; they skip cleanly otherwise. Integration checklist:
-`python/model_training/HANDOFF.md`. `R/espn_cfb_16_model_pbp.R` folds model output into the
+`python/cfb_model_build/model_training/HANDOFF.md`. `R/espn_cfb_16_model_pbp.R` folds model output into the
 published `model_pbp` dataset.
 
 ## Model registry
@@ -280,7 +280,7 @@ runs them in their own step on main. Locally: `uv pip install
 - Output: `cfb/{dataset}/{parquet,rds,csv}/{stem}_{year}.*` + `cfb/{dataset}/cfb_{dataset}_in_data_repo.csv`.
 
 ## Reference
-Data dictionary: `DATASETS.md`. Plan: `cfbfastR-cfb-raw/docs/superpowers/plans/2026-06-03-cfbfastR-cfb-data.md`.
+Data dictionary: `DATASETS.md`.
 
 ## Alt-source crosswalk fill (droplet cron)
 

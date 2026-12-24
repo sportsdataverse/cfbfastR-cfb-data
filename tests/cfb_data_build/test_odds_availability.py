@@ -114,3 +114,16 @@ def test_consensus_flags_its_filled_totals(tmp_path, monkeypatch):
     assert out["overUnder"].to_list() == [55.5, 55.5]
     assert out["overUnderAvailable"].to_list() == [True, False]
     assert summary["total_filled"] == 1
+
+
+def test_core_quote_release_columns(game):
+    # Replay of final_401628455.json betting.odds_full through sportsdataverse-py
+    # beda69f59ba and cfb_raw_scrape.capture_betting, projected to scalar fields.
+    replay = json.loads((FIX / "core_401628455.json").read_text())
+    cols = ["odds_provider", "odds_line_type"]
+    row = reshape_betting(replay)
+    assert row.select(cols).row(0) == ("ESPN BET", "close")
+    assert row["game_spread"].item() == -48.5
+    legacy = reshape_betting(game).select(cols)
+    assert legacy.dtypes == [pl.String, pl.String]
+    assert legacy.row(0) == (None, None)

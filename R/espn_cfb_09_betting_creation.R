@@ -62,6 +62,8 @@ reshape_betting <- function(g) {
     game_spread_available = .odds_flag(b[["game_spread_available"]]),
     over_under_available  = .over_under_available(b),
     odds_source           = as.character(b[["odds_source"]] %||% NA),
+    odds_provider         = as.character(b[["odds_provider"]] %||% NA),
+    odds_line_type        = as.character(b[["odds_line_type"]] %||% NA),
     stringsAsFactors = FALSE
   )
 }

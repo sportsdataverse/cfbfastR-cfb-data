@@ -61,3 +61,13 @@ test_that("reshape_power_index degrades to a data.frame", {
   df <- reshape_power_index(g)
   expect_s3_class(df, "data.frame")
 })
+
+test_that("captured core quote keeps its provider and period across reshapers", {
+  replay <- read_final_json(testthat::test_path("..", "cfb_data_build", "fixtures", "core_401628455.json"))
+  quote <- reshape_betting(replay)
+  expect_identical(quote$odds_provider, "ESPN BET")
+  expect_identical(quote$odds_line_type, "close")
+  expect_equal(quote$game_spread, -48.5)
+  expect_identical(reshape_betting(g)$odds_provider, NA_character_)
+  expect_identical(reshape_betting(g)$odds_line_type, NA_character_)
+})

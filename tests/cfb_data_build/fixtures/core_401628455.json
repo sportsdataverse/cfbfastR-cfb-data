@@ -1,0 +1,16 @@
+{
+  "id": 401628455,
+  "season": 2024,
+  "week": 1,
+  "betting": {
+    "game_spread": -48.5,
+    "over_under": 55.5,
+    "home_favorite": true,
+    "home_team_spread": -48.5,
+    "game_spread_available": true,
+    "over_under_available": true,
+    "odds_source": "core_odds_api",
+    "odds_provider": "ESPN BET",
+    "odds_line_type": "close"
+  }
+}

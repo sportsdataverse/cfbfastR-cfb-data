@@ -1,0 +1,213 @@
+"""Republish past seasons of the team-summaries family, only if nothing unexpected moved.
+
+The daily build rewrites the current season alone, so a producer fix reaches the older
+seasons only when somebody rebuilds them. #219, #223 and #224 (2026-12-15/16) corrected
+three things that 2004-2025 still publish the old way (ACC-2026-0625, ACC-2026-0340):
+
+* ``conference`` was the opponent's on five neutral-site team seasons;
+* ``_rank`` averaged ties (4.5, 4.5) instead of giving both the better rank (4, 4);
+* ``pts_per_*`` scored a drive from ESPN's label instead of its plays.
+
+:func:`compare` holds a rebuilt table against the released one and names every difference
+those three do not explain; one is enough to stop the upload. It is a check on this one
+correction, so a later producer change needs its own rule here, not a looser one.
+
+    python -m cfb_data_build.summaries_republish check --released DIR --base cfb -s 2022 -e 2022
+    python -m cfb_data_build.summaries_republish publish --base cfb -s 2004 -e 2025
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import polars as pl
+
+from cfb_data_build.config import SUMMARIES_REGISTRY, DatasetSpec
+from cfb_data_build.derived import SPECS as DERIVED_SPECS
+from cfb_data_build.io import dataset_stem
+from cfb_data_build.publish import publish_dataset
+
+SPECS: dict[str, DatasetSpec] = {
+    **SUMMARIES_REGISTRY,
+    "team_summaries_weekly": DERIVED_SPECS["team_summaries_weekly"],
+}
+
+#: The columns that name a row, per table. Ranks are drawn within ``through_week`` only.
+KEYS: dict[str, list[str]] = {
+    "team_summaries": ["team_id"],
+    "team_summaries_weekly": ["through_week", "team_id"],
+    "passing": ["team_id", "player_id", "passer_player_name"],
+    "rushing": ["team_id", "player_id", "rusher_player_name"],
+    "receiving": ["team_id", "player_id", "receiver_player_name"],
+}
+
+#: Relative tolerance: the ridge behind the adjusted columns is a float solve.
+_TOL = 1e-9
+
+
+def _moved(old: pl.Series, new: pl.Series) -> pl.Series:
+    """Rows whose value differs, null against value included."""
+    if old.dtype.is_numeric() and new.dtype.is_numeric():
+        a, b = old.cast(pl.Float64), new.cast(pl.Float64)
+        return ((a - b).abs() > _TOL * (1 + a.abs())).fill_null(False) | (
+            a.is_null() != b.is_null()
+        )
+    return old.ne_missing(new)
+
+
+def _tie_rule_only(rows: pl.DataFrame, col: str, within: list[str]) -> bool:
+    """True when each old rank is the average of the tie the new one gives its best rank."""
+    ties = rows.filter(pl.col(col).is_not_null()).with_columns(
+        _n=pl.len().over([*within, col])
+    )
+    gap = ties[f"{col}__old"].cast(pl.Float64) - ties[col].cast(pl.Float64)
+    same_nulls = (rows[col].is_null() == rows[f"{col}__old"].is_null()).all()
+    return same_nulls and bool(((gap - (ties["_n"] - 1) / 2).abs() < 1e-6).all())
+
+
+def compare(
+    table: str, old: pl.DataFrame, new: pl.DataFrame
+) -> tuple[dict[str, int], list[str]]:
+    """``(cells moved per kind, problems)`` of a rebuilt table against the released one."""
+    if old.schema != new.schema:
+        diff = sorted(set(old.schema.items()) ^ set(new.schema.items()), key=str)
+        return {}, [f"schema differs: {diff[:6]}"]
+    if old.height != new.height:
+        return {}, [f"{old.height} released rows, {new.height} rebuilt"]
+    # tables with no team or player row (percentiles, league averages) are written in a fixed order
+    keys = KEYS.get(table)
+    if keys is None:
+        rows = pl.concat([new, old.rename(lambda c: f"{c}__old")], how="horizontal")
+    else:
+        # a few players carry no id and one name twice: number the repeats, best first in both files
+        nth = pl.int_range(pl.len()).over(keys).alias("_nth")
+        rows = new.with_columns(nth).join(
+            old.with_columns(nth).rename(
+                {c: f"{c}__old" for c in old.columns if c not in keys}
+            ),
+            on=[*keys, "_nth"],
+            how="inner",
+            nulls_equal=True,
+        )
+        if rows.height != new.height:
+            return {}, [
+                f"{new.height - rows.height} rows have no released row with the same id"
+            ]
+
+    # a percentile inside a conference moves only where a team changed conference
+    relabelled = keys is not None and bool(
+        _moved(rows["conference__old"], rows["conference"]).any()
+    )
+    # league_averages is long: the metric's name is a value, not a column
+    points_rows = (
+        rows["metric"].str.contains("pts_per_", literal=True)
+        if table == "league_averages"
+        else None
+    )
+    counts: dict[str, int] = {}
+    problems: list[str] = []
+    for col in new.columns:
+        if keys and col in keys:
+            continue
+        hit = _moved(rows[f"{col}__old"], rows[col])
+        n = int(hit.sum())
+        if not n:
+            continue
+        if "pts_per_" in col:
+            kind = "points per drive"
+        elif col == "conference" and keys:
+            kind = "conference"
+        elif col.endswith("_conf_pct") and relabelled:
+            kind = "conference percentile"
+        elif col.endswith("_rank") and _tie_rule_only(
+            rows, col, ["through_week"] if "through_week" in new.columns else []
+        ):
+            kind = "tied rank"
+        elif points_rows is not None and not bool((hit & ~points_rows).any()):
+            kind = "points per drive"
+        else:
+            problems.append(f"{col}: {n} rows moved")
+            continue
+        counts[kind] = counts.get(kind, 0) + n
+    return counts, problems
+
+
+def wrong_conferences(teams: pl.DataFrame, schedule: pl.DataFrame) -> list[tuple]:
+    """``(team_id, table's conference, schedule's conferences)`` wherever the two disagree."""
+    sides = pl.concat(
+        [
+            schedule.select(
+                pl.col(f"{s}_id").cast(pl.Int64).alias("team_id"),
+                pl.col(f"{s}_conference").alias("scheduled"),
+            )
+            for s in ("home", "away")
+        ]
+    )
+    listed = sides.group_by("team_id").agg(pl.col("scheduled").unique().sort())
+    return (
+        teams.select("team_id", "conference")
+        .unique()
+        .join(listed, on="team_id", how="left")
+        .filter(~pl.col("conference").is_in(pl.col("scheduled")).fill_null(False))
+        .sort("team_id")
+        .rows()
+    )
+
+
+def check(released: Path, base: Path, seasons: range) -> int:
+    """Print what moved, table by table, and return how many problems there are."""
+    from sportsdataverse.cfb import load_cfb_schedule
+
+    bad = 0
+    for season in seasons:
+        schedule = load_cfb_schedule(seasons=[season])
+        for table, spec in SPECS.items():
+            name = f"{dataset_stem(spec.stem, season)}.parquet"
+            old, new = (
+                released / spec.tag / name,
+                base / spec.dataset / "parquet" / name,
+            )
+            if not (old.exists() and new.exists()):
+                counts, problems = {}, [f"missing: {old if not old.exists() else new}"]
+            else:
+                frame = pl.read_parquet(new)
+                counts, problems = compare(table, pl.read_parquet(old), frame)
+                if table.startswith("team_summaries"):
+                    problems += [
+                        f"conference {r}" for r in wrong_conferences(frame, schedule)
+                    ]
+            bad += len(problems)
+            print(f"{season} {table}: {counts or 'no change'}", flush=True)
+            for p in problems:
+                print(f"::error::{season} {table}: {p}", flush=True)
+    return bad
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("action", choices=("check", "publish"))
+    ap.add_argument("-s", "--start-year", type=int, required=True)
+    ap.add_argument("-e", "--end-year", type=int, required=True)
+    ap.add_argument("--base", type=Path, default=Path("cfb"), help="the rebuilt tree")
+    ap.add_argument(
+        "--released", type=Path, help="check: the released parquets, one folder per tag"
+    )
+    ap.add_argument(
+        "--dry-run", action="store_true", help="publish: name the uploads only"
+    )
+    args = ap.parse_args(argv)
+    seasons = range(args.start_year, args.end_year + 1)
+    if args.action == "check":
+        if args.released is None:
+            ap.error("check needs --released")
+        return 1 if check(args.released, args.base, seasons) else 0
+    for season in seasons:
+        for spec in SPECS.values():
+            publish_dataset(spec, season, base=args.base, dry_run=args.dry_run)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

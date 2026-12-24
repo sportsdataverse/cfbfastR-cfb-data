@@ -110,6 +110,8 @@ season tables are also committed here as `parquet`, under `cfb/<dataset>/`. A da
 | Blocked kicks | [`espn_cfb_adv_st_blocks`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/espn_cfb_adv_st_blocks) | [`espn_cfb_usage_st_blocks`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/espn_cfb_usage_st_blocks) | 2008 to current | — | `load_cfb_adv_st_blocks()`, `load_cfb_usage_st_blocks()` |
 | Special teams units | [`espn_cfb_adv_st_team`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/espn_cfb_adv_st_team) | [`espn_cfb_usage_st_team`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/espn_cfb_usage_st_team) | 2004 to current | — | `load_cfb_adv_st_team()`, `load_cfb_usage_st_team()` |
 
+The 2023 returner tables hold about half that season's returns. ESPN's 2023 play text stops at the kick on many plays ("X kickoff for N yds", or a punt with no result) and lists no returner for them, so the play-by-play names 1,829 kick returns and 1,038 punt returns, against 3,512 and 2,068 in 2022. For 2023 totals use ESPN's box score, [`espn_cfb_player_box`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/espn_cfb_player_box) (3,590 kick and 2,239 punt returns).
+
 ### Season summaries, tendencies and splits
 
 | Release tag | What it holds | Seasons | R | Python |

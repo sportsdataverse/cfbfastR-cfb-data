@@ -119,6 +119,31 @@ def test_coach_attribution_and_careers(plays, tmp_path):
     assert tend.coach_careers([]).height == 0
 
 
+def test_coach_seasons_cfbd_lacks_stay_in_the_roster():
+    """Added by hand: a CFBD refresh of these seasons drops them, and this fails."""
+    roster = coaches_mod.load_coach_seasons()
+
+    def rows(school, seasons):
+        return (
+            roster.filter(
+                (pl.col("school") == school) & pl.col("season").is_in(seasons)
+            )
+            .select("season", "coach", "wins", "losses", "clean_attribution")
+            .rows()
+        )
+
+    assert rows("Florida A&M", [2004]) == [(2004, "Billy Joe", 3, 8, True)]
+    idaho = rows("Idaho", list(range(2007, 2013)))
+    akey = [r for r in idaho if r[1] == "Robb Akey"]
+    assert [r[0] for r in akey] == list(range(2007, 2013))
+    # his career record; he led 8 of 12 games in 2012, so that season is nobody's
+    assert (sum(r[2] for r in akey), sum(r[3] for r in akey)) == (20, 50)
+    assert [r for r in idaho if r[0] == 2012] == [
+        (2012, "Jason Gesser", 0, 4, False),
+        (2012, "Robb Akey", 1, 7, False),
+    ]
+
+
 def test_vendored_roster_and_school_ids(tmp_path):
     roster = coaches_mod.load_coach_seasons()
     assert roster.height > 2500 and roster.schema == coaches_mod.COACH_SCHEMA

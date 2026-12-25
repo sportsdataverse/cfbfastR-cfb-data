@@ -27,6 +27,7 @@ import polars as pl
 import pytest
 from cfb_data_build.summaries_republish import (
     SPECS,
+    _released_schedule,
     average_problems,
     compare,
     wrong_conferences,
@@ -315,9 +316,7 @@ def test_a_released_column_follows_one_tie_rule(weekly_2020):
     # Oklahoma and West Virginia are exactly level in both files, 30th in both
     hit = (pl.col("through_week") == 14) & (pl.col(rank) == 30)
     assert old.filter(hit).height == new.filter(hit).height == 2
-    averaged = old.with_columns(
-        pl.when(hit).then(30.5).otherwise(rank).alias(rank)
-    )
+    averaged = old.with_columns(pl.when(hit).then(30.5).otherwise(rank).alias(rank))
     assert not averaged.equals(old)
     _, problems = compare("team_summaries_weekly", averaged, new)
     assert any(p.startswith(rank) for p in problems), problems
@@ -376,7 +375,11 @@ def test_a_corrected_winner_moves_the_deserved_win_columns(luck):
             {"luck_wins_rank": pl.lit(1)},
             "luck_wins_rank does not follow its value: 1 rows",
         ),
-        (RICE, {"paper_index_span": pl.lit("holdout")}, "paper_index_span: 1 rows moved"),
+        (
+            RICE,
+            {"paper_index_span": pl.lit("holdout")},
+            "paper_index_span: 1 rows moved",
+        ),
     ],
 )
 def test_anything_else_in_them_stops_the_upload(luck, team, change, says):
@@ -389,3 +392,24 @@ def test_the_workflow_downloads_every_tag_it_republishes():
         Path(__file__).parents[2] / ".github" / "workflows" / "republish_summaries.yml"
     ).read_text(encoding="utf-8")
     assert [s.tag for s in SPECS.values() if s.tag not in text] == []
+
+
+def test_a_schedule_missing_for_a_moment_is_read_again(monkeypatch):
+    # an upload takes the released file down briefly, and the loader answers with no rows
+    real = pl.DataFrame({"home_id": [52], "away_id": [59], "home_conference": ["ACC"]})
+    answers = iter([pl.DataFrame(), real])
+    monkeypatch.setattr("cfb_data_build.derived._RETRY_BACKOFF_S", 0)
+    monkeypatch.setattr(
+        "sportsdataverse.cfb.load_cfb_schedule", lambda seasons: next(answers)
+    )
+    assert _released_schedule(2016).equals(real)
+
+
+def test_a_schedule_that_stays_missing_stops_the_check(monkeypatch):
+    # not 640 teams "in the wrong conference"
+    monkeypatch.setattr("cfb_data_build.derived._RETRY_BACKOFF_S", 0)
+    monkeypatch.setattr(
+        "sportsdataverse.cfb.load_cfb_schedule", lambda seasons: pl.DataFrame()
+    )
+    with pytest.raises(SystemExit, match="cfb_schedules 2016 could not be read"):
+        _released_schedule(2016)

@@ -20,7 +20,10 @@ from sportsdataverse.cfb import cfb_special_teams_phase
 from cfb_data_build import paper_index
 from cfb_data_build import past_season_fixes as F
 from cfb_data_build.paper_index import FINAL_SCORES, paper_index_games_table
-from cfb_data_build.schedules_unified import without_repeated_games
+from cfb_data_build.schedules_unified import (
+    without_repeated_games,
+    without_unplayed_scores,
+)
 from cfb_data_build.special_teams_phase import OUTPUT_SCHEMA, fbs_plays
 
 ROOT = Path(__file__).parents[2]
@@ -294,6 +297,18 @@ def test_a_row_that_is_not_the_same_game_must_stay(lost, values):
     assert F.schedules_problems(old, new.filter(pl.col("game_id") != lost)) == [
         f"games dropped with no other row: [{lost}]"
     ]
+
+
+def test_an_unplayed_score_does_not_make_it_another_game():
+    old = _set(
+        pl.read_parquet(FIX / "repeated_games" / "schedules_released.parquet"),
+        401806686,
+        home_points=0,
+        away_points=0,
+    )
+    new = without_repeated_games(without_unplayed_scores(old))
+    assert 401806686 not in set(new["game_id"])
+    assert F.schedules_problems(old, new) == []
 
 
 def test_the_check_measures_the_gap_as_the_build_does():

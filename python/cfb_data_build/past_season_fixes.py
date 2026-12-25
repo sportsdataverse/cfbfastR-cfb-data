@@ -238,7 +238,8 @@ def schedules_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
     kept_ids = set(new["game_id"])
     if len(kept_ids) < new.height or not kept_ids <= set(old["game_id"]):
         return ["a game appeared"]
-    twins = repeated_games(old).filter(
+    # as the build does: a 0-0 nobody played doesn't contradict the other row's score
+    twins = repeated_games(without_unplayed_scores(old)).filter(
         ~pl.col("game_id").is_in(list(kept_ids)), pl.col("game_id_kept").is_in(list(kept_ids))
     )
     if lost := sorted(set(old["game_id"]) - kept_ids - set(twins["game_id"])):

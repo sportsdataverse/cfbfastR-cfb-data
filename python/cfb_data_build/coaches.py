@@ -67,6 +67,9 @@ TEAM_COACH_SCHEMA: dict[str, type[pl.DataType]] = {
     "season": pl.Int64,
     "team_id": pl.Int64,
     "coach": pl.Utf8,
+    "wins": pl.Int64,
+    "losses": pl.Int64,
+    "school_games": pl.Int64,
 }
 _UA = {"User-Agent": "Mozilla/5.0 (compatible; sportsdataverse/cfb-data)"}
 _RENVIRON = (Path.home() / ".Renviron", Path.home() / "Documents" / ".Renviron")
@@ -141,15 +144,23 @@ def school_team_ids(schedule: str | Path, season: int) -> pl.DataFrame:
 def team_coaches(
     season: int, schedule: str | Path, roster: pl.DataFrame | None = None
 ) -> pl.DataFrame:
-    """``(season, team_id, coach)`` for every cleanly attributed school-season.
+    """``(season, team_id, coach, wins, losses, school_games)`` for every cleanly
+    attributed school-season.
+
+    ``wins`` / ``losses`` are the coach's own; ``school_games`` counts the decisions
+    of every coach the roster lists for the school that season.
 
     A school with two coaches in the roster for the season (neither clean) is
     absent, and so are schools the schedule never names, which are printed: a
     team that did not play, or a spelling no season of the schedule carries.
     """
     roster = load_coach_seasons() if roster is None else roster
-    rows = roster.filter(
-        (pl.col("season") == int(season)) & (pl.col("clean_attribution") == True)
+    rows = (
+        roster.filter(pl.col("season") == int(season))
+        .with_columns(
+            school_games=(pl.col("wins") + pl.col("losses")).sum().over("school")
+        )
+        .filter(pl.col("clean_attribution") == True)
     )
     if rows.height == 0:
         return pl.DataFrame(schema=TEAM_COACH_SCHEMA)
@@ -161,7 +172,7 @@ def team_coaches(
     out = (
         # ids order (the season's own name first) decides if a roster names a team twice
         ids.join(rows, on="school", how="inner", maintain_order="left")
-        .select("season", "team_id", "coach")
+        .select(list(TEAM_COACH_SCHEMA))
         .unique(subset=["season", "team_id"], keep="first", maintain_order=True)
     )
     return out.cast(TEAM_COACH_SCHEMA)  # type: ignore[arg-type]

@@ -6,7 +6,8 @@
   scripted vs non-scripted drives, fourth-down decisions against the bundled
   model, plus the ``def_*`` twin (what the defense allowed).
 * ``coach_tendencies`` -- the same row per (season, team, head coach), the
-  coach from :mod:`cfb_data_build.coaches` (team-season attribution).
+  coach from :mod:`cfb_data_build.coaches` (team-season attribution), plus his
+  ``wins`` / ``losses``.
 * ``coach_careers`` -- every written ``coach_tendencies`` season summed per
   coach with the rates recomputed (one season-less file).
 
@@ -239,7 +240,14 @@ def coach_tendencies(
     plays: pl.DataFrame, coaches: pl.DataFrame, schedule: pl.DataFrame | None = None
 ) -> pl.DataFrame:
     """One row per (season, team, head coach), ``role`` = ``"HC"``; ``schedule`` as in
-    :func:`team_tendencies`."""
+    :func:`team_tendencies`.
+
+    ``wins`` / ``losses`` are the coach's own record from the roster. ``games`` is the
+    team's games with plays, so they add up to less than it when another coach led
+    some of the season, and to more when a game has no plays. They are null when the
+    roster's coaches of the school account for fewer games than ``games``: an interim
+    CFBD does not list, or a refresh behind the plays.
+    """
     df = attach_coaches(counted_plays(plays), coaches)
     if df.height == 0:
         return pl.DataFrame()
@@ -254,6 +262,21 @@ def coach_tendencies(
     out = out.filter(
         pl.col("coach").is_not_null()
     )  # the unattributed side's snaps form no row
+    out = out.join(
+        coaches.rename({"team_id": "pos_team"}),
+        on=list(COACH_GROUP),
+        how="left",
+        validate="1:1",
+    )
+    whole = pl.col("school_games") >= pl.col("games")
+    out = out.with_columns(pl.when(whole).then(pl.col("wins", "losses"))).drop(
+        "school_games"
+    )
+    partial = out["wins"].null_count()
+    if partial:
+        print(
+            f"  coaches: {partial} row(s) with an incomplete record; wins/losses null"
+        )
     return out.with_columns(role=pl.lit("HC")).select(
         "season",
         "pos_team",
@@ -269,7 +292,8 @@ def coach_careers(season_files: list[Path]) -> pl.DataFrame:
     ``teams`` lists the schools coached (first to last season), each once under
     its latest name: a renamed school keeps its team id. Careers cover
     only the seasons present on disk, so a partial output root yields partial
-    careers -- the build prints which seasons went in.
+    careers -- the build prints which seasons went in. ``wins`` / ``losses`` sum
+    those same seasons, and are null when any of them has no record.
     """
     frames = [f for f in (pl.read_parquet(p) for p in season_files) if f.height]
     if not frames:
@@ -286,6 +310,12 @@ def coach_careers(season_files: list[Path]) -> pl.DataFrame:
         .group_by("coach", maintain_order=True)
         .agg(pl.col("pos_team").drop_nulls().str.join(", ").alias("teams"))
     )
+    # aggregate_tendencies skips nulls, which would pass a partial sum off as a career
+    if "wins" in rows.columns:
+        partial = rows.filter(pl.col("wins").is_null())["coach"].unique().to_list()
+        careers = careers.with_columns(
+            pl.when(~pl.col("coach").is_in(partial)).then(pl.col("wins", "losses"))
+        )
     careers = careers.join(teams, on="coach", how="left").with_columns(
         role=pl.lit("HC")
     )

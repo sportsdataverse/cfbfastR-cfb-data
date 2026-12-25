@@ -60,6 +60,9 @@ def test_coach_attribution_and_careers(plays, tmp_path):
             "season": [2024, 2024],
             "team_id": [194, 2006],
             "coach": ["Coach Home", "Coach Away"],
+            "wins": [1, 0],
+            "losses": [0, 1],
+            "school_games": [1, 1],
         },
         schema=coaches_mod.TEAM_COACH_SCHEMA,
     )
@@ -363,6 +366,8 @@ def test_a_school_name_never_matches_two_teams(tmp_path, capsys):
             "season": [2020, 2020],
             "coach": ["Older Name", "Season Name"],
             "school": ["Old A", "New A"],
+            "wins": [9, 9],
+            "losses": [3, 3],
             "clean_attribution": [True, True],
         }
     )
@@ -792,6 +797,9 @@ def test_team_and_coach_tendencies_carry_game_context(three_games):
             "season": [2024, 2024],
             "team_id": [194, 2006],
             "coach": ["Coach Home", "Coach Away"],
+            "wins": [1, 0],
+            "losses": [0, 1],
+            "school_games": [1, 1],
         },
         schema=coaches_mod.TEAM_COACH_SCHEMA,
     )
@@ -852,3 +860,82 @@ def test_build_season_joins_the_season_schedule(tmp_path, monkeypatch):
         base=tmp_path / "bare",
     )
     assert df.height == 2 and "games_home" not in df.columns
+
+
+def test_a_coach_season_carries_his_own_record(plays, tmp_path):
+    # the fixture game is one game for each side; both schools changed coaches
+    sched = tmp_path / "sched.parquet"
+    pl.DataFrame(
+        {
+            "season": [2024],
+            "home_id": ["194"],
+            "home_location": ["Ohio State"],
+            "away_id": ["2006"],
+            "away_location": ["Akron"],
+        }
+    ).write_parquet(sched)
+    roster = pl.DataFrame(
+        [
+            (2024, "Owner", "Ohio State", None, 11, 9, 2, True),
+            (2024, "Interim", "Ohio State", None, 1, 1, 0, False),
+            (2024, "Behind", "Akron", None, 0, 0, 0, True),
+        ],
+        schema=coaches_mod.COACH_SCHEMA,
+        orient="row",
+    )
+    tc = coaches_mod.team_coaches(2024, sched, roster)
+    # his own 9-2, not the school's 10-2; the interim's game still counts as played
+    owner = tc.filter(pl.col("coach") == "Owner").row(0, named=True)
+    assert (owner["wins"], owner["losses"], owner["school_games"]) == (9, 2, 12)
+
+    def record(school_games):
+        c = tend.coach_tendencies(
+            plays.with_columns(season=pl.lit(2024)),
+            tc.with_columns(
+                school_games=pl.when(pl.col("coach") == "Owner")
+                .then(pl.lit(school_games))
+                .otherwise("school_games")
+            ),
+        )
+        assert "school_games" not in c.columns and (c["games"] == 1).all()
+        return {r["coach"]: (r["wins"], r["losses"]) for r in c.iter_rows(named=True)}
+
+    # Akron's roster row counts no game yet, and the plays have one: null, not 0-0
+    assert record(12) == {"Owner": (9, 2), "Behind": (None, None)}
+    assert record(0)["Owner"] == (None, None)
+
+
+def test_a_career_record_is_never_a_partial_sum(tmp_path):
+    seasons = {
+        2022: [("Whole", 9, 4), ("Gap", 8, 5), ("Older file", 7, 6)],
+        2023: [("Whole", 10, 3), ("Gap", None, None)],
+    }
+    files = []
+    for season, recs in seasons.items():
+        files.append(tmp_path / f"coach_tendencies_{season}.parquet")
+        pl.DataFrame(
+            [(season, "Team", c, "HC", 13, 800, w, lo) for c, w, lo in recs],
+            schema={
+                "season": pl.Int64,
+                "pos_team": pl.Utf8,
+                "coach": pl.Utf8,
+                "role": pl.Utf8,
+                "games": pl.Int64,
+                "plays": pl.Int64,
+                "wins": pl.Int64,
+                "losses": pl.Int64,
+            },
+            orient="row",
+        ).write_parquet(files[-1])
+    # a season file written before the record columns existed
+    files.append(tmp_path / "coach_tendencies_2021.parquet")
+    pl.read_parquet(files[0]).filter(pl.col("coach") == "Older file").with_columns(
+        season=pl.lit(2021, pl.Int64)
+    ).drop("wins", "losses").write_parquet(files[-1])
+    out = tend.coach_careers(files)
+    got = {r["coach"]: (r["wins"], r["losses"]) for r in out.iter_rows(named=True)}
+    assert got == {
+        "Whole": (19, 7),
+        "Gap": (None, None),
+        "Older file": (None, None),
+    }

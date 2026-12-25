@@ -244,6 +244,29 @@ def test_float_noise_excuses_nothing_else(week14, team, change, says):
     assert any(p.startswith(says) for p in problems), problems
 
 
+def test_teams_the_released_file_told_apart_are_not_level(week14):
+    """Each value moves by less than the tolerance, yet the released two were further apart."""
+    old, new = week14
+    value = new.filter(pl.col("team_id") == OKLAHOMA)[SOS].item()
+
+    def put(df: pl.DataFrame, okla: float, wvu: float) -> pl.DataFrame:
+        team = pl.col("team_id")
+        return df.with_columns(
+            pl.when(team == OKLAHOMA)
+            .then(value + okla)
+            .when(team == WEST_VIRGINIA)
+            .then(value + wvu)
+            .otherwise(SOS)
+            .alias(SOS)
+        )
+
+    level = put(old, -0.4e-9, 0.4e-9), put(new, 0.1e-9, 0.1e-9)
+    assert compare("team_summaries_weekly", *level)[1] == []
+    apart = put(old, -0.75e-9, 0.75e-9), put(new, 0.1e-9, 0.1e-9)
+    _, problems = compare("team_summaries_weekly", *apart)
+    assert any(p.startswith(f"{SOS}_rank") for p in problems), problems
+
+
 def test_the_workflow_downloads_every_tag_it_republishes():
     text = (
         Path(__file__).parents[2] / ".github" / "workflows" / "republish_summaries.yml"

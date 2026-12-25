@@ -94,14 +94,19 @@ def _near_ties(rows: pl.DataFrame, col: str, within: list[str]) -> pl.Series | N
         .sort(by)
         .with_columns(_g=pl.any_horizontal(apart, *first).fill_null(True).cum_sum())
         .with_columns(
-            _apart=pl.max_horizontal(
-                pl.col(col).n_unique().over("_g"),
-                pl.col(f"{col}__old").n_unique().over("_g"),
+            _spread=pl.max_horizontal(
+                (pl.col(c).max() - pl.col(c).min()).over("_g")
+                for c in (col, f"{col}__old")
             )
-            > 1,
-            _n=pl.len().over("_g"),
         )
-        .select("_row", _g=pl.when((pl.col("_n") > 1) & pl.col("_apart")).then("_g"))
+        .select(
+            "_row",
+            # level in both files, and not exactly level in both
+            _g=pl.when(
+                (pl.col("_spread") > 0)
+                & (pl.col("_spread") <= _TOL * (1 + value.abs()))
+            ).then("_g"),
+        )
     )
     return (
         rows.select(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_row"))

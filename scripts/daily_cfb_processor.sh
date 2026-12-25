@@ -458,7 +458,7 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
   # pull and sync before starting. Recheck after any prior season's push/rebase.
   if [ "$NO_GIT" != 1 ]; then
     (cd python && "$PY" -m cfb_data_build.pin_guard) || {
-      echo "::error ::cannot verify the processor pin before season $i. Pull, sync and rerun."
+      echo "::error ::cannot verify the processor pin before season $i, so it and later seasons were not built. Commit or restore any files the last season left, pull, sync, and rerun from $i."
       exit 1
     }
   fi

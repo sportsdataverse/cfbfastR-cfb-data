@@ -16,6 +16,9 @@ files that are already released, plus the banked odds files for ``betting``.
   over ``cfb/betting/json``).
 * ``cfb_schedules`` (ACC-2026-0338): no points and no winner for a game nobody played
   (:func:`cfb_data_build.schedules_unified.without_unplayed_scores`).
+* ``special_teams_phase`` (NM-0770): the field goals tried before fourth down count for
+  the kickers (:func:`cfb_data_build.special_teams_phase.with_fg_make_prob`), rebuilt from
+  the released pbp and schedule.
 
 Every rebuilt table is held against the released one: a difference its fix does not explain
 is a problem, and one problem stops the upload of every season. ``release_tree`` lays the
@@ -55,6 +58,8 @@ from cfb_data_build.rosters_espn import SPEC as ROSTERS_SPEC
 from cfb_data_build.rosters_espn import with_details_season
 from cfb_data_build.schedules_unified import SPEC as SCHEDULES_SPEC
 from cfb_data_build.schedules_unified import without_unplayed_scores
+from cfb_data_build.special_teams_phase import OUTPUT_SCHEMA as SPECIAL_TEAMS_SCHEMA
+from cfb_data_build.special_teams_phase import fbs_plays, special_teams_table
 from cfb_data_build.summaries_republish import _moved
 from cfb_data_ingest import RAW_BASE
 
@@ -64,6 +69,7 @@ SPECS: dict[str, DatasetSpec] = {
     "paper_index_games": DERIVED_SPECS["paper_index_games"],
     "betting": REGISTRY["betting"],
     "cfb_schedules": SCHEDULES_SPEC,
+    "special_teams_phase": DERIVED_SPECS["special_teams_phase"],
 }
 #: Datasets whose release carries ``.csv.gz`` and no plain ``.csv``.
 GZIPPED = ("cfb_rosters", "cfb_schedules")
@@ -227,6 +233,43 @@ def schedules_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
     return [f"{n} games are still 0-0"] if (n := left.item()) else []
 
 
+def special_teams_problems(
+    old: pl.DataFrame, new: pl.DataFrame, plays: pl.DataFrame
+) -> list[str]:
+    """Anything but field goals added from the attempts the pbp gives no make probability.
+
+    ``plays`` are the season's FBS-vs-FBS plays as released.
+    """
+    fg = [c for c in SPECIAL_TEAMS_SCHEMA if c.startswith("fg_")]
+    if old.schema != new.schema:
+        return ["schema differs"]
+    if not _same(old.drop(fg), new.drop(fg)):
+        return ["a column other than the field goals moved"]
+    unrated = (
+        plays.filter(pl.col("fg_attempt") & pl.col("fg_make_prob").is_null())
+        .group_by(team_id=pl.col("pos_team_id").cast(pl.Int64))
+        .agg(unrated=pl.len())
+    )
+    both = (
+        old.select("team_id", "fg_att", "fg_moe_raw")
+        .join(new.select("team_id", "fg_att", "fg_moe_raw"), on="team_id", suffix="_new")
+        .join(unrated, on="team_id", how="left")
+        .with_columns(
+            pl.col("fg_att", "fg_att_new").fill_null(0), pl.col("unrated").fill_null(0)
+        )
+        .with_columns(added=pl.col("fg_att_new") - pl.col("fg_att"))
+    )
+    problems = []
+    if n := both.filter(pl.col("added") < 0).height:
+        problems.append(f"{n} teams lost field goals")
+    if n := both.filter(pl.col("added") > pl.col("unrated")).height:
+        problems.append(f"{n} teams gained more field goals than were left out")
+    same = both.filter(pl.col("added") == 0)
+    if n := int(_moved(same["fg_moe_raw"], same["fg_moe_raw_new"]).sum()):
+        problems.append(f"{n} teams with the same field goals have another raw value")
+    return problems
+
+
 def _path(tree: Path, dataset: str, stem: str, season: int) -> Path:
     return tree / dataset / "parquet" / f"{dataset_stem(stem, season)}.parquet"
 
@@ -270,6 +313,16 @@ def _schedules(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
     return new, schedules_problems(old, new)
 
 
+def _special_teams(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
+    def read(d: str, stem: str) -> pl.DataFrame:
+        return pl.read_parquet(_path(released, d, stem, season))
+
+    old = read("special_teams_phase", SPECS["special_teams_phase"].stem)
+    plays = fbs_plays(read("pbp", "play_by_play"), read("cfb_schedules", "cfb_schedules"))
+    new = special_teams_table(plays, season)
+    return new, special_teams_problems(old, new, plays)
+
+
 #: dataset -> its rebuild: the new table and what the fix does not explain.
 REBUILDS: dict[str, Callable[[int, Path], tuple[pl.DataFrame, list[str]]]] = {
     "adv_defensive_players": _defenders,
@@ -277,6 +330,7 @@ REBUILDS: dict[str, Callable[[int, Path], tuple[pl.DataFrame, list[str]]]] = {
     "paper_index_games": _paper_index,
     "betting": _betting,
     "cfb_schedules": _schedules,
+    "special_teams_phase": _special_teams,
 }
 
 

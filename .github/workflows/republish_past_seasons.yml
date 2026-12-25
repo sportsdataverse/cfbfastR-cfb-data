@@ -2,7 +2,8 @@ name: Republish past season fixes
 
 # Rebuilds past seasons of a few datasets from their released files and uploads them again:
 # espn_cfb_adv_defensive_players (ACC-2026-0621), espn_cfb_rosters (ACC-2026-0620),
-# cfb_paper_index_games (ACC-2026-0624), espn_cfb_betting and cfb_schedules (ACC-2026-0338).
+# cfb_paper_index_games (ACC-2026-0624), espn_cfb_betting and cfb_schedules (ACC-2026-0338),
+# cfb_special_teams_phase (NM-0770).
 # The daily build writes the current season only, so a producer fix never reaches the older
 # ones by itself. betting also reads the banked odds of each game from cfbfastR-cfb-raw.
 #
@@ -26,7 +27,7 @@ on:
         required: true
         type: string
       datasets:
-        description: 'Which ones, separated by spaces: adv_defensive_players cfb_rosters paper_index_games betting cfb_schedules'
+        description: 'Which ones, separated by spaces: adv_defensive_players cfb_rosters paper_index_games betting cfb_schedules special_teams_phase'
         required: true
         type: string
       publish:
@@ -67,7 +68,7 @@ jobs:
           (( ${#datasets[@]} )) || { echo "::error::name at least one dataset"; exit 1; }
           for d in "${datasets[@]}"; do
             case "$d" in
-              adv_defensive_players | cfb_rosters | paper_index_games | betting | cfb_schedules) ;;
+              adv_defensive_players | cfb_rosters | paper_index_games | betting | cfb_schedules | special_teams_phase) ;;
               *) echo "::error::unknown dataset"; exit 1 ;;
             esac
           done
@@ -90,7 +91,8 @@ jobs:
           # <tag> <folder in the build's tree> <file stem> <last season>
           get() {
             for s in $(seq "$START" "$4"); do
-              gh release download "$1" --repo "$RELEASES" -p "$3_$s.parquet" -D "$RUNNER_TEMP/before/$2/parquet"
+              # two datasets can read the same table: keep the copy already here
+              gh release download "$1" --repo "$RELEASES" -p "$3_$s.parquet" -D "$RUNNER_TEMP/before/$2/parquet" --skip-existing
             done
           }
           read -ra datasets <<< "$DATASETS"
@@ -108,6 +110,10 @@ jobs:
                 get espn_cfb_rosters cfb_rosters cfb_rosters "$(( END > 2025 ? END : 2025 ))" ;;
               betting) get espn_cfb_betting betting betting "$END" ;;
               cfb_schedules) get cfb_schedules cfb_schedules cfb_schedules "$END" ;;
+              special_teams_phase)
+                get espn_cfb_pbp pbp play_by_play "$END"
+                get cfb_schedules cfb_schedules cfb_schedules "$END"
+                get cfb_special_teams_phase special_teams_phase cfb_special_teams_phase "$END" ;;
             esac
           done
 
@@ -121,6 +127,7 @@ jobs:
             ${{ runner.temp }}/before/paper_index_games
             ${{ runner.temp }}/before/betting
             ${{ runner.temp }}/before/cfb_schedules
+            ${{ runner.temp }}/before/special_teams_phase
           retention-days: 30
           if-no-files-found: error
 

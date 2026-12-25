@@ -346,6 +346,10 @@ def build_season(
         print(f"  coaches: {coaches.height} attributed team-seasons for {season}")
         df = coach_tendencies(df, coaches, _context_schedule(season, base))
     df = _resolve_team_names(df, season, schedule)
+    if spec.dataset == "adv_defensive_players":
+        from cfb_data_build.defensive_box_fill import fill_season
+
+        df = fill_season(df, season, base)
     print(f"{spec.dataset} {season}: {df.height} rows from {len(ids)} games")
     write_dataset(df, spec.dataset, season, spec.stem, base=base)
     if spec.dataset == "qa":

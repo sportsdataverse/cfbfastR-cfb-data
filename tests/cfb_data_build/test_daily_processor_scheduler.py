@@ -119,6 +119,12 @@ def test_finals_readers_wait_for_pbp():
             assert "pbp" in ancestors[name], name
 
 
+def test_the_defensive_box_waits_for_the_files_it_is_filled_from():
+    """Read early, the fill would use the last run's box and miss the newest games."""
+    deps = {name: deps for name, deps, _ in _plan()}
+    assert {"player_box", "adv_team"} <= set(deps["adv_defensive_players"])
+
+
 def _tags(step: str, cmd: list[str]) -> set[str]:
     """Every release tag a planned step can upload to."""
     from cfb_data_build import derived, fpi, recruiting, rosters_espn, schedules_unified

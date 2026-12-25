@@ -336,6 +336,7 @@ after() {
   case "$1" in
     pbp | coaches | cfb_rosters | crosswalk) echo "" ;;
     gamelog) echo "adv_team" ;;
+    adv_defensive_players) echo "pbp player_box adv_team" ;;
     team_opponent_splits) echo "gamelog adv_situational" ;;
     cfb_schedules) echo "schedules" ;;
     coach_tendencies) echo "pbp cfb_schedules coaches" ;;

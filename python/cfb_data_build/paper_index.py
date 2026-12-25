@@ -6,7 +6,8 @@ It owns the producer parts only:
 
 * :func:`paper_index_games_table`: the sdv-py rows for a pbp frame, unchanged, plus
   ``paper_index_span``. One row per team per scored game, ids Int64 as the released
-  pbp carries them (a float or string id raises).
+  pbp carries them (a float or string id raises). The winner comes from the game's
+  final score, not the last play's running score (:func:`with_final_scores`).
 * :func:`attach_luck`: the sdv-py ``deserved_wins`` roll-up of those rows joined
   onto a ``team_summaries`` frame: ``deserved_wins``, ``luck_wins``, ``luck_z``,
   their ranks, ``paper_index_games_n``, ``paper_index_span`` and
@@ -48,6 +49,10 @@ LEAGUE = "cfb"
 
 #: the released pbp's id columns; all Int64 there, and published unchanged
 _ID_COLUMNS = ("game_id", "pos_team_id", "homeTeamId", "awayTeamId")
+
+#: running-score column -> the pbp column holding the game's final score, one value
+#: a game on every row (Int64, never null in 2004-2026)
+FINAL_SCORES: dict[str, str] = {"homeScore": "homeFinalScore", "awayScore": "awayFinalScore"}
 
 #: how sdv-py's keep-floor UserWarning starts (a regex, matched at the start of
 #: the message); stage 67 turns it into an error. The stage test replays the real
@@ -100,6 +105,22 @@ def paper_index_span(season: int) -> str:
     return pl.select(_span(pl.lit(season))).item()
 
 
+def with_final_scores(pbp: pl.DataFrame) -> pl.DataFrame:
+    """``pbp`` with each game's final score on every row, for sdv-py's winner rule.
+
+    sdv-py takes the winner from ``homeScore`` / ``awayScore`` on a game's last play.
+    Where ESPN's feed stops before the last score, or numbers a play out of order,
+    that row holds an earlier score: 22 games from 2007 to 2024 credited the loser,
+    and 24 more with a level last row were dropped as ties (ACC-2026-0624). Nothing else in the
+    model reads the two columns. A frame without the final columns is returned as is.
+    """
+    return pbp.with_columns(
+        pl.coalesce(final, running).alias(running)
+        for running, final in FINAL_SCORES.items()
+        if {running, final} <= set(pbp.columns)
+    )
+
+
 def paper_index_games_table(pbp: pl.DataFrame) -> pl.DataFrame:
     """sdv-py ``paper_index_games`` rows for ``pbp``, plus ``paper_index_span``.
 
@@ -113,6 +134,7 @@ def paper_index_games_table(pbp: pl.DataFrame) -> pl.DataFrame:
                 f"{c} is {pbp.schema[c]}: the released pbp carries Int64 ids and "
                 "cfb_paper_index_games publishes them unchanged"
             )
+    pbp = with_final_scores(pbp)
     games = paper_index_games(pbp.select([c for c in PBP_COLUMNS if c in pbp.columns]), LEAGUE)
     return games.with_columns(paper_index_span=_span(pl.col("season"))).select(list(OUTPUT_SCHEMA))
 
@@ -197,7 +219,7 @@ def build_paper_index_games(season: int, *, base: str = "cfb") -> pl.DataFrame:
     path = Path(base) / "pbp" / "parquet" / f"play_by_play_{season}.parquet"
     if not path.is_file():
         return pl.DataFrame(schema=OUTPUT_SCHEMA)
-    pbp = pl.read_parquet(path, columns=list(PBP_COLUMNS))
+    pbp = pl.read_parquet(path, columns=[*PBP_COLUMNS, *FINAL_SCORES.values()])
     with warnings.catch_warnings():
         warnings.filterwarnings("error", message=_KEEP_FLOOR_WARNING, category=UserWarning)
         try:

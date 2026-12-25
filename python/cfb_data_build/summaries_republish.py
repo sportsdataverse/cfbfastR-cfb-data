@@ -10,7 +10,9 @@ three things that 2004-2025 still publish the old way (ACC-2026-0625, ACC-2026-0
 
 :func:`compare` holds a rebuilt table against the released one and names every difference
 those three do not explain; one is enough to stop the upload. One more is let through: teams
-level but for float noise may swap places among themselves. It is a check on this one correction, so a later producer change needs its own rule here, not a looser one.
+level but for float noise may swap places among themselves. It is a check on these corrections,
+so a later producer change needs its own rule here, not a looser one. The deserved-win columns
+have theirs (ACC-2026-0624, :func:`_luck_kind`).
 
     python -m cfb_data_build.summaries_republish check --released DIR --base cfb -s 2022 -e 2022
     python -m cfb_data_build.summaries_republish publish --base cfb -s 2004 -e 2025
@@ -27,6 +29,7 @@ import polars as pl
 from cfb_data_build.config import SUMMARIES_REGISTRY, DatasetSpec
 from cfb_data_build.derived import SPECS as DERIVED_SPECS
 from cfb_data_build.io import dataset_stem
+from cfb_data_build.paper_index import LUCK_COLUMNS
 from cfb_data_build.publish import publish_dataset
 from cfb_data_build.team_summaries import _attach_conference_percentiles
 
@@ -171,6 +174,54 @@ def _points_problems(new: pl.DataFrame, within: list[str]) -> list[str]:
     return problems
 
 
+def _luck_teams(rows: pl.DataFrame) -> pl.Series | None:
+    """Teams whose Paper Index games or wins moved: a game got its real winner, or was found."""
+    counts = ("paper_index_games_n", "paper_index_wins")
+    if not {f"{c}__old" for c in counts} <= set(rows.columns):
+        return None
+    games, wins = (_moved(rows[f"{c}__old"], rows[c]) for c in counts)
+    return games | wins
+
+
+def _luck_kind(
+    rows: pl.DataFrame, col: str, hit: pl.Series, teams: pl.Series | None
+) -> bool:
+    """True when a deserved-win column moved only because a game's winner did.
+
+    The ranks compare every team, so any may move; :func:`_luck_problems` holds them to
+    their values.
+    """
+    if col not in LUCK_COLUMNS or col == "paper_index_span" or teams is None:
+        return False
+    if col.endswith("_rank"):
+        return bool(teams.any())
+    if col == "deserved_wins":  # a new winner moves no share; only a game found does
+        teams = _moved(rows["paper_index_games_n__old"], rows["paper_index_games_n"])
+    return not bool((hit & ~teams).any())
+
+
+def _luck_problems(new: pl.DataFrame, within: list[str]) -> list[str]:
+    """What the deserved-win columns must satisfy whoever won."""
+    if not set(LUCK_COLUMNS) <= set(new.columns):
+        return []
+    wins, n = pl.col("paper_index_wins"), pl.col("paper_index_games_n")
+    added = pl.col("deserved_wins") + pl.col("luck_wins")
+    checks = {
+        "deserved_wins and luck_wins do not add up to the wins": (added - wins).abs()
+        > 1e-6,
+        "more Paper Index wins than games": wins > n,
+    }
+    for c in ("luck_wins", "luck_z"):
+        rank = pl.col(c).rank("min", descending=True).over(within or [pl.lit(1)])
+        gap = rank.cast(pl.Float64) - pl.col(f"{c}_rank").cast(pl.Float64)
+        checks[f"{c}_rank does not follow its value"] = gap.abs() > 1e-6
+    return [
+        f"{says}: {k} rows"
+        for says, wrong in checks.items()
+        if (k := new.select(wrong.fill_null(False).sum()).item())
+    ]
+
+
 def _conference_percentile_problems(new: pl.DataFrame, within: list[str]) -> list[str]:
     """Conference percentiles that do not follow from the table's own ranks and conferences."""
     cols = [c for c in new.columns if c.endswith("_conf_pct")]
@@ -269,6 +320,7 @@ def compare(
     within = ["through_week"] if "through_week" in new.columns else []
     # a percentile inside a conference moves only where a team changed conference
     cohort = _changed_cohort(rows, within) if keys else None
+    luck_teams = _luck_teams(rows)
     # league_averages is long: the metric's name is a value, not a column
     points_rows = (
         rows["metric"].str.contains("pts_per_", literal=True)
@@ -292,6 +344,8 @@ def compare(
             and (col.endswith("_conf_pct") or not lost)
         ):
             kind = "points per drive"
+        elif _luck_kind(rows, col, hit, luck_teams):
+            kind = "deserved wins"
         elif col == "conference" and keys:
             kind = "conference"
         elif (
@@ -319,6 +373,7 @@ def compare(
         counts[kind] = counts.get(kind, 0) + n
     if table.startswith("team_summaries"):
         problems += _points_problems(new, within)
+        problems += _luck_problems(new, within)
         problems += _conference_percentile_problems(new, within)
     return counts, problems
 

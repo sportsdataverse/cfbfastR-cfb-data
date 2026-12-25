@@ -313,14 +313,18 @@ def test_cfbd_join_is_left_and_never_changes_the_espn_row_set(positions, divisio
 
     assert df.height == espn_only.height == 2
     assert 7 not in df["athlete_id"].to_list()
-    assert list(df.columns) == list(R.OUTPUT_COLS) and len(R.OUTPUT_COLS) == 85
+    assert list(df.columns) == list(R.OUTPUT_COLS) and len(R.OUTPUT_COLS) == 86
     by_id = {r["athlete_id"]: r for r in df.iter_rows(named=True)}
     assert by_id[5]["cfbd_home_city"] == "Austin"
     assert by_id[6]["cfbd_home_city"] is None  # unmatched ESPN row keeps its place
     # hometown is NOT birthplace: ESPN's own column is untouched by the join.
     assert by_id[5]["birth_place_city"] is None
     # every one of the 78 pre-existing columns is byte-identical to the plain build
-    pre = [c for c in R.OUTPUT_COLS if c not in R.CFBD_COLS.values()]
+    pre = [
+        c
+        for c in R.OUTPUT_COLS
+        if c not in (*R.CFBD_COLS.values(), "details_season")
+    ]
     assert len(pre) == 78
     assert df.select(pre).equals(espn_only.select(pre))
 
@@ -516,3 +520,42 @@ def test_expanded_position_payload_does_not_shadow_the_reference(divisions):
         (142, "OL", "Offensive Lineman", True),  # expanded payload
     }
     assert out.schema["position_leaf"] == pl.Boolean
+
+
+# ------------------------------------------------- class, size and jersey (ACC-2026-0620)
+
+ROSTER_TREE = Path(__file__).parents[2] / "cfb"
+
+
+def _season_file(season: int) -> pl.DataFrame:
+    df = pl.read_parquet(
+        ROSTER_TREE / "cfb_rosters" / "parquet" / f"cfb_rosters_{season}.parquet"
+    )
+    return df.drop("details_season", strict=False)
+
+
+def test_details_season_is_the_last_season_the_details_were_restated_to():
+    """On the built rosters: Joe Burrow's 2016 row and Bo Nix's 2022 row carry their
+    final-season class, weight and jersey, so the column says 2019 and 2023."""
+    for season, athlete, last in ((2016, 3915511, 2019), (2022, 4426338, 2023)):
+        old = _season_file(season)
+        df = R.with_details_season(old, season, ROSTER_TREE)
+        assert df.drop("details_season").equals(old), "no other column or row moves"
+        assert df.schema["details_season"] == pl.Int64
+        assert df["details_season"].is_between(season, 2025).all()
+        row = df.filter(pl.col("athlete_id") == athlete).to_dicts()
+        assert [r["details_season"] for r in row] == [last]
+        final = _season_file(last).filter(pl.col("athlete_id") == athlete).to_dicts()[0]
+        for c in ("weight", "jersey", "experience_display_value"):
+            assert row[0][c] == final[c]
+
+
+def test_details_season_is_the_season_itself_once_rosters_are_captured_live():
+    for season in (2025, 2026):
+        df = R.with_details_season(_season_file(season), season, ROSTER_TREE)
+        assert df["details_season"].unique().to_list() == [season]
+
+
+def test_details_season_needs_every_later_restated_season(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        R.with_details_season(_season_file(2024), 2024, tmp_path)

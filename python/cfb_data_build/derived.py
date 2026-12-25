@@ -928,6 +928,12 @@ def _build_paper_index_games(season: int, *, base: str = "cfb") -> pl.DataFrame:
     return build_paper_index_games(season, base=base)
 
 
+def _paper_index_lineage() -> dict[str, str]:
+    from cfb_data_build.paper_index import lineage
+
+    return lineage()
+
+
 def _build_adjustment_ledger(season: int, *, base: str = "cfb") -> pl.DataFrame:
     from cfb_data_build.adjustment_ledger import build_adjustment_ledger
 
@@ -961,6 +967,10 @@ BUILDERS = {
     "special_teams_phase": _build_special_teams_phase,
     "team_opponent_splits": build_team_opponent_splits,
 }
+
+
+#: dataset -> what to record in each season's parquet metadata
+METADATA = {"paper_index_games": _paper_index_lineage}
 
 
 def build_derived(
@@ -997,7 +1007,8 @@ def build_derived(
             )
             if dry_run:
                 continue
-            write_dataset(df, spec.dataset, season, spec.stem, base=base)
+            metadata = METADATA[dataset]() if dataset in METADATA else None
+            write_dataset(df, spec.dataset, season, spec.stem, base=base, metadata=metadata)
             if publish:
                 from cfb_data_build.publish import publish_dataset
 

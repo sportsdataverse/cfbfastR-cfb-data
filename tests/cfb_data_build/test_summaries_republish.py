@@ -14,6 +14,9 @@ Fixtures (``fixtures/acc0625_*``), cut 2026-12-24:
 * ``acc0624_team_summaries_2013_{released,rebuilt}.parquet``: all 125 teams of ``cfb_team_summaries_2013`` as released
   on 2026-12-25, the points and deserved-win columns, and the same with the deserved-win columns attached from the
   2013 Paper Index games rebuilt on final scores. UAB (5) loses a win it never had, and five games are new.
+* ``acc0624_weekly_2020_{released,rebuilt}.parquet``: weeks 6, 7, 14 and 15 of the 2020 weekly table, the week-14
+  pair's columns and ``off_strength_faced``'s, as released on 2026-12-25T03:19Z (already on the best rank of a tie) and rebuilt at eb2d916.
+  Six ranks of level Big 12 teams swap; other ties are exact in both files and hold still.
 """
 
 from __future__ import annotations
@@ -285,6 +288,39 @@ def test_teams_the_released_file_told_apart_are_not_level(week14):
     apart = put(old, -0.75e-9, 0.75e-9), put(new, 0.1e-9, 0.1e-9)
     _, problems = compare("team_summaries_weekly", *apart)
     assert any(p.startswith(f"{SOS}_rank") for p in problems), problems
+
+
+@pytest.fixture
+def weekly_2020() -> tuple[pl.DataFrame, pl.DataFrame]:
+    return tuple(
+        pl.read_parquet(_FIX / f"acc0624_weekly_2020_{f}.parquet")
+        for f in ("released", "rebuilt")
+    )
+
+
+def test_ties_the_released_file_already_ranks_best_may_hold_still(weekly_2020):
+    """The Dec 24 republish put the released files on the best-rank rule: nothing left to average."""
+    counts, problems = compare("team_summaries_weekly", *weekly_2020)
+    assert problems == []
+    assert counts == {
+        "tied rank, level but for float noise": 6,
+        "conference percentile of a rank level but for float noise": 7,
+    }
+
+
+def test_a_released_column_follows_one_tie_rule(weekly_2020):
+    """One exact tie averaged among ties ranked best is neither rule: something else moved it."""
+    old, new = weekly_2020
+    rank = f"{SOS}_rank"
+    # Oklahoma and West Virginia are exactly level in both files, 30th in both
+    hit = (pl.col("through_week") == 14) & (pl.col(rank) == 30)
+    assert old.filter(hit).height == new.filter(hit).height == 2
+    averaged = old.with_columns(
+        pl.when(hit).then(30.5).otherwise(rank).alias(rank)
+    )
+    assert not averaged.equals(old)
+    _, problems = compare("team_summaries_weekly", averaged, new)
+    assert any(p.startswith(rank) for p in problems), problems
 
 
 # --- deserved wins: the winner read from the final score (ACC-2026-0624) ----------------------

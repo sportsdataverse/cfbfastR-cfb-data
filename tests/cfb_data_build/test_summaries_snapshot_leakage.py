@@ -55,7 +55,7 @@ def _snapshot_ids(monkeypatch, tmp_path, season: int, through_week: int | None):
         seen["share_ids"] = set(shares["game_id"].cast(pl.Utf8).to_list())
         return team
 
-    monkeypatch.setattr(sb, "paper_index_games_table", lambda p: p.select("game_id"))
+    monkeypatch.setattr(sb, "scored_season", lambda p, _season: p.select("game_id"))
     monkeypatch.setattr(sb, "attach_luck", fake_attach)
     monkeypatch.setattr(sb, "write_dataset", lambda *a, **k: None)
     sb.build_summaries_season(

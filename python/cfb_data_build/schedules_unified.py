@@ -26,7 +26,8 @@ redistributed feed drops because they were never played (56
 A scheduled-then-cancelled game is a schedule fact, so it ships with ``status``
 telling you what happened: ``status`` in (``STATUS_POSTPONED``,
 ``STATUS_CANCELED``) plus ``season_type == "offseason"`` is what identifies
-those 122 rows.
+those 122 rows. ESPN scores a game nobody played 0-0, which reads as a tie, so points and
+winners ship null there (:func:`without_unplayed_scores`).
 
 **Columns** are the union of both feeds MINUS the seven modeling columns
 (``*_pregame_elo``, ``*_postgame_elo``, ``*_post_win_prob``,
@@ -260,6 +261,14 @@ _COALESCE = {
     "away_points": "away_score",
 }
 
+#: Statuses of a game under way, whose 0-0 is a real score.
+_LIVE = (
+    "STATUS_IN_PROGRESS",
+    "STATUS_HALFTIME",
+    "STATUS_END_PERIOD",
+    "STATUS_DELAYED",
+)
+
 
 def _get(
     url: str, *, headers: dict[str, str] | None = None, timeout: int = 120
@@ -390,6 +399,25 @@ def _espn_normalized(espn: pl.DataFrame) -> pl.DataFrame:
     return out
 
 
+def without_unplayed_scores(df: pl.DataFrame) -> pl.DataFrame:
+    """Null points and winners where the feeds say 0-0 and no game is under way.
+
+    ESPN fills a canceled or postponed game with 0-0, and CFBD does the same for a few small
+    college games whose score it never got. No college game has ended 0-0 since overtime came
+    in 1996, so 0-0 is never a result here. A game abandoned with points on the board (Iowa
+    State 7-0 in 2018) keeps them.
+    """
+    blank = (
+        (pl.col("home_points") == 0)
+        & (pl.col("away_points") == 0)
+        & ~pl.col("status").fill_null("").is_in(_LIVE)
+    ).fill_null(False)
+    return df.with_columns(
+        pl.when(~blank).then(pl.col(c)).alias(c)
+        for c in ("home_points", "away_points", "home_winner", "away_winner")
+    )
+
+
 def unify(cfbd: pl.DataFrame, espn: pl.DataFrame, season: int) -> pl.DataFrame:
     """Join CFBD (canonical) with ESPN (enrichment + fallback), then union the
     ESPN-only rows. Pure -- no network, no disk."""
@@ -470,7 +498,8 @@ def unify(cfbd: pl.DataFrame, espn: pl.DataFrame, season: int) -> pl.DataFrame:
     for col, dtype in SCHEMA.items():
         if col not in df.columns:
             df = df.with_columns(pl.lit(None, dtype=dtype).alias(col))
-    return df.select([pl.col(c).cast(t) for c, t in SCHEMA.items()]).sort("game_id")
+    df = df.select([pl.col(c).cast(t) for c, t in SCHEMA.items()]).sort("game_id")
+    return without_unplayed_scores(df)
 
 
 def load_master_ranks(season: int, base: str | Path = "cfb") -> pl.DataFrame | None:

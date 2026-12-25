@@ -12,6 +12,11 @@ It owns the producer parts only:
   onto a ``team_summaries`` frame: ``deserved_wins``, ``luck_wins``, ``luck_z``,
   their ranks, ``paper_index_games_n``, ``paper_index_span`` and
   ``paper_index_wins``.
+* :func:`scored_season`: that table for one season, or an error. Both producers
+  (stage 67 and the summaries build) call it, so neither can publish a season with
+  games lost to the feed, or a fitted season whose accuracy is over the fit's bar.
+* :func:`season_accuracy`: games and Brier per season, the numbers behind the gate
+  and behind ``models/paper_index/accuracy.csv``.
 * :func:`build_paper_index_games`: the stage-67 builder, one season of the
   committed ``cfb/pbp`` under ``base``.
 
@@ -30,6 +35,8 @@ are built by name pattern exclude them by name
 
 from __future__ import annotations
 
+import hashlib
+import json
 import warnings
 from pathlib import Path
 
@@ -39,10 +46,12 @@ from sportsdataverse.analytics.paper_index import (
     HOLDOUT_SEASONS,
     PBP_COLUMNS,
     TRAIN_SEASONS,
+    WEIGHTS,
     deserved_wins,
     paper_index_games,
 )
 
+from cfb_data_build.pin_guard import installed_commit
 from cfb_data_build.team_summaries import _rank
 
 LEAGUE = "cfb"
@@ -58,6 +67,13 @@ FINAL_SCORES: dict[str, str] = {"homeScore": "homeFinalScore", "awayScore": "awa
 #: the message); stage 67 turns it into an error. The stage test replays the real
 #: warning, so a reworded message upstream fails there instead of passing here.
 _KEEP_FLOOR_WARNING = r"paper_index_games: inputs computable for"
+
+#: the fit's own Brier gate (sdv-py ``paper_index_oracle.json``); never raised to let a season through
+BRIER_CEILING = 0.09
+
+#: spans the gate applies to: the seasons the fit used or was scored on. The others were never
+#: evaluated and six of them are over the bar, so ``out_of_span`` is their label, not a failure
+GATED_SPANS = ("train", "holdout")
 
 #: ``cfb_paper_index_games``: the sdv-py schema plus the in-sample label
 OUTPUT_SCHEMA: dict[str, pl.DataType] = {
@@ -139,6 +155,61 @@ def paper_index_games_table(pbp: pl.DataFrame) -> pl.DataFrame:
     return games.with_columns(paper_index_span=_span(pl.col("season"))).select(list(OUTPUT_SCHEMA))
 
 
+def season_accuracy(games: pl.DataFrame) -> pl.DataFrame:
+    """One row per season: games scored, the Brier of the shares, the span, and the gate's verdict.
+
+    ``brier`` is the mean of ``(paper_share - won) ** 2`` over team rows (the two rows of a game
+    carry the same error, so it equals the per-game Brier). ``under_ceiling`` is measured for every
+    season; only :data:`GATED_SPANS` seasons fail a build on it.
+    """
+    return (
+        games.group_by("season")
+        .agg(
+            games=pl.col("game_id").n_unique(),
+            brier=((pl.col("paper_share") - pl.col("won").cast(pl.Float64)) ** 2).mean(),
+        )
+        .with_columns(span=_span(pl.col("season")), under_ceiling=pl.col("brier") < BRIER_CEILING)
+        .sort("season")
+    )
+
+
+def scored_season(pbp: pl.DataFrame, season: int) -> pl.DataFrame:
+    """:func:`paper_index_games_table` for one season, refusing what must not be published.
+
+    Raises:
+        ValueError: sdv-py's keep-floor warning fired (inputs computable for fewer than 98% of
+            the decided games; a warning there, but here it would publish a season with games
+            missing); or a :data:`GATED_SPANS` season scores a Brier at or over
+            :data:`BRIER_CEILING`. No released season 2004-2026 trips either.
+    """
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=_KEEP_FLOOR_WARNING, category=UserWarning)
+        try:
+            games = paper_index_games_table(pbp)
+        except UserWarning as feed_loss:
+            raise ValueError(f"paper_index_games {season}: {feed_loss}") from feed_loss
+    for row in season_accuracy(games).iter_rows(named=True):
+        if row["span"] in GATED_SPANS and not row["under_ceiling"]:
+            raise ValueError(
+                f"paper_index_games {row['season']}: Brier {row['brier']:.4f} over {row['games']} games "
+                f"is not under {BRIER_CEILING}, the bar the weights were fitted to ({row['span']} season)"
+            )
+    return games
+
+
+def lineage() -> dict[str, str]:
+    """What scored the rows: the installed sdv-py commit and a hash of the weights it holds.
+
+    Written into each season's parquet metadata, because the sdv-py dependency follows ``main``
+    and the file alone does not say which weights it was built with.
+    """
+    weights = json.dumps(WEIGHTS[LEAGUE], sort_keys=True).encode()
+    return {
+        "sportsdataverse_commit": installed_commit() or "unknown",
+        "paper_index_weights_sha256": hashlib.sha256(weights).hexdigest(),
+    }
+
+
 def attach_luck(
     team_data: pl.DataFrame,
     games: pl.DataFrame,
@@ -211,18 +282,9 @@ def build_paper_index_games(season: int, *, base: str = "cfb") -> pl.DataFrame:
     :data:`OUTPUT_SCHEMA` frame when the season's pbp is missing.
 
     Raises:
-        ValueError: sdv-py's keep-floor warning fired (inputs computable for
-            fewer than 98% of the decided games). A warning there; here it
-            would publish a season with games missing, so the stage fails. No
-            committed season 2004-2026 trips it.
+        ValueError: :func:`scored_season` refused the season.
     """
     path = Path(base) / "pbp" / "parquet" / f"play_by_play_{season}.parquet"
     if not path.is_file():
         return pl.DataFrame(schema=OUTPUT_SCHEMA)
-    pbp = pl.read_parquet(path, columns=[*PBP_COLUMNS, *FINAL_SCORES.values()])
-    with warnings.catch_warnings():
-        warnings.filterwarnings("error", message=_KEEP_FLOOR_WARNING, category=UserWarning)
-        try:
-            return paper_index_games_table(pbp)
-        except UserWarning as feed_loss:
-            raise ValueError(f"paper_index_games {season}: {feed_loss}") from feed_loss
+    return scored_season(pl.read_parquet(path, columns=[*PBP_COLUMNS, *FINAL_SCORES.values()]), season)

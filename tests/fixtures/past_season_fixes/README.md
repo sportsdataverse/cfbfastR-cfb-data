@@ -1,0 +1,22 @@
+# Released rows for the odds and schedules rebuild (ACC-2026-0338)
+
+Captured 2026-12-25.
+
+- `betting_released.parquet`: six rows of the released `betting_{season}.parquet`
+  (sportsdataverse-data, tag `espn_cfb_betting`), as they were before the rebuild.
+- `betting_json.json`: the same games' `cfb/betting/json/{game_id}.json` from
+  cfbfastR-cfb-raw `main`, keyed by game id, cut to the fields `reshape_betting` reads.
+- `schedules_released.parquet`: six rows of the released `cfb_schedules_{season}.parquet`
+  (tag `cfb_schedules`).
+
+| game | why |
+| --- | --- |
+| 400869446 (2016) | line banked as text, released as null |
+| 400869447, 400869433 (2016) | a core-odds line and a default one, both released right |
+| 400935255 (2017) | released total of -1 |
+| 401234566 (2020) | favorite taken from a provider without a spread |
+| 401249011 (2020) | total of 0 |
+| 401207168 (2020), 401012796 (2018) | canceled and postponed, released as 0-0 |
+| 401421096 (2022) | completed with no score known, released as 0-0 |
+| 401013038 (2018) | called off at 7-0 |
+| 401207098 (2020), 401773541 (2025) | played; one side's points missing |

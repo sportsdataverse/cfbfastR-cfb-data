@@ -33,11 +33,31 @@ test_that("over_under_available: never NA, TRUE only for a market total (ACC-202
   expect_identical(edit(odds_full = list(), over_under = "[55.5]")$over_under_available, FALSE)
   pick <- list(list(provider = list(id = "58"), spread = -48.5, overUnder = 55.5))
   expect_identical(edit(odds_full = list(), pickcenter = pick)$over_under_available, TRUE)
+  # 0 and -1 mean no provider quoted a total (ACC-2026-0338)
+  for (total in list(0, -1, "[0.]")) {
+    df <- edit(over_under = total, over_under_available = TRUE)
+    expect_identical(df$over_under, NA_real_)
+    expect_identical(df$over_under_available, FALSE)
+  }
   # a missing over_under is NA, never `$`-matched to over_under_available
   b <- g; b$betting[["over_under"]] <- NULL; b$betting$over_under_available <- TRUE
   df <- reshape_betting(b)
   expect_identical(df$over_under, NA_real_)
   expect_identical(df$over_under_available, FALSE)
+})
+
+test_that("a quoted spread decides the favorite; a default line is left alone (ACC-2026-0338)", {
+  line <- function(available) {
+    h <- g
+    h$betting$game_spread <- "[-6.5]"
+    h$betting$home_team_spread <- 6.5
+    h$betting$home_favorite <- FALSE
+    h$betting$game_spread_available <- available
+    df <- reshape_betting(h)
+    list(df$game_spread, df$home_team_spread, df$home_favorite)
+  }
+  expect_identical(line(TRUE), list(-6.5, -6.5, TRUE))
+  expect_identical(line(FALSE), list(-6.5, 6.5, FALSE))
 })
 
 test_that("reshape_schedule_row -> one game-meta row with team ids", {

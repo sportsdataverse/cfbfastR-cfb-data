@@ -1,8 +1,8 @@
-"""Rebuild past seasons of three datasets from their released files, after a producer fix.
+"""Rebuild past seasons of a few datasets from their released files, after a producer fix.
 
 The daily build writes the current season alone, so these fixes reach an older season only
 when somebody rebuilds it. None of them needs the game finals: each table follows from
-files that are already released.
+files that are already released, plus the banked odds files for ``betting``.
 
 * ``adv_defensive_players`` (ACC-2026-0621): interceptions and breakups from ``player_box``
   where the play text names nobody (:mod:`cfb_data_build.defensive_box_fill`).
@@ -10,6 +10,12 @@ files that are already released.
   (:func:`cfb_data_build.rosters_espn.with_details_season`).
 * ``paper_index_games`` (ACC-2026-0624): the winner from the final score
   (:func:`cfb_data_build.paper_index.with_final_scores`), rebuilt from the released pbp.
+* ``betting`` (ACC-2026-0338): the spreads and totals of 2012 to 2023 that
+  cfbfastR-cfb-raw banked as text (``"[-7.5]"``) and an older reader took for null, plus the
+  three columns the current season already has (:func:`cfb_data_build.reshapers.reshape_betting`
+  over ``cfb/betting/json``).
+* ``cfb_schedules`` (ACC-2026-0338): no points and no winner for a game nobody played
+  (:func:`cfb_data_build.schedules_unified.without_unplayed_scores`).
 
 Every rebuilt table is held against the released one: a difference its fix does not explain
 is a problem, and one problem stops the upload of every season. ``release_tree`` lays the
@@ -17,6 +23,8 @@ downloaded assets out as the build's own ``{dataset}/parquet`` tree.
 
     python -m cfb_data_build.past_season_fixes build --released DIR --base OUT -s 2004 -e 2025
     python -m cfb_data_build.past_season_fixes publish --base OUT -s 2004 -e 2025
+
+``--datasets betting cfb_schedules`` takes some of them; both actions need the same list.
 
 ``team_summaries`` carries the season sums of ``paper_index_games``: republish it afterwards
 with :mod:`cfb_data_build.summaries_republish`. The poll fix re-reads ESPN instead:
@@ -26,26 +34,39 @@ with :mod:`cfb_data_build.summaries_republish`. The poll fix re-reads ESPN inste
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 
 from cfb_data_build.config import REGISTRY, DatasetSpec
 from cfb_data_build.defensive_box_fill import STATS, fill_from_box
+from cfb_data_build.derived import METADATA
 from cfb_data_build.derived import SPECS as DERIVED_SPECS
 from cfb_data_build.io import dataset_stem, gzip_csv, write_dataset
 from cfb_data_build.paper_index import FINAL_SCORES, build_paper_index_games
 from cfb_data_build.publish import publish_dataset
+from cfb_data_build.reshapers import reshape_betting
 from cfb_data_build.rosters_espn import SPEC as ROSTERS_SPEC
 from cfb_data_build.rosters_espn import with_details_season
+from cfb_data_build.schedules_unified import SPEC as SCHEDULES_SPEC
+from cfb_data_build.schedules_unified import without_unplayed_scores
 from cfb_data_build.summaries_republish import _moved
+from cfb_data_ingest import RAW_BASE
 
 SPECS: dict[str, DatasetSpec] = {
     "adv_defensive_players": REGISTRY["adv_defensive_players"],
     "cfb_rosters": ROSTERS_SPEC,
     "paper_index_games": DERIVED_SPECS["paper_index_games"],
+    "betting": REGISTRY["betting"],
+    "cfb_schedules": SCHEDULES_SPEC,
 }
+#: Datasets whose release carries ``.csv.gz`` and no plain ``.csv``.
+GZIPPED = ("cfb_rosters", "cfb_schedules")
 
 _PLAYER_KEY = ["game_id", "def_pos_team_id", "player_name"]
 
@@ -134,54 +155,146 @@ def paper_index_problems(
     return problems
 
 
+def banked_odds(game_id: int) -> dict[str, Any]:
+    """The odds cfbfastR-cfb-raw banked for a game. Raises when the file cannot be read."""
+    from sportsdataverse.dl_utils import download  # pooled session + retry/backoff
+
+    resp = download(f"{RAW_BASE}/betting/json/{game_id}.json")
+    if resp.status_code != 200:
+        raise RuntimeError(f"betting/json/{game_id}.json answered {resp.status_code}")
+    return json.loads(resp.text)
+
+
+def rebuild_betting(
+    old: pl.DataFrame, read: Callable[[int], dict[str, Any]] | None = None
+) -> pl.DataFrame:
+    """The released games, in their order, read again from the banked odds."""
+    with ThreadPoolExecutor(8) as pool:
+        odds = list(pool.map(read or banked_odds, old["game_id"]))
+    keys = old.select("game_id", "season", "week").rows()
+    return pl.concat(
+        reshape_betting({"id": g, "season": s, "week": w, "betting": b})
+        for (g, s, w), b in zip(keys, odds, strict=True)
+    )
+
+
+def betting_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
+    """Anything but a null line that got its number, and the three newer columns.
+
+    The favorite may move only with a spread that was null, and a total only from ESPN's 0 or
+    -1 to null.
+    """
+    lines = ["game_spread", "over_under", "home_team_spread"]
+    added = {"over_under_available", "odds_provider", "odds_line_type"}
+    if set(new.columns) != set(old.columns) | added:
+        return ["columns differ"]
+    if old["game_id"].to_list() != new["game_id"].to_list():
+        return ["games differ"]
+    problems = []
+    for c in old.columns:
+        moved = pl.Series(~old[c].eq_missing(new[c]))
+        if c in lines:
+            moved &= old[c].is_not_null()
+        if c == "home_favorite":
+            moved &= old["game_spread"].is_not_null()
+        if c == "over_under":
+            moved &= ~((old[c] <= 0) & new[c].is_null()).fill_null(False)
+        if n := int(moved.sum()):
+            problems.append(f"{c}: {n} released values moved")
+    quoted = new.filter(pl.col("game_spread_available") == True)  # noqa: E712
+    if n := quoted.filter(pl.any_horizontal(pl.col(lines[0], lines[2]).is_null())).height:
+        problems.append(f"{n} games with a spread available still have none")
+    # home-relative: negative is a home favorite, and the two spread columns agree
+    spread = pl.col("game_spread")
+    wrong = (spread != pl.col("home_team_spread")) | ((spread < 0) != pl.col("home_favorite"))
+    if n := quoted.filter(wrong).height:
+        problems.append(f"{n} spreads disagree with the favorite")
+    if n := new.filter(pl.col("over_under") <= 0).height:
+        problems.append(f"{n} totals are not a total")
+    return problems
+
+
+def schedules_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
+    """Anything but points and winners that went null on a game scored 0-0."""
+    result = ["home_points", "away_points", "home_winner", "away_winner"]
+    if not _same(old.drop(result), new.drop(result)):
+        return ["a column other than points and winners moved"]
+    zero = (old["home_points"] == 0) & (old["away_points"] == 0)
+    zero = zero.fill_null(False)
+    if not _same(old.filter(~zero).select(result), new.filter(~zero).select(result)):
+        return ["a game with points on the board moved"]
+    left = new.filter(zero).select(pl.any_horizontal(pl.col(result).is_not_null()).sum())
+    return [f"{n} games are still 0-0"] if (n := left.item()) else []
+
+
 def _path(tree: Path, dataset: str, stem: str, season: int) -> Path:
     return tree / dataset / "parquet" / f"{dataset_stem(stem, season)}.parquet"
 
 
-def build_season(season: int, released: Path, base: Path) -> dict[str, list[str]]:
-    """Rebuild and write the season's three tables; returns the problems per dataset."""
+def _defenders(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
+    def read(d: str) -> pl.DataFrame:
+        return pl.read_parquet(_path(released, d, d, season))
 
-    def read(dataset: str, stem: str) -> pl.DataFrame:
-        return pl.read_parquet(_path(released, dataset, stem, season))
+    old = read("adv_defensive_players")
+    new = fill_from_box(old, read("player_box"), read("adv_team"))
+    return new, defensive_problems(old, new)
 
-    old = {d: read(d, s.stem) for d, s in SPECS.items()}
+
+def _rosters(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
+    old = pl.read_parquet(_path(released, "cfb_rosters", "cfb_rosters", season))
+    new = with_details_season(old, season, released)
+    return new, rosters_problems(old, new)
+
+
+def _paper_index(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
+    stem = SPECS["paper_index_games"].stem
+    old = pl.read_parquet(_path(released, "paper_index_games", stem, season))
+    scores = [*FINAL_SCORES, *FINAL_SCORES.values()]
     pbp = pl.read_parquet(
         _path(released, "pbp", "play_by_play", season),
-        columns=[
-            "game_id",
-            "homeTeamId",
-            "awayTeamId",
-            *FINAL_SCORES,
-            *FINAL_SCORES.values(),
-        ],
+        columns=["game_id", "homeTeamId", "awayTeamId", *scores],
     )
-    new = {
-        "adv_defensive_players": fill_from_box(
-            old["adv_defensive_players"],
-            read("player_box", "player_box"),
-            read("adv_team", "adv_team"),
-        ),
-        "cfb_rosters": with_details_season(old["cfb_rosters"], season, released),
-        "paper_index_games": build_paper_index_games(season, base=str(released)),
-    }
-    problems = {
-        "adv_defensive_players": defensive_problems(
-            old["adv_defensive_players"], new["adv_defensive_players"]
-        ),
-        "cfb_rosters": rosters_problems(old["cfb_rosters"], new["cfb_rosters"]),
-        "paper_index_games": paper_index_problems(
-            old["paper_index_games"], new["paper_index_games"], pbp
-        ),
-    }
-    for dataset, spec in SPECS.items():
-        paths = write_dataset(new[dataset], spec.dataset, season, spec.stem, base=base)
-        if dataset == "cfb_rosters":
-            gzip_csv(paths)
-        print(
-            f"{season} {dataset}: {old[dataset].height} rows released, "
-            f"{new[dataset].height} rebuilt",
-            flush=True,
+    new = build_paper_index_games(season, base=str(released))
+    return new, paper_index_problems(old, new, pbp)
+
+
+def _betting(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
+    old = pl.read_parquet(_path(released, "betting", "betting", season))
+    new = rebuild_betting(old)
+    return new, betting_problems(old, new)
+
+
+def _schedules(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
+    old = pl.read_parquet(_path(released, "cfb_schedules", "cfb_schedules", season))
+    new = without_unplayed_scores(old)
+    return new, schedules_problems(old, new)
+
+
+#: dataset -> its rebuild: the new table and what the fix does not explain.
+REBUILDS: dict[str, Callable[[int, Path], tuple[pl.DataFrame, list[str]]]] = {
+    "adv_defensive_players": _defenders,
+    "cfb_rosters": _rosters,
+    "paper_index_games": _paper_index,
+    "betting": _betting,
+    "cfb_schedules": _schedules,
+}
+
+
+def build_season(
+    season: int, released: Path, base: Path, datasets: Sequence[str] = tuple(SPECS)
+) -> dict[str, list[str]]:
+    """Rebuild and write the season's tables; returns the problems per dataset."""
+    problems = {}
+    for dataset in datasets:
+        spec = SPECS[dataset]
+        new, problems[dataset] = REBUILDS[dataset](season, released)
+        metadata = METADATA[dataset]() if dataset in METADATA else None
+        paths = write_dataset(
+            new, spec.dataset, season, spec.stem, base=base, metadata=metadata
         )
+        if dataset in GZIPPED:
+            gzip_csv(paths)
+        print(f"{season} {dataset}: {new.height} rows rebuilt", flush=True)
         for p in problems[dataset]:
             print(f"::error::{season} {dataset}: {p}", flush=True)
     return problems
@@ -194,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-e", "--end-year", type=int, required=True)
     ap.add_argument("--base", type=Path, required=True, help="the rebuilt tree")
     ap.add_argument("--released", type=Path, help="build: the released parquets")
+    ap.add_argument("--datasets", nargs="+", choices=tuple(SPECS), default=tuple(SPECS))
     ap.add_argument("--dry-run", action="store_true", help="publish: name the uploads only")
     args = ap.parse_args(argv)
     seasons = range(args.start_year, args.end_year + 1)
@@ -203,13 +317,15 @@ def main(argv: list[str] | None = None) -> int:
         bad = [
             p
             for season in seasons
-            for found in build_season(season, args.released, args.base).values()
+            for found in build_season(
+                season, args.released, args.base, args.datasets
+            ).values()
             for p in found
         ]
         return 1 if bad else 0
     for season in seasons:
-        for spec in SPECS.values():
-            publish_dataset(spec, season, base=args.base, dry_run=args.dry_run)
+        for dataset in args.datasets:
+            publish_dataset(SPECS[dataset], season, base=args.base, dry_run=args.dry_run)
     return 0
 
 

@@ -15,7 +15,9 @@ files that are already released, plus the banked odds files for ``betting``.
   three columns the current season already has (:func:`cfb_data_build.reshapers.reshape_betting`
   over ``cfb/betting/json``).
 * ``cfb_schedules`` (ACC-2026-0338): no points and no winner for a game nobody played
-  (:func:`cfb_data_build.schedules_unified.without_unplayed_scores`).
+  (:func:`cfb_data_build.schedules_unified.without_unplayed_scores`), and one row for a game
+  listed under two ids (ACC-2026-0121,
+  :func:`cfb_data_build.schedules_unified.without_repeated_games`).
 * ``special_teams_phase`` (NM-0770): the field goals tried before fourth down count for
   the kickers (:func:`cfb_data_build.special_teams_phase.with_fg_make_prob`), rebuilt from
   the released pbp and schedule.
@@ -57,7 +59,11 @@ from cfb_data_build.reshapers import reshape_betting
 from cfb_data_build.rosters_espn import SPEC as ROSTERS_SPEC
 from cfb_data_build.rosters_espn import with_details_season
 from cfb_data_build.schedules_unified import SPEC as SCHEDULES_SPEC
-from cfb_data_build.schedules_unified import without_unplayed_scores
+from cfb_data_build.schedules_unified import (
+    repeated_games,
+    without_repeated_games,
+    without_unplayed_scores,
+)
 from cfb_data_build.special_teams_phase import OUTPUT_SCHEMA as SPECIAL_TEAMS_SCHEMA
 from cfb_data_build.special_teams_phase import fbs_plays, special_teams_table
 from cfb_data_build.summaries_republish import _moved
@@ -221,9 +227,37 @@ def betting_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
 
 
 def schedules_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
-    """Anything but points and winners that went null on a game scored 0-0."""
+    """Anything but the two schedule fixes.
+
+    Points and winners may go null on a game scored 0-0. A row may go when a row that stays
+    lists the same game (:func:`repeated_games`), and that row may then take the venue of a
+    row it replaces, where it had none.
+    """
+    if old.schema != new.schema:
+        return ["schema differs"]
+    kept_ids = set(new["game_id"])
+    if len(kept_ids) < new.height or not kept_ids <= set(old["game_id"]):
+        return ["a game appeared"]
+    # as the build does: a 0-0 nobody played doesn't contradict the other row's score
+    twins = repeated_games(without_unplayed_scores(old)).filter(
+        ~pl.col("game_id").is_in(list(kept_ids)), pl.col("game_id_kept").is_in(list(kept_ids))
+    )
+    if lost := sorted(set(old["game_id"]) - kept_ids - set(twins["game_id"])):
+        return [f"games dropped with no other row: {lost}"]
+    old = old.join(new, on="game_id", how="semi", maintain_order="left")
+    venue = ["venue", "venue_id"]
+    moved = ~pl.Series(
+        [a == b for a, b in zip(old.select(venue).iter_rows(), new.select(venue).iter_rows(), strict=True)],
+        dtype=pl.Boolean,
+    )
+    # a venue may only come from a row that went, into a row that had none
+    given = set(twins.select("game_id_kept", *venue).iter_rows())
+    if not old.filter(moved).select(pl.all_horizontal(pl.col(venue).is_null()).all()).item() or not (
+        set(new.filter(moved).select("game_id", *venue).iter_rows()) <= given
+    ):
+        return ["a venue moved that no dropped row gave"]
     result = ["home_points", "away_points", "home_winner", "away_winner"]
-    if not _same(old.drop(result), new.drop(result)):
+    if not _same(old.drop(result + venue), new.drop(result + venue)):
         return ["a column other than points and winners moved"]
     zero = (old["home_points"] == 0) & (old["away_points"] == 0)
     zero = zero.fill_null(False)
@@ -309,7 +343,7 @@ def _betting(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
 
 def _schedules(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
     old = pl.read_parquet(_path(released, "cfb_schedules", "cfb_schedules", season))
-    new = without_unplayed_scores(old)
+    new = without_repeated_games(without_unplayed_scores(old))
     return new, schedules_problems(old, new)
 
 

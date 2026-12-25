@@ -1296,6 +1296,12 @@ outputs, and those are excluded (see Columns).
   `STATUS_CANCELED`) plus one offseason all-star game. `status` in
   (`STATUS_POSTPONED`, `STATUS_CANCELED`) plus `season_type == "offseason"`
   identifies exactly those 122 rows.
+* **One row per game, also when the feeds list it twice.** 27 games of 2004 to
+  2013 came under a second id (a five-digit placeholder, or a 400 million id
+  beside ESPN's date-coded one), and three from 2023 on under an id ESPN had
+  replaced. Two rows of the same teams within 36 hours with the same score, or
+  with one score between them, ship as one, under the id the play-by-play uses.
+  Postponed and canceled rows always stay.
 * **Columns** = the union of both feeds MINUS seven modeling columns
   (`home_pregame_elo`, `away_pregame_elo`, `home_postgame_elo`,
   `away_postgame_elo`, `home_post_win_prob`, `away_post_win_prob`,

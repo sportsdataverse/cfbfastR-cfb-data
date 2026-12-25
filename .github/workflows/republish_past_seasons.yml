@@ -3,6 +3,7 @@ name: Republish past season fixes
 # Rebuilds past seasons of a few datasets from their released files and uploads them again:
 # espn_cfb_adv_defensive_players (ACC-2026-0621), espn_cfb_rosters (ACC-2026-0620),
 # cfb_paper_index_games (ACC-2026-0624), espn_cfb_betting and cfb_schedules (ACC-2026-0338),
+# cfb_schedules again for games listed under two ids (ACC-2026-0121),
 # cfb_special_teams_phase (NM-0770).
 # The daily build writes the current season only, so a producer fix never reaches the older
 # ones by itself. betting also reads the banked odds of each game from cfbfastR-cfb-raw.

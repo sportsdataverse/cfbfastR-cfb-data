@@ -6,7 +6,7 @@ import json
 import numpy as np
 import pytest
 
-from cfb_model_build.model_training.model_card import write_xgb_model_card
+from cfb_model_build.model_training.model_card import season_span, write_xgb_model_card
 
 
 def test_card_explicit_features(tmp_path):
@@ -55,3 +55,8 @@ def test_card_introspects_sklearn_feature_names(tmp_path):
                                 label="PtsDiff", model=model)
     d = json.loads(card.read_text())
     assert d["features"] == ["5FRDiff"]  # from feature_names_in_
+
+
+def test_season_span_shows_the_seasons_left_out():
+    assert season_span([2026, 2024, 2025, 2025]) == "2024-2026"
+    assert season_span([2004, *range(2014, 2020), 2021]) == "2004, 2014-2019, 2021"

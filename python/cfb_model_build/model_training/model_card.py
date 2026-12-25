@@ -91,6 +91,17 @@ def write_xgb_model_card(
     return card_path
 
 
+def season_span(seasons: Sequence[int]) -> str:
+    """Seasons as text: ``2004-2026``, or ``2004, 2014-2020`` when some are left out."""
+    runs: list[list[int]] = []
+    for season in sorted({int(s) for s in seasons}):
+        if runs and season == runs[-1][-1] + 1:
+            runs[-1].append(season)
+        else:
+            runs.append([season])
+    return ", ".join(f"{r[0]}-{r[-1]}" if len(r) > 1 else str(r[0]) for r in runs)
+
+
 def _era_contract(features: Sequence[str]) -> Optional[Dict[str, Any]]:
     """The rule-era contract for a model, derived from its own feature names.
 

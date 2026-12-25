@@ -39,7 +39,7 @@ def main(argv=None) -> int:
         import polars as pl
 
         from cfb_model_build.model_training.ingest import _read_final_plays  # shared final.json reader
-        from cfb_model_build.model_training.model_card import write_xgb_model_card
+        from cfb_model_build.model_training.model_card import season_span, write_xgb_model_card
 
         from .constants import FD_FEATURES_ERA_ONEHOT, FD_NROUNDS, FD_PARAMS, FD_YARDS_GAINED_COL
 
@@ -84,7 +84,7 @@ def main(argv=None) -> int:
         seasons = args.seasons or (
             sorted(all_plays["season"].drop_nulls().unique().to_list()) if "season" in all_plays.columns else None
         )
-        span = f", {min(seasons)}-{max(seasons)}" if seasons else ""
+        span = f", {season_span(seasons)}" if seasons else ""
         write_xgb_model_card(
             out,
             model_type="fourth_down",

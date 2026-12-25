@@ -30,6 +30,8 @@ import json
 import pathlib
 import sys
 
+from cfb_model_build.model_training.model_card import season_span
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -188,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         model_path = out_dir / fname
         span = (
-            f", seasons {df['season'].min()}-{df['season'].max()}" if "season" in df.columns else ""
+            f", seasons {season_span(df['season'].dropna().unique())}" if "season" in df.columns else ""
         )
         reason = (
             f"Fit by cfbfastR-cfb-data python -m cfb_model_build.cpoe ({variant} variant) on every "

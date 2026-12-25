@@ -316,14 +316,16 @@ def _label_audit(df: pl.DataFrame, rows: pl.DataFrame) -> dict:
     }
 
 
-def run(pbp: str, incumbent: str, out: str) -> dict:
-    import xgboost as xgb
+def fit_with_card(pbp: str, out_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame, int]:
+    """Fit the candidate on every try in ``pbp`` and write ``two_pt_model.ubj`` with its card.
 
-    from .model_card import write_xgb_model_card
+    Returns:
+        The frame, its tries (``two_pt_rows``) and the training row count the card states: the
+        tries, not the plays of the frame (sdv-py #457).
+    """
+    from .model_card import season_span, write_xgb_model_card
     from .train_two_pt import train_two_pt
-    from .validate import loso_cv
 
-    out_dir = Path(out)
     out_dir.mkdir(parents=True, exist_ok=True)
     df = _with_two_point_attempt(pl.scan_parquet(pbp).select(COLS).collect())
     rows = two_pt_rows(df.with_row_index("__rid"))
@@ -351,11 +353,11 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
             "in_sample": True,
             "in_sample_reason": (
                 "Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training.two_pt_gate on the rows of "
-                f"the training_frame ({Path(pbp).name}: {df.height:,} rows, {seasons[0]}-{seasons[-1]}) that "
+                f"the training_frame ({Path(pbp).name}: {df.height:,} rows, {season_span(seasons)}) that "
                 "two_pt_matrix keeps: every try sdv-py flags two_point_attempt (folded into an offensive or "
                 "defensive touchdown row, or on its own row), seen from the trying team and labelled from the "
                 "scoreboard (pos_score_pts 8/6, -8/-6 or 2/0 = made/failed). No season was withheld, so every "
-                f"score this booster produces on {min(n_by_season)}-{max(n_by_season)} is in-sample. "
+                f"score this booster produces on {season_span(n_by_season)} is in-sample. "
                 f"n_training_rows = {len(y_all):,} is that filter applied to the frame. Out-of-season error is "
                 "the leave-one-season-out record in two_pt_model.gate.json, not a holdout of this artifact. "
                 "ESPN's 2004-13 touchdown rows rarely carry the try, so "
@@ -364,6 +366,18 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
             ),
         },
     )
+
+    return df, rows, len(y_all)
+
+
+def run(pbp: str, incumbent: str, out: str) -> dict:
+    import xgboost as xgb
+
+    from .validate import loso_cv
+
+    out_dir = Path(out)
+    df, rows, n_rows = fit_with_card(pbp, out_dir)
+    ubj = out_dir / "two_pt_model.ubj"
 
     oof = loso_cv(df, "two_pt", log=lambda *_: None)["oof"]
     y = oof["made"].to_numpy().astype(float)
@@ -421,7 +435,7 @@ def run(pbp: str, incumbent: str, out: str) -> dict:
         "incumbent_sha256": _sha(incumbent),
         "candidate_sha256": _sha(ubj),
         "features": list(C.TWO_PT_FEATURES),
-        "n_training_rows": int(len(y_all)),
+        "n_training_rows": n_rows,
         "same_recipe_as_incumbent": _same_recipe(incumbent),
         "lineage": _lineage(),
         "labels": _label_audit(df.with_row_index("__rid"), rows),

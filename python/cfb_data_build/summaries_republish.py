@@ -124,10 +124,18 @@ def _noise_only(rows: pl.DataFrame, col: str, within: list[str]) -> bool:
     if not _tie_rule_only(rows, col, within, among=pl.col("_g").is_null()):
         return False
     new, old = (pl.col(c).cast(pl.Float64) for c in (col, f"{col}__old"))
+    # the rebuilt rank is the plain rank of the rebuilt value, one way round or the other
+    value = pl.col(col.removesuffix("_rank"))
+    ranks = [
+        value.rank("min", descending=down).over(within or [pl.lit(1)]).cast(pl.Float64)
+        for down in (False, True)
+    ]
+    if not any(rows.select(new.eq_missing(r).all()).item() for r in ranks):
+        return False
     best = new.min().over("_g")
     last = best + pl.len().over("_g") - 1
     held = rows.filter(pl.col("_g").is_not_null()).select(
-        (new.is_between(best, last) & old.is_between(best, last)).fill_null(False).all()
+        old.is_between(best, last).fill_null(False).all()
     )
     return held.item()
 

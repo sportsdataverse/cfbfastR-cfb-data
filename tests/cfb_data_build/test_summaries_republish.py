@@ -244,6 +244,23 @@ def test_float_noise_excuses_nothing_else(week14, team, change, says):
     assert any(p.startswith(says) for p in problems), problems
 
 
+@pytest.mark.parametrize("places", [(31.0, 30.0), (30.0, 31.0), (29.0, 30.0)])
+def test_the_rebuilt_places_follow_the_rebuilt_values(week14, places):
+    """The rebuilt two are exactly level, so both are 30th; any other pair is a broken rank."""
+    old, new = week14
+    team = pl.col("team_id")
+    broken = new.with_columns(
+        pl.when(team == OKLAHOMA)
+        .then(places[0])
+        .when(team == WEST_VIRGINIA)
+        .then(places[1])
+        .otherwise(f"{SOS}_rank")
+        .alias(f"{SOS}_rank")
+    )
+    _, problems = compare("team_summaries_weekly", old, broken)
+    assert any(p.startswith(SOS) for p in problems), problems
+
+
 def test_teams_the_released_file_told_apart_are_not_level(week14):
     """Each value moves by less than the tolerance, yet the released two were further apart."""
     old, new = week14

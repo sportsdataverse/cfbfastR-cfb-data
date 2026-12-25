@@ -25,8 +25,9 @@ parquet/csv/rds. Sibling of `cfbfastR-cfb-raw` (Python/uv).
   unless `publish` is ticked and every season passes. Its rules cover the December 2026 fixes: a later fix
   needs its own rule, not a looser one.
 - `republish_past_seasons.yml` (manual workflow) — the same for `espn_cfb_adv_defensive_players`,
-  `espn_cfb_rosters`, `cfb_paper_index_games`, `espn_cfb_betting` and `cfb_schedules`, rebuilt from their
-  released files (`python -m cfb_data_build.past_season_fixes build`; `datasets` names which).
+  `espn_cfb_rosters`, `cfb_paper_index_games`, `espn_cfb_betting`, `cfb_schedules` and
+  `cfb_special_teams_phase`, rebuilt from released files (`python -m cfb_data_build.past_season_fixes build`;
+  `datasets` names which).
   Run it before `republish_summaries.yml`: the team summaries hold the season sums of the Paper Index games.
 - `republish_matchup_epa.yml` (manual workflow) — the same for the EPA columns of `cfb_matchup_features` and
   `cfb_matchup_line`, 2014 on (`python -m cfb_data_build.matchup_epa build`).

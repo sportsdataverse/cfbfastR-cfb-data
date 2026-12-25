@@ -1,9 +1,10 @@
-"""The guard in front of the past-season rebuild of five datasets, on real rows.
+"""The guard in front of the past-season rebuild of six datasets, on real rows.
 
 The tables are the ones the fixes' own tests use: ``fixtures/defensive_box_fill`` (the 2024
 Toledo game), ``fixtures/paper_index`` (three games whose last play holds an old score),
 the built rosters under ``cfb/`` and ``fixtures/past_season_fixes`` (six games' released
-odds beside their banked ones, and six released schedule rows).
+odds beside their banked ones, and six released schedule rows) and
+``fixtures/special_teams_phase`` (the 2025 games with an SEC team).
 """
 
 from __future__ import annotations
@@ -14,15 +15,20 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from sportsdataverse.cfb import cfb_special_teams_phase
+
 from cfb_data_build import paper_index
 from cfb_data_build import past_season_fixes as F
 from cfb_data_build.paper_index import FINAL_SCORES, paper_index_games_table
+from cfb_data_build.special_teams_phase import OUTPUT_SCHEMA, fbs_plays
 
 ROOT = Path(__file__).parents[2]
 FIX = ROOT / "tests" / "fixtures"
 WORKFLOW = ROOT / ".github" / "workflows" / "republish_past_seasons.yml"
 FLIPPED = 401643846
 ODDS = ("betting", "cfb_schedules")
+SPECIAL = "special_teams_phase"  # its rows are from 2025, the others from 2024
+OTHERS = tuple(d for d in F.SPECS if d != SPECIAL)
 BANKED_ODDS = F.banked_odds  # the `banked` fixture replaces it
 
 
@@ -47,7 +53,7 @@ def banked() -> dict[str, dict]:
 def trees(
     few_games_as_a_season, banked, tmp_path_factory
 ) -> tuple[Path, Path, dict[str, list[str]]]:
-    """2024 as released, laid out as the build's tree, and what the fixes make of it."""
+    """The seasons as released, laid out as the build's tree, and what the fixes make of them."""
     released, base = (tmp_path_factory.mktemp(d) for d in ("released", "after"))
 
     def put(df: pl.DataFrame, dataset: str, stem: str, season: int = 2024) -> None:
@@ -75,12 +81,28 @@ def trees(
     for d in ODDS:
         name = f"{d.removeprefix('cfb_')}_released.parquet"
         put(pl.read_parquet(FIX / "past_season_fixes" / name), d, d)
-    return released, base, F.build_season(2024, released, base)
+    plays = pl.read_parquet(FIX / SPECIAL / "sec_2025_st_plays.parquet")
+    schedule = pl.read_parquet(FIX / SPECIAL / "sec_2025_schedule.parquet")
+    put(plays, "pbp", "play_by_play", 2025)
+    put(schedule, "cfb_schedules", "cfb_schedules", 2025)
+    # the released table: sdv-py's own, which leaves out the kicks before fourth down
+    old = cfb_special_teams_phase(fbs_plays(plays, schedule))
+    old = old.with_columns(season=pl.lit(2025), team_id=pl.col("team_id").cast(pl.Int64))
+    old = old.select(pl.col(c).cast(t) for c, t in OUTPUT_SCHEMA.items())
+    put(old, SPECIAL, F.SPECS[SPECIAL].stem, 2025)
+    problems = F.build_season(2024, released, base, OTHERS)
+    return released, base, problems | F.build_season(2025, released, base, [SPECIAL])
+
+
+def _season(dataset: str) -> int:
+    return 2025 if dataset == SPECIAL else 2024
 
 
 def _tables(trees, dataset: str) -> tuple[pl.DataFrame, pl.DataFrame]:
     stem = F.SPECS[dataset].stem
-    return tuple(pl.read_parquet(F._path(t, dataset, stem, 2024)) for t in trees[:2])
+    return tuple(
+        pl.read_parquet(F._path(t, dataset, stem, _season(dataset))) for t in trees[:2]
+    )
 
 
 def test_the_real_rebuild_has_nothing_unexplained(trees):
@@ -94,7 +116,7 @@ def test_every_file_the_upload_needs_is_written(trees):
     for dataset, spec in F.SPECS.items():
         csv = "csv.gz" if dataset in ("cfb_rosters", "cfb_schedules") else "csv"
         for sub, ext in (("parquet", "parquet"), ("rds", "rds"), ("csv", csv)):
-            path = trees[1] / dataset / sub / f"{spec.stem}_2024.{ext}"
+            path = trees[1] / dataset / sub / f"{spec.stem}_{_season(dataset)}.{ext}"
             assert path.is_file(), path
 
 
@@ -211,6 +233,29 @@ def test_a_real_score_may_not_be_dropped(trees):
     ]
 
 
+def test_only_field_goals_may_move_in_special_teams(trees):
+    old, new = _tables(trees, SPECIAL)
+    pbp = pl.read_parquet(F._path(trees[0], "pbp", "play_by_play", 2025))
+    schedule = pl.read_parquet(F._path(trees[0], "cfb_schedules", "cfb_schedules", 2025))
+    plays = fbs_plays(pbp, schedule)
+    assert new["fg_att"].sum() > old["fg_att"].sum()
+
+    def edited(**values: pl.Expr) -> list[str]:
+        return F.special_teams_problems(old, new.with_columns(**values), plays)
+
+    assert edited() == []
+    assert edited(punt_rank=pl.col("punt_rank") + 1) == [
+        "a column other than the field goals moved"
+    ]
+    assert edited(fg_att=pl.lit(0, pl.Int64))[0].endswith("teams lost field goals")
+    assert edited(fg_att=pl.col("fg_att") + 50) == [
+        f"{new['fg_att'].count()} teams gained more field goals than were left out"
+    ]
+    assert edited(fg_moe_raw=pl.col("fg_moe_raw") + 0.01)[0].endswith("another raw value")
+    # building it a second time, over the corrected release, changes nothing
+    assert F.special_teams_problems(new, new, plays) == []
+
+
 def test_a_missing_odds_file_stops_the_rebuild(monkeypatch):
     class Gone:
         status_code = 404
@@ -233,7 +278,7 @@ def test_datasets_limits_the_build_and_the_upload(trees, tmp_path, monkeypatch):
 
 def test_a_problem_fails_the_build(trees, tmp_path, monkeypatch):
     args = ["build", "--released", str(trees[0]), "--base", str(tmp_path)]
-    args += ["-s", "2024", "-e", "2024"]
+    args += ["-s", "2024", "-e", "2024", "--datasets", *OTHERS]
     assert F.main(args) == 0
     monkeypatch.setattr(F, "rosters_problems", lambda old, new: ["moved"])
     assert F.main(args) == 1

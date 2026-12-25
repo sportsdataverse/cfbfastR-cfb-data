@@ -139,9 +139,23 @@ def test_espn_only_rows_are_unioned_in_with_their_status():
     extra = df.filter(pl.col("game_id") == 99).to_dicts()[0]
     assert extra["status"] == "STATUS_CANCELED"
     assert extra["completed"] is False
+    # nobody played it: ESPN's 0-0 is no score (ACC-2026-0338)
+    result = ("home_points", "away_points", "home_winner", "away_winner")
+    assert [extra[c] for c in result] == [None] * 4
     # `source` does not ship: `status` is what identifies an unplayed game.
     assert extra["season_type"] == "regular" and extra["season_type_id"] == 2
     assert extra["season"] == 2023
+
+
+def test_a_scoreless_game_in_progress_and_an_abandoned_score_stay():
+    """Iowa State 7-0 (2018) was called off in the first quarter: 7-0 is what happened."""
+    rows = [
+        _espn(game_id=g, status=s, home_score=h, away_score=0, home_winner=False, away_winner=False)
+        for g, s, h in ((98, "STATUS_IN_PROGRESS", 0), (99, "STATUS_CANCELED", 7))
+    ]
+    df = unify(tidy_cfbd([_cfbd()]), pl.from_dicts(rows), 2023).sort("game_id")
+    points = df.filter(pl.col("game_id").is_in([98, 99])).select("home_points", "away_points")
+    assert points.rows() == [(0, 0), (7, 0)]
 
 
 def test_winner_is_derived_when_espn_did_not_state_it():

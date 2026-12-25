@@ -1,12 +1,14 @@
-"""The guard in front of the past-season rebuild of three datasets, on real rows.
+"""The guard in front of the past-season rebuild of five datasets, on real rows.
 
 The tables are the ones the fixes' own tests use: ``fixtures/defensive_box_fill`` (the 2024
-Toledo game), ``fixtures/paper_index`` (three games whose last play holds an old score) and
-the built rosters under ``cfb/``.
+Toledo game), ``fixtures/paper_index`` (three games whose last play holds an old score),
+the built rosters under ``cfb/`` and ``fixtures/past_season_fixes`` (six games' released
+odds beside their banked ones, and six released schedule rows).
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import polars as pl
@@ -20,6 +22,8 @@ ROOT = Path(__file__).parents[2]
 FIX = ROOT / "tests" / "fixtures"
 WORKFLOW = ROOT / ".github" / "workflows" / "republish_past_seasons.yml"
 FLIPPED = 401643846
+ODDS = ("betting", "cfb_schedules")
+BANKED_ODDS = F.banked_odds  # the `banked` fixture replaces it
 
 
 @pytest.fixture(scope="module")
@@ -31,7 +35,18 @@ def few_games_as_a_season():
 
 
 @pytest.fixture(scope="module")
-def trees(few_games_as_a_season, tmp_path_factory) -> tuple[Path, Path, dict[str, list[str]]]:
+def banked() -> dict[str, dict]:
+    path = FIX / "past_season_fixes" / "betting_json.json"
+    with pytest.MonkeyPatch.context() as mp:
+        odds = json.loads(path.read_text(encoding="utf-8"))
+        mp.setattr(F, "banked_odds", lambda game_id: odds[str(game_id)])
+        yield odds
+
+
+@pytest.fixture(scope="module")
+def trees(
+    few_games_as_a_season, banked, tmp_path_factory
+) -> tuple[Path, Path, dict[str, list[str]]]:
     """2024 as released, laid out as the build's tree, and what the fixes make of it."""
     released, base = (tmp_path_factory.mktemp(d) for d in ("released", "after"))
 
@@ -56,6 +71,10 @@ def trees(few_games_as_a_season, tmp_path_factory) -> tuple[Path, Path, dict[str
     # the released table: the winner read from the last play's running score
     old = paper_index_games_table(pbp.drop(*FINAL_SCORES.values()))
     put(old, "paper_index_games", "cfb_paper_index_games")
+    # these rows come from several seasons: only the file name says 2024
+    for d in ODDS:
+        name = f"{d.removeprefix('cfb_')}_released.parquet"
+        put(pl.read_parquet(FIX / "past_season_fixes" / name), d, d)
     return released, base, F.build_season(2024, released, base)
 
 
@@ -73,7 +92,7 @@ def test_the_real_rebuild_has_nothing_unexplained(trees):
 
 def test_every_file_the_upload_needs_is_written(trees):
     for dataset, spec in F.SPECS.items():
-        csv = "csv.gz" if dataset == "cfb_rosters" else "csv"
+        csv = "csv.gz" if dataset in ("cfb_rosters", "cfb_schedules") else "csv"
         for sub, ext in (("parquet", "parquet"), ("rds", "rds"), ("csv", csv)):
             path = trees[1] / dataset / sub / f"{spec.stem}_2024.{ext}"
             assert path.is_file(), path
@@ -113,6 +132,103 @@ def test_only_games_with_an_old_last_score_may_change(trees):
     assert F.paper_index_problems(old, moved, pbp) == [
         "a game whose last play holds the final score moved"
     ]
+
+
+def _row(df: pl.DataFrame, game_id: int) -> dict:
+    return df.row(by_predicate=pl.col("game_id") == game_id, named=True)
+
+
+def test_a_line_banked_as_text_comes_back(trees, banked):
+    old, new = _tables(trees, "betting")
+    assert banked["400869446"]["game_spread"].startswith("[")
+    filled = old.filter(pl.col("game_spread").is_null())["game_id"].to_list()
+    assert filled == [400869446, 401234566, 401249011]
+    for g in filled:
+        assert _row(new, g)["game_spread"] == _row(new, g)["home_team_spread"] is not None
+    # a real line and a default one were already right
+    kept = [c for c in old.columns if c != "over_under"]
+    same = pl.col("game_id").is_in([400869447, 400869433, 400935255])
+    assert old.filter(same).select(kept).equals(new.filter(same).select(kept))
+
+
+def test_the_quoted_spread_decides_the_favorite(trees, banked):
+    """Every provider with a number had Virginia Tech, at home, by 6 to 6.5."""
+    odds = banked["401234566"]
+    assert {p["spread"] < 0 for p in odds["pickcenter"] if p.get("spread")} == {True}
+    row = _row(_tables(trees, "betting")[1], 401234566)
+    assert (row["game_spread"], row["home_team_spread"], row["home_favorite"]) == (-6.5, -6.5, True)
+
+
+def test_zero_and_minus_one_are_no_total(trees):
+    old, new = _tables(trees, "betting")
+    assert _row(old, 400935255)["over_under"] == -1.0
+    for g in (400935255, 401249011):
+        assert (_row(new, g)["over_under"], _row(new, g)["over_under_available"]) == (None, False)
+
+
+def test_a_released_line_may_not_move(trees):
+    old, new = _tables(trees, "betting")
+    assert F.betting_problems(old, new.drop("odds_provider")) == ["columns differ"]
+    assert F.betting_problems(old, new.reverse()) == ["games differ"]
+
+    def edited(game_id: int, **values) -> list[str]:
+        here = pl.col("game_id") == game_id
+        return F.betting_problems(
+            old,
+            new.with_columns(
+                pl.when(here).then(pl.lit(v, dtype=new.schema[c])).otherwise(pl.col(c)).alias(c)
+                for c, v in values.items()
+            ),
+        )
+
+    assert edited(400869433, over_under=60.0) == ["over_under: 1 released values moved"]
+    assert edited(400869433, home_favorite=False) == ["home_favorite: 1 released values moved"]
+    assert edited(401249011, over_under=0.0) == ["1 totals are not a total"]
+    gone = edited(400869446, game_spread=None)
+    assert gone == ["1 games with a spread available still have none"]
+    assert edited(401234566, home_favorite=False) == ["1 spreads disagree with the favorite"]
+
+
+def test_only_a_game_nobody_played_loses_its_score(trees):
+    old, new = _tables(trees, "cfb_schedules")
+    points = ["home_points", "away_points", "home_winner", "away_winner"]
+    lost = {g for g in old["game_id"] if _row(old, g) != _row(new, g)}
+    assert lost == {401207168, 401012796, 401421096}
+    for g in lost:
+        assert [_row(new, g)[c] for c in points] == [None] * 4
+    # called off in the first quarter, 7-0: the score stands
+    assert [_row(new, 401013038)[c] for c in points] == [7, 0, False, False]
+
+
+def test_a_real_score_may_not_be_dropped(trees):
+    old, new = _tables(trees, "cfb_schedules")
+    assert F.schedules_problems(old, old) == ["3 games are still 0-0"]
+    bare = new.with_columns(home_points=pl.lit(None, dtype=new.schema["home_points"]))
+    assert F.schedules_problems(old, bare) == ["a game with points on the board moved"]
+    moved = new.with_columns(week=pl.col("week") + 1)
+    assert F.schedules_problems(old, moved) == [
+        "a column other than points and winners moved"
+    ]
+
+
+def test_a_missing_odds_file_stops_the_rebuild(monkeypatch):
+    class Gone:
+        status_code = 404
+        text = ""
+
+    monkeypatch.setattr("sportsdataverse.dl_utils.download", lambda url: Gone)
+    with pytest.raises(RuntimeError, match="7.json answered 404"):
+        BANKED_ODDS(7)
+
+
+def test_datasets_limits_the_build_and_the_upload(trees, tmp_path, monkeypatch):
+    args = ["--base", str(tmp_path), "-s", "2024", "-e", "2024", "--datasets", *ODDS]
+    assert F.main(["build", "--released", str(trees[0]), *args]) == 0
+    assert {p.name for p in tmp_path.iterdir()} == set(ODDS)
+    sent = []
+    monkeypatch.setattr(F, "publish_dataset", lambda spec, *a, **k: sent.append(spec.dataset))
+    assert F.main(["publish", *args]) == 0
+    assert sent == list(ODDS)
 
 
 def test_a_problem_fails_the_build(trees, tmp_path, monkeypatch):

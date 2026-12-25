@@ -361,6 +361,26 @@ def test_a_kept_row_changes_only_to_gain_a_venue(released):
     assert moved == {323352309: {"venue": "Ford Field"}}
 
 
+def test_a_row_goes_only_for_a_row_that_stays(released):
+    """Three listings 30 hours apart: the middle one repeats the best, the last repeats only the middle."""
+    row = released.filter(pl.col("game_id") == 401873412)
+    days = {3: "2026-11-14T00:00", 2: "2026-11-15T06:00", 1: "2026-11-16T12:00"}
+    chain = pl.concat(
+        row.with_columns(
+            game_id=pl.lit(401873410 + n, dtype=pl.Int64), start_date=pl.lit(f"{at}:00.000Z")
+        )
+        for n, at in days.items()
+    )
+    assert without_repeated_games(chain)["game_id"].to_list() == [401873413, 401873411]
+
+
+@pytest.mark.parametrize("side", ["home_id", "away_id"])
+def test_a_row_without_a_team_is_no_repeat(released, side):
+    pair = released.filter(pl.col("game_id").is_in([401873412, 401908984]))
+    pair = pair.with_columns(pl.lit(None, dtype=pl.Int64).alias(side))
+    assert without_repeated_games(pair).height == 2
+
+
 def test_undecided_playoff_games_are_not_one_game():
     """ESPN's bracket rows before the field is set: -1 against -2, all on two days, no score."""
     path = Path(__file__).parent / "fixtures" / "gamelog_2026_fcs_playoff_tbd"

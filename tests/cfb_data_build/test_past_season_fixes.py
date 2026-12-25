@@ -255,14 +255,61 @@ def test_only_the_second_row_of_a_game_may_go():
     assert F.schedules_problems(old, pl.concat([new, new.head(1)])) == [
         "a game appeared"
     ]
-    renamed = new.with_columns(
-        venue=pl.when(pl.col("game_id") == 401079833)
-        .then(pl.lit("Elsewhere"))
-        .otherwise("venue")
+    # 401079833 had a venue; 323352309 had none and may only take its other row's, Ford Field
+    for game_id in (401079833, 323352309):
+        renamed = new.with_columns(
+            venue=pl.when(pl.col("game_id") == game_id)
+            .then(pl.lit("Elsewhere"))
+            .otherwise("venue")
+        )
+        assert F.schedules_problems(old, renamed) == [
+            "a venue moved that no dropped row gave"
+        ]
+
+
+def _set(df: pl.DataFrame, game_id: int, **values) -> pl.DataFrame:
+    return df.with_columns(
+        pl.when(pl.col("game_id") == game_id)
+        .then(pl.lit(v, dtype=df.schema[c]))
+        .otherwise(pl.col(c))
+        .alias(c)
+        for c, v in values.items()
     )
-    assert F.schedules_problems(old, renamed) == [
-        "the venue of a game listed once moved"
+
+
+@pytest.mark.parametrize(
+    ("lost", "values"),
+    [
+        (401806686, {"home_points": 3, "away_points": 43}),  # the same points the other way round
+        (401873412, {"status": "STATUS_CANCELED"}),
+        (401873412, {"home_id": -1, "away_id": -2}),
+        (401873412, {"away_id": None}),
+    ],
+)
+def test_a_row_that_is_not_the_same_game_must_stay(lost, values):
+    old = _set(pl.read_parquet(FIX / "repeated_games" / "schedules_released.parquet"), lost, **values)
+    new = without_repeated_games(old)
+    assert lost in set(new["game_id"])
+    assert F.schedules_problems(old, new) == []
+    assert F.schedules_problems(old, new.filter(pl.col("game_id") != lost)) == [
+        f"games dropped with no other row: [{lost}]"
     ]
+
+
+def test_the_check_measures_the_gap_as_the_build_does():
+    # 30 hours apart, but two calendar days
+    old = _set(
+        _set(
+            pl.read_parquet(FIX / "repeated_games" / "schedules_released.parquet"),
+            401873412,
+            start_date="2026-11-13T23:00:00.000Z",
+        ),
+        401908984,
+        start_date="2026-11-15T05:00:00.000Z",
+    )
+    new = without_repeated_games(old)
+    assert 401873412 not in set(new["game_id"])
+    assert F.schedules_problems(old, new) == []
 
 
 def test_only_field_goals_may_move_in_special_teams(trees):

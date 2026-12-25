@@ -60,6 +60,7 @@ from cfb_data_build.rosters_espn import SPEC as ROSTERS_SPEC
 from cfb_data_build.rosters_espn import with_details_season
 from cfb_data_build.schedules_unified import SPEC as SCHEDULES_SPEC
 from cfb_data_build.schedules_unified import (
+    repeated_games,
     without_repeated_games,
     without_unplayed_scores,
 )
@@ -228,36 +229,32 @@ def betting_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
 def schedules_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
     """Anything but the two schedule fixes.
 
-    Points and winners may go null on a game scored 0-0. A row may go when another row has
-    the same two teams a day apart at most and no other score, and that row may then gain a
-    missing venue.
+    Points and winners may go null on a game scored 0-0. A row may go when a row that stays
+    lists the same game (:func:`repeated_games`), and that row may then take the venue of a
+    row it replaces, where it had none.
     """
     if old.schema != new.schema:
         return ["schema differs"]
     kept_ids = set(new["game_id"])
     if len(kept_ids) < new.height or not kept_ids <= set(old["game_id"]):
         return ["a game appeared"]
-    day = pl.col("start_date").str.head(10).str.to_date()
-    pair = pl.concat_list("home_id", "away_id").list.sort()
-    points = pl.concat_list("home_points", "away_points").list.sort()
-    rows = old.select("game_id", "venue", "venue_id", pair=pair, day=day, points=points)
-    gone = rows.filter(~pl.col("game_id").is_in(new["game_id"].implode()))
-    twins = gone.join(
-        rows.filter(pl.col("game_id").is_in(new["game_id"].implode())), on="pair", suffix="_kept"
-    ).filter(
-        (pl.col("day") - pl.col("day_kept")).abs() <= pl.duration(days=1),
-        (pl.col("points") == pl.col("points_kept"))
-        | pl.any_horizontal(
-            pl.col("points", "points_kept").list.contains(None, nulls_equal=True)
-        ),
+    twins = repeated_games(old).filter(
+        ~pl.col("game_id").is_in(list(kept_ids)), pl.col("game_id_kept").is_in(list(kept_ids))
     )
-    if lost := sorted(set(gone["game_id"]) - set(twins["game_id"])):
+    if lost := sorted(set(old["game_id"]) - kept_ids - set(twins["game_id"])):
         return [f"games dropped with no other row: {lost}"]
     old = old.join(new, on="game_id", how="semi", maintain_order="left")
     venue = ["venue", "venue_id"]
-    filled = new["game_id"].is_in(twins["game_id_kept"].to_list()) & old["venue"].is_null()
-    if not _same(old.filter(~filled).select(venue), new.filter(~filled).select(venue)):
-        return ["the venue of a game listed once moved"]
+    moved = ~pl.Series(
+        [a == b for a, b in zip(old.select(venue).iter_rows(), new.select(venue).iter_rows(), strict=True)],
+        dtype=pl.Boolean,
+    )
+    # a venue may only come from a row that went, into a row that had none
+    given = set(twins.select("game_id_kept", *venue).iter_rows())
+    if not old.filter(moved).select(pl.all_horizontal(pl.col(venue).is_null()).all()).item() or not (
+        set(new.filter(moved).select("game_id", *venue).iter_rows()) <= given
+    ):
+        return ["a venue moved that no dropped row gave"]
     result = ["home_points", "away_points", "home_winner", "away_winner"]
     if not _same(old.drop(result + venue), new.drop(result + venue)):
         return ["a column other than points and winners moved"]

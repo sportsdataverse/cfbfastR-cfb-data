@@ -432,26 +432,20 @@ def without_unplayed_scores(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def without_repeated_games(df: pl.DataFrame) -> pl.DataFrame:
-    """Keep one row of a game the feeds list under two ids.
+def repeated_games(df: pl.DataFrame) -> pl.DataFrame:
+    """Each pair of rows that can be one game, the row to keep under ``*_kept``.
 
-    Two rows are one game when the same two teams kick off within ``_REPEAT_WINDOW`` of each
-    other and both rows give each team the same points, or at least one has no score. A row
-    ESPN marks postponed or canceled always stays: that is what happened on its date.
-
-    The row with a score stays. Between two that both have one (or both lack one), ESPN's
-    date-coded id of the seasons before 2014 (``323360061``: December 1, 2012, home team 61)
-    beats a 400 million id, any ESPN id beats CFBD's own five-digit placeholder, and a later
-    id beats the one it replaced. The play-by-play sits under the id that stays. A kept row
-    with no venue takes the venue of the row it replaces.
+    :func:`without_repeated_games` says when two rows are one game and which one stays. A row
+    can be in several pairs here, on either side.
     """
     score = ("home_points", "away_points")
     rows = (
         df.filter(
             ~pl.col("status").is_in(_CALLED_OFF).fill_null(False),
-            # ESPN gives an undecided playoff team ("TBD") a negative id: no two of those
-            # rows are known to be the same game
-            pl.min_horizontal("home_id", "away_id") > 0,
+            # ESPN gives an undecided playoff team ("TBD") a negative id, and a row can lack a
+            # team: neither is known to be the same game as another
+            pl.col("home_id") > 0,
+            pl.col("away_id") > 0,
         )
         .select(
             "game_id",
@@ -480,11 +474,35 @@ def without_repeated_games(df: pl.DataFrame) -> pl.DataFrame:
     same_points = pl.all_horizontal(
         pl.col(c) == pl.col(f"{c}_kept") for c in ("low_points", "high_points")
     )
-    repeats = rows.join(rows, on=("low", "high"), suffix="_kept").filter(
+    return rows.join(rows, on=("low", "high"), suffix="_kept").filter(
         pl.col("rank") > pl.col("rank_kept"),
         (pl.col("start") - pl.col("start_kept")).abs() <= _REPEAT_WINDOW,
         same_points.fill_null(False) | ~(pl.col("scored") & pl.col("scored_kept")),
     )
+
+
+def without_repeated_games(df: pl.DataFrame) -> pl.DataFrame:
+    """Keep one row of a game the feeds list under two ids.
+
+    Two rows are one game when the same two teams kick off within ``_REPEAT_WINDOW`` of each
+    other and both rows give each team the same points, or at least one has no score. A row
+    ESPN marks postponed or canceled always stays: that is what happened on its date.
+
+    The row with a score stays. Between two that both have one (or both lack one), ESPN's
+    date-coded id of the seasons before 2014 (``323360061``: December 1, 2012, home team 61)
+    beats a 400 million id, any ESPN id beats CFBD's own five-digit placeholder, and a later
+    id beats the one it replaced. The play-by-play sits under the id that stays. A kept row
+    with no venue takes the venue of the row it replaces.
+    """
+    pairs = repeated_games(df).sort("rank", "rank_kept")
+    # best row first: a row goes only for one that itself stays
+    gone: set[int] = set()
+    replaces = []
+    for game, kept in pairs.select("game_id", "game_id_kept").iter_rows():
+        replaces.append(game not in gone and kept not in gone)
+        if replaces[-1]:
+            gone.add(game)
+    repeats = pairs.filter(pl.Series(replaces, dtype=pl.Boolean))
     venues = (
         repeats.select("venue", "venue_id", game_id="game_id_kept")
         .filter(pl.col("venue").is_not_null())

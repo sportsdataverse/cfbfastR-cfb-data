@@ -9,6 +9,7 @@ sdv-py's own Paper Index fixture was cut from (same sha256 as
 | fixture | rows | source | source sha256 |
 | --- | --- | --- | --- |
 | `play_by_play_slice.parquet` | 981 (743 from 2024, 238 from 2021) | `cfb/pbp/parquet/play_by_play_2024.parquet` and `play_by_play_2021.parquet` (`espn_cfb_pbp`) | 2024 `9b4bfe6a8241cf496f7c43096c305269abc32431fc96f080e4a12302009994e3`, 2021 `2e6583fe991a0691259c35f1828738bb20998fe06ee087d678d02b7dd8b08b91` |
+| `final_score_slice.parquet` | 496 | `cfb/pbp/parquet/play_by_play_{2008,2022,2024}.parquet` at `fbb8338` | 2008 `bec95c02ed61404a705487758e1a1d4128f3cff8f4f79224ef73df2781542de2`, 2022 `1a2ec88fe4c2917293bb91bffdaad47c87ce71bc69614acbf66e099f7481cc07`, 2024 `c39fdfda1ceffaed42ffbb95542bf551a1f06ffbc802ee6942cf753a3e34b08f` |
 | `cfb_schedules_2024_slice.parquet` | 4 | `cfb/cfb_schedules/parquet/cfb_schedules_2024.parquet` (`cfb_schedules`) | `7feb11b7ac2eccd92afd741a59efeb7f1fd26bb51d15675ab1164cd01985a153` |
 
 ## Selection
@@ -31,6 +32,18 @@ Arizona State is the three-game team: two wins and a loss, with a regular-season
 pair and a bowl. No 2024 game is under the 20-snap floor (all 945 decided games in the
 2024 file are scored), so the floor case comes from 2021, where the committed pbp has
 two such games (401309543 and 401282178).
+
+`homeFinalScore` and `awayFinalScore` were joined on by `game_id` on 2026-12-25 from the
+same two seasons at `fbb8338`; the other 23 columns are as first cut.
+
+**final scores**: three whole games whose last play does not hold the final score
+(ACC-2026-0624), same 25 columns.
+
+| `game_id` | game | last play | final | why it is here |
+| --- | --- | --- | --- | --- |
+| 282852084 | 2008 week 7, 2711 at 2084 | 28-14 home | 28-34 | credited the loser |
+| 401643846 | 2024 week 14, 276 at 256 | 36-30 home | 33-35 | credited the loser |
+| 401416568 | 2022 week 1, 2598 at 2006 | 23-23 | 30-23 | dropped as a tie |
 
 **schedule**: the four 2024 games' rows, columns `game_id`, `season`, `week`,
 `season_type`, `season_type_id`, `home_id`, `home_team`, `home_points`, `away_id`,

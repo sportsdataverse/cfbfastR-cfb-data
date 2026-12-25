@@ -22,6 +22,7 @@ from cfb_data_build.cli import DERIVED
 from cfb_data_build.config import PKG_FUNCTION, SUMMARIES_REGISTRY
 from cfb_data_build.derived import BUILDERS, SPECS, build_derived
 from cfb_data_build.paper_index import (
+    FINAL_SCORES,
     LUCK_COLUMNS,
     OUTPUT_SCHEMA,
     attach_luck,
@@ -123,6 +124,25 @@ def test_rows_are_sdv_pys_unchanged_plus_the_span(games):
     assert games.select("game_id", "team_id").is_duplicated().sum() == 0
     spans = dict(games.select("season", "paper_index_span").unique().iter_rows())
     assert spans == {2021: "train", 2024: "holdout"}
+
+
+def test_the_winner_is_the_final_scores_not_the_last_plays():
+    """ACC-2026-0624: ESPN's last play can carry an older score, or a level one."""
+    late = pl.read_parquet(FIX / "final_score_slice.parquet")
+    final = {282852084: 2711, 401416568: 2006, 401643846: 276}
+    fixed = paper_index_games_table(late)
+    winners = dict(fixed.filter("won").select("game_id", "team_id").iter_rows())
+    assert winners == final
+
+    # on the last play's score two games credit the loser and the level one is dropped
+    running = paper_index_games_table(late.drop(*FINAL_SCORES.values()))
+    assert dict(running.filter("won").select("game_id", "team_id").iter_rows()) == {
+        282852084: 2084,
+        401643846: 256,
+    }
+    # only the winner moves: the shares are the same
+    both = fixed.join(running, on=["game_id", "team_id"], suffix="_running")
+    assert both["paper_share"].to_list() == both["paper_share_running"].to_list()
 
 
 def test_each_games_shares_sum_to_one_and_deserved_wins_sum_to_games(games):

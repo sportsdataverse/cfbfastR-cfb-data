@@ -11,6 +11,9 @@ Fixtures (``fixtures/acc0625_*``), cut 2026-12-24:
 * ``acc0625_weekly_2020_wk14_{released,rebuilt}.parquet``: week 14 of the 2020 weekly table (all teams, the
   strength-of-schedule and points columns), released and rebuilt from the released play-by-play at c525c852.
   Oklahoma and West Virginia are level on ``def_strength_faced``: 5e-17 apart in one file, equal in the other.
+* ``acc0624_team_summaries_2013_{released,rebuilt}.parquet``: all 125 teams of ``cfb_team_summaries_2013`` as released
+  on 2026-12-25, the points and deserved-win columns, and the same with the deserved-win columns attached from the
+  2013 Paper Index games rebuilt on final scores. UAB (5) loses a win it never had, and five games are new.
 """
 
 from __future__ import annotations
@@ -282,6 +285,67 @@ def test_teams_the_released_file_told_apart_are_not_level(week14):
     apart = put(old, -0.75e-9, 0.75e-9), put(new, 0.1e-9, 0.1e-9)
     _, problems = compare("team_summaries_weekly", *apart)
     assert any(p.startswith(f"{SOS}_rank") for p in problems), problems
+
+
+# --- deserved wins: the winner read from the final score (ACC-2026-0624) ----------------------
+
+UAB, RICE, OREGON = 5, 242, 2483
+
+
+@pytest.fixture
+def luck() -> tuple[pl.DataFrame, pl.DataFrame]:
+    return tuple(
+        pl.read_parquet(_FIX / f"acc0624_team_summaries_2013_{k}.parquet")
+        for k in ("released", "rebuilt")
+    )
+
+
+def test_a_corrected_winner_moves_the_deserved_win_columns(luck):
+    old, new = luck
+    counts, problems = compare("team_summaries", old, new)
+    assert problems == []
+    assert set(counts) == {"deserved wins"}
+    wins = [
+        dict(df.select("team_id", "paper_index_wins").rows())[UAB] for df in (old, new)
+    ]
+    assert wins == [3, 2]
+
+
+@pytest.mark.parametrize(
+    "team, change, says",
+    [
+        # no game of Oregon's changed, so nothing but a rank may move
+        (OREGON, {"luck_z": pl.col("luck_z") + 0.1}, "luck_z: 13 rows moved"),
+        (
+            OREGON,
+            {"deserved_wins": pl.lit(1.0), "luck_wins": pl.lit(10.0)},
+            "deserved_wins: 11 rows moved",
+        ),
+        # a new winner moves no share: Rice played the same 14 games
+        (
+            RICE,
+            {
+                "deserved_wins": pl.col("deserved_wins") + 0.5,
+                "luck_wins": pl.col("luck_wins") - 0.5,
+            },
+            "deserved_wins: 11 rows moved",
+        ),
+        (
+            RICE,
+            {"luck_wins": pl.col("luck_wins") + 0.01},
+            "deserved_wins and luck_wins do not add up to the wins: 1 rows",
+        ),
+        (
+            RICE,
+            {"luck_wins_rank": pl.lit(1)},
+            "luck_wins_rank does not follow its value: 1 rows",
+        ),
+        (RICE, {"paper_index_span": pl.lit("holdout")}, "paper_index_span: 1 rows moved"),
+    ],
+)
+def test_anything_else_in_them_stops_the_upload(luck, team, change, says):
+    old, new = luck
+    assert says in compare("team_summaries", old, _set(new, team, **change))[1]
 
 
 def test_the_workflow_downloads_every_tag_it_republishes():

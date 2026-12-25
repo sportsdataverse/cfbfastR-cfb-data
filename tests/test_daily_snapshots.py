@@ -304,7 +304,7 @@ def test_the_gap_is_read_from_whichever_season_asset_exists(tmp_path, season):
 
 
 def _pages(monkeypatch, *answers):
-    """Serve the real transactions pager these answers, one per request."""
+    """Serve the real transactions pager these answers, one per request; returns those left."""
     import sportsdataverse.espn_daily_snapshots as lib
 
     queue = list(answers)
@@ -317,10 +317,17 @@ def _pages(monkeypatch, *answers):
 
     monkeypatch.setattr(lib, "_get", get)
     monkeypatch.setattr(lib.time, "sleep", lambda _s: None)
+    return queue
 
 
 def _feed_page(index: int, count: int) -> dict:
     return {**_load("transactions_nfl.json"), "pageIndex": index, "pageCount": count}
+
+
+def _dated(page: dict, day: date) -> dict:
+    for row in page["transactions"]:
+        row["date"] = f"{day}T08:00Z"
+    return page
 
 
 def test_a_page_that_fails_on_the_way_back_loses_no_days(tmp_path, monkeypatch):
@@ -378,11 +385,12 @@ def test_a_feed_that_ran_out_is_written_and_reported(tmp_path, monkeypatch):
 def test_an_empty_page_before_the_last_is_a_short_read(
     tmp_path, monkeypatch, as_of, last_held, page_count, written
 ):
-    page = _feed_page(1, page_count)
-    for row in page["transactions"]:
-        row["date"] = f"{as_of - timedelta(days=2)}T08:00Z"
+    page = _dated(_feed_page(1, page_count), as_of - timedelta(days=2))
     empty = {**_load("transactions_cfb.json"), "pageIndex": 2, "pageCount": page_count}
-    _pages(monkeypatch, page, empty)
+    answers = [page, empty]
+    if last_held.year < as_of.year:  # the library then reads the year before, back to last_held
+        answers.append(_dated(_feed_page(1, 6), last_held - timedelta(days=1)))
+    left = _pages(monkeypatch, *answers)
     store = _Store()
     store.assets[("espn_nfl_transactions", f"transactions_{last_held.year}.parquet")] = (
         _espn_tx(_nfl_tx_day_before(), last_held)
@@ -393,6 +401,32 @@ def test_an_empty_page_before_the_last_is_a_short_read(
     )
     assert bool(done) is written
     assert (failed, partial) == (([], ["nfl"]) if written else (["nfl"], []))
+    assert left == []
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_missed_days_over_new_year_need_the_year_before(tmp_path, monkeypatch, readable):
+    """The feed is filed by calendar year. With December's part unread, writing January's
+    rows would stamp today on the ledger and late December would never be read again."""
+    from sportsdataverse.errors import AssetFetchError
+
+    as_of, last_held = date(2026, 1, 8), date(2025, 12, 28)
+    january = _dated(_feed_page(1, 1), as_of - timedelta(days=2))
+    december = _dated(_feed_page(1, 6), last_held - timedelta(days=1))
+    left = _pages(
+        monkeypatch, january, december if readable else AssetFetchError("HTTP 502")
+    )
+    store = _Store()
+    store.assets[("espn_nfl_transactions", "transactions_2025.parquet")] = _espn_tx(
+        _nfl_tx_day_before(), last_held
+    )
+    fetch = snap.SURFACES["espn_transactions"].fetch
+    done, failed, partial = _run(
+        "espn_transactions", fetch, tmp_path, as_of=as_of, prior_reader=store.read
+    )
+    assert bool(done) is readable
+    assert (failed, partial) == (([], []) if readable else (["nfl"], []))
+    assert left == []
 
 
 def test_a_new_years_feed_without_rows_yet_is_a_quiet_day(tmp_path):

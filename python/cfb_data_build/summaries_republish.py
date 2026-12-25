@@ -405,13 +405,36 @@ def wrong_conferences(teams: pl.DataFrame, schedule: pl.DataFrame) -> list[tuple
     )
 
 
-def check(released: Path, base: Path, seasons: range) -> int:
-    """Print what moved, table by table, and return how many problems there are."""
+def _released_schedule(season: int) -> pl.DataFrame:
+    """The published schedule, retried: an upload takes a file down for a moment.
+
+    The loader answers a season it cannot find with an empty frame, which would read
+    as every team having the wrong conference (2016, 2026-12-25: the schedules were
+    being republished during the check).
+    """
     from sportsdataverse.cfb import load_cfb_schedule
 
+    from cfb_data_build.derived import _retry
+
+    def load() -> pl.DataFrame:
+        schedule = load_cfb_schedule(seasons=[season])
+        if schedule.is_empty():
+            raise RuntimeError("the release has no rows")
+        return schedule
+
+    schedule = _retry(load, what=f"cfb_schedules {season}")
+    if schedule is None:
+        raise SystemExit(
+            f"cfb_schedules {season} could not be read: run the check again"
+        )
+    return schedule
+
+
+def check(released: Path, base: Path, seasons: range) -> int:
+    """Print what moved, table by table, and return how many problems there are."""
     bad = 0
     for season in seasons:
-        schedule = load_cfb_schedule(seasons=[season])
+        schedule = _released_schedule(season)
         teams = None
         for table, spec in SPECS.items():
             name = f"{dataset_stem(spec.stem, season)}.parquet"

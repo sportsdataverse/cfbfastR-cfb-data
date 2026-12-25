@@ -115,10 +115,10 @@ def test_train_card_says_in_sample_and_why(
     _assert_in_sample(card)
     reason = card["in_sample_reason"]
     assert f"model_training {cmd} on " in reason
-    assert "pbp_full.parquet: 5 rows, 2004-2026" in reason
+    assert "pbp_full.parquet: 5 rows, 2004, 2015, 2026" in reason
     assert card["n_training_rows"] == rows and f"n_training_rows = {rows:,}." in reason
     assert (
-        (f"that {kept} keeps" in reason)
+        (f"that {kept} keeps ({cli._KEPT_ROWS[kept]})" in reason)
         if kept
         else ("the whole training_frame" in reason)
     )
@@ -166,7 +166,7 @@ def test_fd_card_says_in_sample_and_why(tmp_path, monkeypatch):
     assert fit == {"game_ids": [1, 2, 3], "era_onehot": True}  # the holdout game never reaches the fit
     card = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
     _assert_in_sample(card)
-    assert "keeps of 3 loaded plays, 2014-2025" in card["in_sample_reason"]
+    assert "keeps of 3 loaded plays, 2014, 2025" in card["in_sample_reason"]
     assert card["training_seasons"] == [2014, 2025]
     assert card["holdout_excluded_manifest_sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
 

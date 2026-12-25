@@ -1,11 +1,18 @@
 """The two-point gate rule (sdv-py #457): each clause can fail the record on its own."""
 
 import copy
+import json
+from pathlib import Path
 
 import numpy as np
+import polars as pl
 import pytest
 
+from cfb_model_build.model_training import two_pt_gate as gate_mod
 from cfb_model_build.model_training.two_pt_gate import _slope, gate
+
+#: Two games of the released 2025 play file (espn_cfb_pbp), only the columns the gate reads.
+GAMES = Path(__file__).parent / "fixtures" / "two_point_games_2025.parquet"
 
 PASSING = {
     "arms": {"new": {"slope": 0.98, "mean_pred": 0.4287, "observed": 0.4294}},
@@ -77,3 +84,16 @@ def test_summary_of_a_tiny_group_is_strict_json():
     s = _summary(np.array([0.4]), np.array([1.0]))
     assert abs(s["ece"] - 0.6) < 1e-12 and s["auc"] is None
     json.dumps(s, allow_nan=False)
+
+
+def test_the_card_counts_the_tries_and_not_the_plays(tmp_path, monkeypatch):
+    """Two released 2025 games: ESPN's text shows 3 tries in 401754528 and 5 in 401752937 (sdv-py #457)."""
+    monkeypatch.setattr(gate_mod.C, "TWO_PT_NROUNDS", 2)
+    plays, tries, n_rows = gate_mod.fit_with_card(str(GAMES), tmp_path)
+
+    card = json.loads((tmp_path / "two_pt_model.json").read_text(encoding="utf-8"))
+    in_text = plays.filter(pl.col("text").str.contains("(?i)two-point")).height
+    assert n_rows == card["n_training_rows"] == tries.height == in_text == 8
+    assert plays.height > 300
+    assert card["label_rows_by_season"] == {"2025": 8}
+    assert "n_training_rows = 8 is that filter" in card["in_sample_reason"]

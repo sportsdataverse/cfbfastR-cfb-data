@@ -56,7 +56,7 @@ on:
         type: boolean
         default: false
       dry_run:
-        description: 'Smoke test: train on ~250 finals (3 id slices, 2023-2025), stage the bundle, publish NOTHING, commit nothing'
+        description: 'Smoke test: train on ~250 finals (3 id slices, 2023-2025), stage the bundle, publish NOTHING, commit nothing. FG is never staged here: three seasons cannot pass refit_checks'
         required: false
         type: boolean
         default: false

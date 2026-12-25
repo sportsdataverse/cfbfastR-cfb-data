@@ -1997,7 +1997,16 @@ _Release tag: `cfb_league_averages`_
 Per FBS team-game as-of matchup features (stage 41, `cfb_data_build.matchup_build`), one row
 per (season, game_id, team). Every value is computed from the team's plays dated strictly
 before the game; a team's first game of the season is null. Sources: the `cfbfastR_cfb_pbp`
-release + CFBD `/games`.
+release + CFBD `/games`, and `espn_cfb_adv_team_gamelog` for the EPA columns.
+
+> **The EPA columns changed source in December 2026.** `epa`, `pass_epa` and `rush_epa`, here
+> and in `cfb_matchup_line`, are now this repo's own EPA per rush and pass
+> (`EPA_passing_overall` and `EPA_rushing_overall` over `passes` and `rushes` in
+> `espn_cfb_adv_team_gamelog`), scored with one model for every season. They were means of
+> CFBD's `ppa`, which repriced turnovers for 2026: average pass `ppa` fell from 0.219 to 0.120
+> a play and rush from 0.132 to 0.096. The new columns sit lower (2025 pass EPA averages 0.10,
+> was 0.27), so refit anything trained on the old files. 48 team-games of 2014 and 2020
+> to 2024 are null where the game log has none of the team's earlier games.
 
 | Column group | Columns |
 |---|---|
@@ -2009,15 +2018,10 @@ release + CFBD `/games`.
 `rroe` is `rush − P(rush)` from the bundled `rush_expect` glm; `scoring_opp_rate_oe` is
 observed minus expected scoring-opportunity rate per drive from the bundled `scoring_opp` glm;
 `wepa` is EPA scaled by the 120 bundled situational weights (`cfb_model_build/cfb_matchup/artifacts/`).
+It still reads the `EPA` of the `cfbfastR_cfb_pbp` file, whose 2026 season is scored with a newer
+expected points model: `off_wepa` averages 2.26 to 2.53 in 2014 to 2025 and 2.94 in 2026.
 
 ### cfb_matchup_line
-
-> **EPA columns break between 2025 and 2026.** `epa`, `pass_epa` and `rush_epa` here and in
-> `cfb_matchup_features` are means of CFBD's `ppa`, not this repo's EPA. CFBD repriced
-> turnovers for 2026: an interception return went from about -2.0 to -4.3, an opponent
-> fumble recovery from about -1.9 to -4.2. Average pass `ppa` fell from 0.219 (2025) to
-> 0.120 and rush from 0.132 to 0.096. Don't compare 2026 levels with earlier seasons, or
-> train across the two, without centering by season.
 
 Per FBS-vs-FBS game (bowls dropped, CFP kept), the 268-column matchup line (stage 42). The
 column order is `cfb_data_build.matchup_line.LINE_COLUMNS`:

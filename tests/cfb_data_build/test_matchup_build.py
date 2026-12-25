@@ -16,7 +16,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from cfb_data_build import matchup_build
+from cfb_data_build import matchup_build, matchup_epa
 from cfb_data_build.matchup_build import _GAME_FIELDS
 from cfb_data_build.matchup_features import TEAM_FEATURE_COLUMNS
 from cfb_data_build.matchup_line import LINE_COLUMNS
@@ -76,6 +76,11 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
         matchup_build, "load_pbp", lambda season: pl.concat([sample, sample.head(50)])
     )
     monkeypatch.setattr(matchup_build, "side_input_frames", _side_frames)
+    monkeypatch.setattr(
+        matchup_epa,
+        "load_gamelog",
+        lambda season: pl.read_parquet(FIX / f"adv_team_gamelog_{season}.parquet"),
+    )
 
 
 def test_build_matchup_features_offline(offline: None) -> None:
@@ -89,6 +94,18 @@ def test_build_matchup_features_offline(offline: None) -> None:
     assert out.unique(subset=["game_id", "team"]).height == out.height
     # no duplicate rows reach the aggregation (the 50 duplicated plays)
     assert out.filter(pl.col("off_plays_per_game") > 200).height == 0
+    # the EPA columns are the game log's, on the rows that have features at all
+    own = matchup_epa.asof_epa(out, matchup_epa.load_gamelog(2025))
+    block = out.filter(pl.col("off_plays_per_game").is_not_null())
+    want = block.select("game_id", "team_id").join(
+        own, on=["game_id", "team_id"], how="left", maintain_order="left"
+    )
+    cols = list(matchup_epa.EPA_COLS)
+    assert block.height > 300 and block.select(cols).equals(want.select(cols))
+    # a row with no features stays without EPA too, though the log has those teams' games
+    bare = out.filter(pl.col("off_plays_per_game").is_null())
+    assert bare.join(own, on=["game_id", "team_id"], how="semi").height > 300
+    assert bare.select(cols).null_count().row(0) == (bare.height,) * 6
 
 
 def test_build_matchup_line_offline(offline: None) -> None:
@@ -111,6 +128,14 @@ def test_build_matchup_line_offline(offline: None) -> None:
     assert out["home_qb_name"].null_count() < out.height * 0.05
     assert out["home_team_talent_weighted"].null_count() < out.height * 0.05
     assert out["spread"].null_count() < out.height
+    # the prior season's block is the 2024 game log's, over the whole season
+    last = matchup_epa.season_epa(matchup_epa.load_gamelog(2024))
+    got = out.filter(pl.col("prev_home_off_plays_per_game").is_not_null()).join(
+        last, left_on="home_team_id", right_on="team_id", how="left"
+    )
+    assert got.height > 100
+    for c in matchup_epa.EPA_COLS:
+        assert got[f"prev_home_{c}"].to_list() == got[c].to_list()
 
 
 @pytest.mark.parametrize(

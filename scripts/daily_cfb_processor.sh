@@ -65,11 +65,12 @@ export CFB_UPLOAD_JOBS
 # what they publish from the RELEASE, so it must be there before that step starts.
 #   pbp           -> summaries, adjustment_ledger, adjusted_breakdowns,
 #                    special_teams_phase, ratings_weekly, team_summaries_weekly, matchup_*
+#   gamelog       -> matchup_* (their EPA columns, load_cfb_adv_team_gamelog)
 #   cfb_schedules -> the same release readers (load_cfb_schedule)
 #   cfb_rosters   -> recruiting (team_portal, returning_production via load_cfb_rosters)
 #   recruiting    -> its own team_portal reads the cfb_recruits release recruits publishes
 #   crosswalk     -> has its own uploader (build_cfb_crosswalk.py --upload)
-PUBLISH_INLINE="pbp cfb_schedules cfb_rosters recruiting crosswalk"
+PUBLISH_INLINE="pbp gamelog cfb_schedules cfb_rosters recruiting crosswalk"
 LOG_DIR="${CFB_LOG_DIR:-logs}"
 # The dataset root, as the python/ steps see it (they run from python/) and as the repo root does.
 if [ -n "${CFB_DATA_BASE:-}" ]; then
@@ -136,7 +137,8 @@ PY_ROSTERS="cfb_rosters"
 PY_WEEKLY="rolling_windows ratings_weekly team_summaries_weekly defense_vs_position"
 # The matchup datasets (stages 41/42) read the cfbfastR_cfb_pbp release the R
 # chain published above plus CFBD /games + /lines (needs CFBD_API_KEY); the line
-# also reads the PRIOR season's release for its prev_* block. No final.json.
+# also reads the PRIOR season's release for its prev_* block. No final.json. Their EPA
+# columns come from the gamelog release this run publishes, so they wait for it.
 PY_MATCHUP="matchup_features matchup_line"
 # The adjusted-EPA ledger (stage 68) lays out the summaries' net_adj_epa game by game and must
 # sum to it, so it reads the same pbp + schedule releases right after summaries publishes (not
@@ -336,6 +338,7 @@ after() {
   case "$1" in
     pbp | coaches | cfb_rosters | crosswalk) echo "" ;;
     gamelog) echo "adv_team" ;;
+    matchup_features | matchup_line) echo "pbp gamelog" ;;
     adv_defensive_players) echo "pbp player_box adv_team" ;;
     team_opponent_splits) echo "gamelog adv_situational" ;;
     cfb_schedules) echo "schedules" ;;

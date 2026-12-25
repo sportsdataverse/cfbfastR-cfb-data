@@ -2408,3 +2408,19 @@ Phases (`<phase>`): `punt`, `kickoff`, `punt_return`, `kick_return` (labelled no
 are not in `st_epa_per_game`.
 
 _Release tag: `cfb_special_teams_phase`_
+
+### coach_tendencies and coach_careers
+
+`coach_tendencies` is one row per (season, team, head coach) with the season's tendencies; `coach_careers` is one row
+per head coach, those seasons summed and the rates recomputed (`python/cfb_data_build/tendencies.py`). Both carry the
+coach's own record as the CFBD roster (`data/cfb_coach_seasons.csv`) lists it:
+
+| col_name | col_type | col_description |
+| --- | --- | --- |
+| wins | integer | The coach's wins: that season with the team, or in `coach_careers` every season from the first to the last the file covers, seasons split with another coach included. |
+| losses | integer | The coach's losses, counted the same way. |
+
+They need not add up to `games`, the games with plays: another coach led part of the season, a game has no plays, or
+the roster was refreshed before the latest game.
+
+_Release tags: `espn_cfb_coach_tendencies`, `espn_cfb_coach_careers`_

@@ -6,10 +6,11 @@
   scripted vs non-scripted drives, fourth-down decisions against the bundled
   model, plus the ``def_*`` twin (what the defense allowed).
 * ``coach_tendencies`` -- the same row per (season, team, head coach), the
-  coach from :mod:`cfb_data_build.coaches` (team-season attribution), plus his
-  ``wins`` / ``losses``.
+  coach from :mod:`cfb_data_build.coaches` (team-season attribution), plus their
+  ``wins`` / ``losses`` that season from the same roster.
 * ``coach_careers`` -- every written ``coach_tendencies`` season summed per
-  coach with the rates recomputed (one season-less file).
+  coach with the rates recomputed (one season-less file); ``wins`` / ``losses``
+  come from the roster.
 
 Each is computed at BUILD time from the season's full-tier pbp frames, so the
 installed sdv-py defines every metric. Coordinators are not attributed (no
@@ -26,6 +27,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import polars as pl
+
+from cfb_data_build.coaches import load_coach_seasons
 
 LEAGUE = "cfb"
 #: ESPN season types that count: regular season (2) and postseason (3)
@@ -242,11 +245,10 @@ def coach_tendencies(
     """One row per (season, team, head coach), ``role`` = ``"HC"``; ``schedule`` as in
     :func:`team_tendencies`.
 
-    ``wins`` / ``losses`` are the coach's own record from the roster. ``games`` is the
-    team's games with plays, so they add up to less than it when another coach led
-    some of the season, and to more when a game has no plays. They are null when the
-    roster's coaches of the school account for fewer games than ``games``: an interim
-    CFBD does not list, or a refresh behind the plays.
+    ``wins`` / ``losses`` are the coach's own record as the roster (CFBD) lists it.
+    They need not add up to ``games``, the team's games with plays: another coach led
+    part of the season, a game has no plays, or the roster was refreshed before the
+    latest game.
     """
     df = attach_coaches(counted_plays(plays), coaches)
     if df.height == 0:
@@ -268,15 +270,6 @@ def coach_tendencies(
         how="left",
         validate="1:1",
     )
-    whole = pl.col("school_games") >= pl.col("games")
-    out = out.with_columns(pl.when(whole).then(pl.col("wins", "losses"))).drop(
-        "school_games"
-    )
-    partial = out["wins"].null_count()
-    if partial:
-        print(
-            f"  coaches: {partial} row(s) with an incomplete record; wins/losses null"
-        )
     return out.with_columns(role=pl.lit("HC")).select(
         "season",
         "pos_team",
@@ -286,14 +279,21 @@ def coach_tendencies(
     )
 
 
-def coach_careers(season_files: list[Path]) -> pl.DataFrame:
+def coach_careers(
+    season_files: list[Path], roster: pl.DataFrame | None = None
+) -> pl.DataFrame:
     """Sum every written ``coach_tendencies`` season per coach; rates recomputed.
 
     ``teams`` lists the schools coached (first to last season), each once under
     its latest name: a renamed school keeps its team id. Careers cover
     only the seasons present on disk, so a partial output root yields partial
-    careers -- the build prints which seasons went in. ``wins`` / ``losses`` sum
-    those same seasons, and are null when any of them has no record.
+    careers -- the build prints which seasons went in.
+
+    ``wins`` / ``losses`` are the coach's own record, summed from the roster (default
+    the vendored one) and not from the files, over every season from the files' first
+    to their last. A season split between coaches counts here though it has no
+    ``coach_tendencies`` row, so they need not add up to ``games`` (see
+    :func:`coach_tendencies` for the other reasons).
     """
     frames = [f for f in (pl.read_parquet(p) for p in season_files) if f.height]
     if not frames:
@@ -310,14 +310,20 @@ def coach_careers(season_files: list[Path]) -> pl.DataFrame:
         .group_by("coach", maintain_order=True)
         .agg(pl.col("pos_team").drop_nulls().str.join(", ").alias("teams"))
     )
-    # aggregate_tendencies skips nulls, which would pass a partial sum off as a career
-    if "wins" in rows.columns:
-        partial = rows.filter(pl.col("wins").is_null())["coach"].unique().to_list()
-        careers = careers.with_columns(
-            pl.when(~pl.col("coach").is_in(partial)).then(pl.col("wins", "losses"))
+    roster = load_coach_seasons() if roster is None else roster
+    record = (
+        roster.filter(
+            pl.col("season").is_between(rows["season"].min(), rows["season"].max())
         )
-    careers = careers.join(teams, on="coach", how="left").with_columns(
-        role=pl.lit("HC")
+        .group_by("coach")
+        .agg(pl.col("wins", "losses").sum())
+    )
+    careers = (
+        # the files' own columns, which aggregate_tendencies summed
+        careers.drop("wins", "losses", strict=False)
+        .join(teams, on="coach", how="left")
+        .join(record, on="coach", how="left")
+        .with_columns(role=pl.lit("HC"))
     )
     front = ["coach", "role", "teams", "seasons", "first_season", "last_season"]
     return careers.select(*front, pl.exclude(front)).sort("plays", descending=True)

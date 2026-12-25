@@ -3,7 +3,7 @@
 Fixtures (``fixtures/acc0625_*``), cut 2026-12-24:
 
 * ``acc0625_team_summaries_2022_released.parquet``: all 131 teams of ``espn_cfb_team_summaries``
-  ``cfb_team_summaries_2022`` (asset updated 2026-12-15T03:17Z), eleven columns. Florida State
+  ``cfb_team_summaries_2022`` (asset updated 2026-12-15T03:17Z), the points columns and a few others. Florida State
   is filed under the SEC and LSU under the ACC.
 * ``acc0625_team_summaries_2022_rebuilt.parquet``: the same columns, built from the released
   play-by-play by this repo at 0889f83a.
@@ -16,7 +16,12 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from cfb_data_build.summaries_republish import SPECS, compare, wrong_conferences
+from cfb_data_build.summaries_republish import (
+    SPECS,
+    average_problems,
+    compare,
+    wrong_conferences,
+)
 
 _FIX = Path(__file__).parent / "fixtures"
 FSU, LSU = 52, 99
@@ -63,7 +68,7 @@ def test_a_value_that_went_missing_stops_the_upload(released, rebuilt):
     gone = rebuilt.with_columns(
         EPAplay_off=pl.when(pl.col("team_id") != FSU).then(pl.col("EPAplay_off"))
     )
-    assert compare("team_summaries", released, gone)[1] == ["EPAplay_off: 1 rows moved"]
+    assert "EPAplay_off: 1 rows moved" in compare("team_summaries", released, gone)[1]
 
 
 def test_a_rank_that_moved_for_another_reason_stops_the_upload(released, rebuilt):
@@ -83,7 +88,87 @@ def test_conference_percentiles_may_move_only_with_a_conference(released, rebuil
         .select(rebuilt.columns)
     )
     problems = compare("team_summaries", released, same_labels)[1]
-    assert len(problems) == 1 and problems[0].startswith("EPAplay_off_conf_pct:")
+    assert any(p.startswith("EPAplay_off_conf_pct:") for p in problems)
+
+
+def _set(df: pl.DataFrame, team: int, **values: pl.Expr) -> pl.DataFrame:
+    here = pl.col("team_id") == team
+    return df.with_columns(
+        **{c: pl.when(here).then(v).otherwise(pl.col(c)) for c, v in values.items()}
+    )
+
+
+def test_a_percentile_outside_the_changed_conferences_stops_the_upload(
+    released, rebuilt
+):
+    other = rebuilt.filter(pl.col("conference") == "Big Ten")["team_id"][0]
+    for value in (pl.col("EPAplay_off_conf_pct") + 1, pl.lit(None, pl.Float64)):
+        moved = _set(rebuilt, other, EPAplay_off_conf_pct=value)
+        problems = compare("team_summaries", released, moved)[1]
+        assert any(p.startswith("EPAplay_off_conf_pct:") for p in problems)
+        # inside a changed conference it must still follow from the ranks
+        inside = _set(rebuilt, LSU, EPAplay_off_conf_pct=value)
+        assert compare("team_summaries", released, inside)[1] == [
+            "EPAplay_off_conf_pct does not follow its rank: 1 rows"
+        ]
+
+
+@pytest.mark.parametrize(
+    "change, says",
+    [
+        (
+            {"pts_per_drive_off": pl.lit(None, pl.Float64)},
+            "pts_per_drive_off: ",
+        ),
+        (
+            {"pts_per_drive_off": pl.col("pts_per_drive_off") + 0.01},
+            "pts_per_drive_off is not whole points over its drives",
+        ),
+        (
+            {"pts_per_drive_off_n": pl.col("pts_per_drive_off_n") + 1},
+            "pts_per_drive_off_n: 1 rows moved",
+        ),
+        (
+            {"pts_per_opp_margin": pl.col("pts_per_opp_margin") + 1},
+            "pts_per_opp_margin is not offense less defense",
+        ),
+        (
+            {"pts_per_opp_def_rank": pl.col("pts_per_opp_def_rank") + 1},
+            "pts_per_opp_def_rank does not follow its value",
+        ),
+    ],
+)
+def test_points_must_add_up(released, rebuilt, change, says):
+    problems = compare("team_summaries", released, _set(rebuilt, FSU, **change))[1]
+    assert any(p.startswith(says) for p in problems), problems
+
+
+def test_league_averages_of_points_are_the_team_tables(released, rebuilt):
+    metric = "pts_per_drive_off"
+
+    def averages(teams: pl.DataFrame) -> pl.DataFrame:
+        x = teams[metric]
+        return pl.DataFrame(
+            {
+                "season": [2022],
+                "level": ["fbs"],
+                "metric": [metric],
+                "mean": [x.mean()],
+                "median": [x.median()],
+                "sd": [x.std()],
+                "n": [x.len()],
+            }
+        )
+
+    new = averages(rebuilt)
+    assert average_problems(new, rebuilt) == []
+    assert average_problems(averages(released), rebuilt) != []
+    assert compare("league_averages", averages(released), new)[1] == []
+    for c, v in (("season", 2023), ("level", "p4"), ("n", 130)):
+        wrong = new.with_columns(pl.lit(v, new.schema[c]).alias(c))
+        assert compare("league_averages", averages(released), wrong)[1] == [
+            f"{c}: 1 rows moved"
+        ]
 
 
 @pytest.mark.parametrize(

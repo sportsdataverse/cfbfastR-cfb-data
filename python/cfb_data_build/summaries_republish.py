@@ -28,6 +28,7 @@ from cfb_data_build.config import SUMMARIES_REGISTRY, DatasetSpec
 from cfb_data_build.derived import SPECS as DERIVED_SPECS
 from cfb_data_build.io import dataset_stem
 from cfb_data_build.publish import publish_dataset
+from cfb_data_build.team_summaries import _attach_conference_percentiles
 
 SPECS: dict[str, DatasetSpec] = {
     **SUMMARIES_REGISTRY,
@@ -67,6 +68,83 @@ def _tie_rule_only(rows: pl.DataFrame, col: str, within: list[str]) -> bool:
     return same_nulls and bool(((gap - (ties["_n"] - 1) / 2).abs() < 1e-6).all())
 
 
+def _points_problems(new: pl.DataFrame, within: list[str]) -> list[str]:
+    """What the points columns must satisfy whatever a drive was scored from.
+
+    Points are whole, so an average times its drives is too; the margin is offense less
+    defense; the rank is the best rank of a tie.
+    """
+    over = within or [pl.lit(1)]
+    problems = []
+    for m in ("pts_per_drive", "pts_per_opp"):
+        off, dfn, margin = (pl.col(f"{m}_{s}") for s in ("off", "def", "margin"))
+        checks = {
+            f"{m}_margin is not offense less defense": (margin - (off - dfn)).abs()
+            > 1e-9
+        }
+        for side in ("off", "def"):
+            total = pl.col(f"{m}_{side}") * pl.col(f"{m}_{side}_n")
+            checks[f"{m}_{side} is not whole points over its drives"] = (
+                total - total.round(0)
+            ).abs() > 1e-6
+        for side, best_high in (("off", True), ("def", False), ("margin", True)):
+            rank = pl.col(f"{m}_{side}").rank("min", descending=best_high).over(over)
+            checks[f"{m}_{side}_rank does not follow its value"] = (
+                rank.cast(pl.Float64) - pl.col(f"{m}_{side}_rank").cast(pl.Float64)
+            ).abs() > 1e-6
+        for says, wrong in checks.items():
+            n = new.select(wrong.fill_null(False).sum()).item()
+            if n:
+                problems.append(f"{says}: {n} rows")
+    return problems
+
+
+def _conference_percentile_problems(new: pl.DataFrame, within: list[str]) -> list[str]:
+    """Conference percentiles that do not follow from the table's own ranks and conferences."""
+    cols = [c for c in new.columns if c.endswith("_conf_pct")]
+    problems = []
+    for part in new.partition_by(within) if within else [new]:
+        again = _attach_conference_percentiles(part.drop(cols))
+        for c in cols:
+            n = int(_moved(again[c], part[c]).sum())
+            if n:
+                problems.append(f"{c} does not follow its rank: {n} rows")
+    return problems
+
+
+def _changed_cohort(rows: pl.DataFrame, within: list[str]) -> pl.Series:
+    """Rows of a conference that a team left or joined, week by week."""
+    moved = rows.filter(_moved(rows["conference__old"], rows["conference"]))
+    cohorts = pl.concat(
+        [
+            moved.select(*within, conference=pl.col(c))
+            for c in ("conference", "conference__old")
+        ]
+    ).unique()
+    key = [*within, "conference"]
+    return rows.select(
+        pl.struct(key).is_in(cohorts.select(pl.struct(key)).to_series().implode())
+    ).to_series()
+
+
+def average_problems(averages: pl.DataFrame, teams: pl.DataFrame) -> list[str]:
+    """League averages of the points columns that are not the FBS team table's own."""
+    rows = averages.filter(
+        pl.col("metric").str.contains("pts_per_", literal=True),
+        pl.col("level") == "fbs",
+    )
+    problems = []
+    for r in rows.to_dicts():
+        own = teams[r["metric"]]
+        want = {"mean": own.mean(), "median": own.median(), "sd": own.std()}
+        problems += [
+            f"{r['metric']} {k} is {r[k]}, the team table gives {v}"
+            for k, v in want.items()
+            if r[k] is None or abs(r[k] - v) > 1e-9
+        ]
+    return problems
+
+
 def compare(
     table: str, old: pl.DataFrame, new: pl.DataFrame
 ) -> tuple[dict[str, int], list[str]]:
@@ -96,10 +174,9 @@ def compare(
                 f"{new.height - rows.height} rows have no released row with the same id"
             ]
 
+    within = ["through_week"] if "through_week" in new.columns else []
     # a percentile inside a conference moves only where a team changed conference
-    relabelled = keys is not None and bool(
-        _moved(rows["conference__old"], rows["conference"]).any()
-    )
+    cohort = _changed_cohort(rows, within) if keys else None
     # league_averages is long: the metric's name is a value, not a column
     points_rows = (
         rows["metric"].str.contains("pts_per_", literal=True)
@@ -115,22 +192,38 @@ def compare(
         n = int(hit.sum())
         if not n:
             continue
-        if "pts_per_" in col:
+        lost = (rows[col].is_null() != rows[f"{col}__old"].is_null()).any()
+        if (
+            "pts_per_" in col
+            # a sample size never moves, and only a cohort percentile may gain or lose a value
+            and not col.endswith("_n")
+            and (col.endswith("_conf_pct") or not lost)
+        ):
             kind = "points per drive"
         elif col == "conference" and keys:
             kind = "conference"
-        elif col.endswith("_conf_pct") and relabelled:
-            kind = "conference percentile"
-        elif col.endswith("_rank") and _tie_rule_only(
-            rows, col, ["through_week"] if "through_week" in new.columns else []
+        elif (
+            col.endswith("_conf_pct")
+            and cohort is not None
+            and not bool((hit & ~cohort).any())
         ):
+            kind = "conference percentile"
+        elif col.endswith("_rank") and _tie_rule_only(rows, col, within):
             kind = "tied rank"
-        elif points_rows is not None and not bool((hit & ~points_rows).any()):
+        elif (
+            points_rows is not None
+            and col in ("mean", "median", "sd")
+            and not lost
+            and not bool((hit & ~points_rows).any())
+        ):
             kind = "points per drive"
         else:
             problems.append(f"{col}: {n} rows moved")
             continue
         counts[kind] = counts.get(kind, 0) + n
+    if table.startswith("team_summaries"):
+        problems += _points_problems(new, within)
+        problems += _conference_percentile_problems(new, within)
     return counts, problems
 
 
@@ -163,6 +256,7 @@ def check(released: Path, base: Path, seasons: range) -> int:
     bad = 0
     for season in seasons:
         schedule = load_cfb_schedule(seasons=[season])
+        teams = None
         for table, spec in SPECS.items():
             name = f"{dataset_stem(spec.stem, season)}.parquet"
             old, new = (
@@ -174,7 +268,11 @@ def check(released: Path, base: Path, seasons: range) -> int:
             else:
                 frame = pl.read_parquet(new)
                 counts, problems = compare(table, pl.read_parquet(old), frame)
-                if table.startswith("team_summaries"):
+                if table == "team_summaries":
+                    teams = frame
+                if table == "league_averages" and teams is not None:
+                    problems += average_problems(frame, teams)
+                if table in KEYS:
                     problems += [
                         f"conference {r}" for r in wrong_conferences(frame, schedule)
                     ]

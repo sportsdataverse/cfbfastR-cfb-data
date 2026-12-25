@@ -43,6 +43,10 @@ Probe findings (2026-10-01, from this repo's venv; ``tmp/f8/probe.log``):
   uploaded, because local equality is no proof the release has the files.
 * ESPN's "week W" poll is the one released ENTERING week W (the 2024 "Week 5"
   AP is dated 2024-09-22, after the week-4 games). Week 1 is the preseason poll.
+* From 2025 ESPN files the preseason AP and Coaches polls under season type 1
+  (preseason) week 1 and leaves type 2 week 1 without them; through 2024 it is the
+  other way round (checked 2026-12-25 on 2004, 2010 and 2023-2026). They are published
+  as type 2 week 1 in every season, so week 1 means one thing (ACC-2026-0622).
 
 Definitions. The analytics are pure functions over the long ranks frame; weeks
 are sequenced per ``(season, poll)`` by ``(season_type, week)``, so the
@@ -62,7 +66,7 @@ postseason's week 1 follows the regular season's last published week.
   ``prev26 - rank26``. Both null in the poll's first week. ``entries`` /
   ``exits`` count the flags.
 
-Request budget: 40 listings plus one request per kept poll per published week,
+Request budget: 41 listings plus one request per kept poll per published week,
 roughly 100-120 a season, sequential with a short pause (core-v2 403s under
 aggressive rate). Backfill: ``--dataset poll_analytics -s 2004 -e 2025 --publish``.
 """
@@ -99,6 +103,8 @@ SPECS: dict[str, DatasetSpec] = {
 #: ESPN poll id -> published ``poll`` value. Anything else in the listing is dropped.
 POLLS: dict[int, str] = {1: "ap", 2: "coaches", 21: "cfp"}
 _POLL_RE = re.compile(r"/rankings/(\d+)")
+#: ESPN season types: 1 holds the preseason polls from 2025 on, see the module docstring.
+_PRESEASON, _REGULAR = 1, 2
 #: Seconds between requests; ~120 a season at this pace is about a minute.
 _PAUSE = 0.5
 #: Rank assigned to a team absent from a week in the summary distances.
@@ -210,13 +216,30 @@ def _week_rows(season: int, season_type: int, week: int) -> list[dict[str, Any]]
     return rows
 
 
+def _preseason_rows(season: int, week_one: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The preseason polls ESPN filed under season type 1, as regular-season week 1.
+
+    ``week_one`` is what type 2 week 1 itself holds; a poll already there is left alone.
+    """
+    have = {r["poll"] for r in week_one}
+    return [
+        {**r, "season_type": _REGULAR}
+        for r in _week_rows(season, _PRESEASON, 1)
+        if r["poll"] not in have
+    ]
+
+
 def fetch_ranks(season: int) -> pl.DataFrame:
     """The season's kept polls, long over ``(season_type, week)``; sequential, polite."""
     rows: list[dict[str, Any]] = []
     for season_type in SEASON_TYPES:
         for week in range(1, _MAX_WEEK + 1):
             time.sleep(_PAUSE)
-            rows.extend(_week_rows(season, season_type, week))
+            got = _week_rows(season, season_type, week)
+            if (season_type, week) == (_REGULAR, 1):
+                time.sleep(_PAUSE)
+                got += _preseason_rows(season, got)
+            rows.extend(got)
     return pl.DataFrame(rows, schema=RANKS_SCHEMA)
 
 

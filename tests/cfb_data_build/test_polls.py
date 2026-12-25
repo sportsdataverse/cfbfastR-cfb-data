@@ -209,8 +209,9 @@ def test_fetch_ranks_follows_only_the_kept_polls(fake_espn):
     assert df["week"].unique().to_list() == [5] and df[
         "season_type"
     ].unique().to_list() == [2]
-    # 40 slots probed (2 types x 20 weeks) + AP + Coaches followed; 20/11/12 never
-    assert len(fake_espn) == 42
+    # 41 slots probed (2 types x 20 weeks, preseason week 1) + AP + Coaches followed;
+    # 20/11/12 never
+    assert len(fake_espn) == 43
     assert not [
         u
         for u in fake_espn
@@ -218,6 +219,35 @@ def test_fetch_ranks_follows_only_the_kept_polls(fake_espn):
         and "/rankings/1?" not in u
         and "/rankings/" in u.split("/weeks/")[-1]
     ]
+
+
+@pytest.mark.parametrize("in_week_one", [False, True], ids=["2026", "through-2024"])
+def test_the_preseason_polls_are_week_one_wherever_espn_files_them(monkeypatch, in_week_one):
+    """ACC-2026-0622, on ESPN's 2026 answers (captured 2026-12-25): the AP and Coaches
+    preseason polls sit under type 1 week 1, and type 2 week 1 lists only 20/11/12."""
+
+    def _load(name: str) -> dict:
+        return json.loads((FIX / f"2026_{name}.json").read_text())
+
+    def _get(url: str, **_):
+        if "/weeks/1/rankings/1?" in url:
+            return _load("t1_w1_ap")
+        if "/weeks/1/rankings/2?" in url:
+            return _load("t1_w1_coaches")
+        if url.endswith("/types/1/weeks/1/rankings"):
+            return _load("t1_w1_rankings")
+        if url.endswith("/types/2/weeks/1/rankings"):
+            # up to 2024 the same listing sat here as well as, or instead of, type 1
+            return _load("t1_w1_rankings" if in_week_one else "t2_w1_rankings")
+        return {"count": 0, "items": []}
+
+    monkeypatch.setattr(polls, "_get", _get)
+    monkeypatch.setattr(polls, "_PAUSE", 0)
+    df = fetch_ranks(2026)
+    assert df.select("season_type", "week").unique().rows() == [(2, 1)]
+    assert df.group_by("poll").len().sort("poll").rows() == [("ap", 25), ("coaches", 25)]
+    top = df.filter((pl.col("poll") == "ap") & (pl.col("rank") == 1))
+    assert top.select("team_id", "points").row(0) == (194, 1672.0)
 
 
 @pytest.mark.parametrize(

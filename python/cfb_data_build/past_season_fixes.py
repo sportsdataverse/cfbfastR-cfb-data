@@ -33,6 +33,7 @@ import polars as pl
 
 from cfb_data_build.config import REGISTRY, DatasetSpec
 from cfb_data_build.defensive_box_fill import STATS, fill_from_box
+from cfb_data_build.derived import METADATA
 from cfb_data_build.derived import SPECS as DERIVED_SPECS
 from cfb_data_build.io import dataset_stem, gzip_csv, write_dataset
 from cfb_data_build.paper_index import FINAL_SCORES, build_paper_index_games
@@ -174,7 +175,10 @@ def build_season(season: int, released: Path, base: Path) -> dict[str, list[str]
         ),
     }
     for dataset, spec in SPECS.items():
-        paths = write_dataset(new[dataset], spec.dataset, season, spec.stem, base=base)
+        metadata = METADATA[dataset]() if dataset in METADATA else None
+        paths = write_dataset(
+            new[dataset], spec.dataset, season, spec.stem, base=base, metadata=metadata
+        )
         if dataset == "cfb_rosters":
             gzip_csv(paths)
         print(

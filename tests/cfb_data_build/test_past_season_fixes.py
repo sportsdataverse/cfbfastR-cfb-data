@@ -12,6 +12,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from cfb_data_build import paper_index
 from cfb_data_build import past_season_fixes as F
 from cfb_data_build.paper_index import FINAL_SCORES, paper_index_games_table
 
@@ -22,7 +23,15 @@ FLIPPED = 401643846
 
 
 @pytest.fixture(scope="module")
-def trees(tmp_path_factory) -> tuple[Path, Path, dict[str, list[str]]]:
+def few_games_as_a_season():
+    """A handful of games is no season: keep the season accuracy gate off them."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(paper_index, "BRIER_CEILING", 1.0)
+        yield
+
+
+@pytest.fixture(scope="module")
+def trees(few_games_as_a_season, tmp_path_factory) -> tuple[Path, Path, dict[str, list[str]]]:
     """2024 as released, laid out as the build's tree, and what the fixes make of it."""
     released, base = (tmp_path_factory.mktemp(d) for d in ("released", "after"))
 

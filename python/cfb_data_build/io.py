@@ -141,11 +141,13 @@ def write_dataset(
     stem: str,
     *,
     base: str | Path = "cfb",
+    metadata: dict[str, str] | None = None,
 ) -> dict[str, Path] | None:
     """Write parquet + rds + csv under ``base/{dataset}/`` and append the manifest.
 
     ``season=None`` writes a season-less file (``{stem}.parquet``) and skips
-    the per-season manifest.
+    the per-season manifest. ``metadata`` goes into the parquet's key-value
+    metadata (``polars.read_parquet_metadata``); rds and csv do not carry it.
 
     Returns the written paths, or ``None`` for an empty frame (matches R's
     "0 rows, skipping write"). ``rds``/``csv`` are release artifacts (git-ignored);
@@ -162,7 +164,7 @@ def write_dataset(
     for sub in ("parquet", "rds", "csv"):
         (root / sub).mkdir(parents=True, exist_ok=True)
 
-    df.write_parquet(parquet_path)
+    df.write_parquet(parquet_path, metadata=metadata)
     write_rds(df, rds_path, cls=RDS_CLASS)
     df.write_csv(csv_path)
     out = {"parquet": parquet_path, "rds": rds_path, "csv": csv_path}

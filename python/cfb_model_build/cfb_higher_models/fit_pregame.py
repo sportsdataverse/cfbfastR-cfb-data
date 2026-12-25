@@ -28,6 +28,7 @@ by sdv-py ``CFB_CONSTANTS`` and GOP ``sdv.ts`` (see ``models/REGISTRY.md``).
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -185,6 +186,24 @@ def walk_forward_fit(frame: pl.DataFrame, *, min_train: int = 2, rating: str = _
     )
 
 
+def fitted_ratings_engine(train: pl.DataFrame) -> str | None:
+    """Return the observed engine only when every selected team-rating agrees."""
+    marker_columns = ("_ratings_engine_home_metadata", "_ratings_engine_away_metadata")
+    if train.is_empty() or any(c not in train.columns for c in marker_columns):
+        return None
+    markers = pl.concat([train[c] for c in marker_columns])
+    known = (
+        markers.filter(markers.is_not_null() & (markers.str.strip_chars() != ""))
+        .unique()
+        .to_list()
+    )
+    if len(known) > 1:
+        raise ValueError(f"cannot ship a mixed ratings-engine fit: {sorted(known)}")
+    if not known or markers.null_count() or (markers.str.strip_chars() == "").any():
+        return None
+    return known[0]
+
+
 def fit_for_ship(
     frame: pl.DataFrame, holdout: list[int], rating: str = _RATING
 ) -> PregameFit:
@@ -255,15 +274,77 @@ def _report(label: str, pred: np.ndarray, frame: pl.DataFrame, sd) -> str:
     )
 
 
+def gop_frame_digest(frame: pl.DataFrame) -> str:
+    """Bind a candidate to its exact games, GOP predictors and outcomes."""
+    inputs = frame.select(
+        "game_id",
+        "season",
+        "net_adj_epa_home",
+        "net_adj_epa_away",
+        "neutral_site",
+        "margin",
+        "home_won",
+    ).sort("season", "game_id")
+    return hashlib.sha256(inputs.write_json().encode("utf-8")).hexdigest()
+
+
+def gop_holdout(
+    frame: pl.DataFrame, candidate: dict, seasons: list[int]
+) -> pl.DataFrame:
+    """Validate the cohort and stabilize the order of the seeded bootstrap."""
+    if sorted(candidate["holdout_seasons"]) != sorted(seasons):
+        raise ValueError("The requested seasons were not held out")
+    training = set(candidate["gop_net_adj_epa"]["seasons"])
+    if training & set(seasons) or training != set(frame["season"].unique()) - set(
+        seasons
+    ):
+        raise ValueError("Cached training seasons do not match the GOP fit")
+    if "gop_frame_sha256" in candidate and candidate[
+        "gop_frame_sha256"
+    ] != gop_frame_digest(frame):
+        raise ValueError("The cached games do not match the GOP fit")
+    held = frame.filter(pl.col("season").is_in(seasons)).drop_nulls(
+        ["net_adj_epa_home", "net_adj_epa_away"]
+    )
+    if set(held["season"].unique()) != set(seasons):
+        raise ValueError("Missing a held-out season in the cached games")
+    return held.sort("season", "game_id")
+
+
+def _gop_record(fit: PregameFit) -> dict:
+    return {
+        k: getattr(fit, k)
+        for k in ("net_points_scale", "hfa_points", "margin_sd", "n_train", "seasons")
+    }
+
+
 def main(
     seasons: list[int] | None = None,
     out_dir: str = "artifacts/higher_models",
     holdout: list[int] | None = None,
+    *,
+    gop_only: bool = False,
 ) -> int:
-    from sportsdataverse.cfb.cfb_prediction_constants import get_constants
-
     seasons = seasons or list(range(2016, 2026))
     holdout = sorted(holdout or [])
+    if gop_only:
+        # A refused mixed-engine fit still populated the cache. GOP uses
+        # summaries for the rating, but needs those same games for comparison.
+        frame = build_game_frame(seasons, snapshot_only=True)
+        candidate = fit_for_ship(frame, holdout, rating="net_adj_epa")
+        out = Path(out_dir) / "gop_pregame_fit.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "holdout_seasons": holdout,
+            "gop_net_adj_epa": _gop_record(candidate),
+            "gop_frame_sha256": gop_frame_digest(frame),
+        }
+        out.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        print(f"wrote {out}")
+        return 0
+
+    from sportsdataverse.cfb.cfb_prediction_constants import get_constants
+
     frame = build_game_frame(seasons)
     print(f"as-of frame: {frame.height} games, seasons {min(seasons)}-{max(seasons)}\n")
 
@@ -309,6 +390,7 @@ def main(
     out_json = asdict(final) | {
         "holdout_seasons": holdout,
         "adj_net_sd": float(np.std(adj_net, ddof=1)),
+        "ratings_engine": fitted_ratings_engine(train),
         "sportsdataverse_sha": _sdv_sha(),
     }
     if holdout:
@@ -326,10 +408,8 @@ def main(
     # GOP's sdv.ts: the FLAT form on the summaries' net_adj_epa. Its own fit,
     # scored against the shipped slope applied to that rating (what sdv.ts runs).
     gop = fit_for_ship(frame, holdout, rating="net_adj_epa")
-    out_json["gop_net_adj_epa"] = {
-        k: getattr(gop, k)
-        for k in ("net_points_scale", "hfa_points", "margin_sd", "n_train", "seasons")
-    }
+    out_json["gop_net_adj_epa"] = _gop_record(gop)
+    out_json["gop_frame_sha256"] = gop_frame_digest(frame)
     print(
         f"\nGOP arm (flat, net_adj_epa): scale {gop.net_points_scale:.4f} "
         f"hfa {gop.hfa_points:.4f} margin_sd {gop.margin_sd:.4f}"

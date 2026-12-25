@@ -7,6 +7,8 @@ reach the network; both are stubbed to fail for every test.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import socket
 from pathlib import Path
@@ -16,19 +18,26 @@ import pytest
 from polars.testing import assert_frame_equal
 from sportsdataverse.analytics import paper_index as t1
 
+import cfb_data_build.paper_index as producer
 import cfb_data_build.summaries_build as sb
 from cfb_data_build import league_averages
 from cfb_data_build.cli import DERIVED
 from cfb_data_build.config import PKG_FUNCTION, SUMMARIES_REGISTRY
 from cfb_data_build.derived import BUILDERS, SPECS, build_derived
 from cfb_data_build.paper_index import (
+    BRIER_CEILING,
+    FINAL_SCORES,
+    GATED_SPANS,
     LUCK_COLUMNS,
     OUTPUT_SCHEMA,
     attach_luck,
     build_paper_index_games,
+    lineage,
     paper_index_games_table,
     paper_index_span,
+    season_accuracy,
 )
+from cfb_data_build.pin_guard import installed_commit
 from cfb_data_build.publish import RELEASE_NOTES
 from cfb_model_build.cfb_higher_models import data as hm_data
 from cfb_model_build.cfb_higher_models.train_game import (
@@ -67,6 +76,12 @@ def _no_publish_no_network(monkeypatch):
     monkeypatch.setattr("cfb_data_build.publish._gh_runner", refuse)
     monkeypatch.setattr("cfb_data_build.publish.gh_retry", refuse)
     monkeypatch.setattr(socket, "socket", refuse)
+
+
+@pytest.fixture
+def four_games_as_a_season(monkeypatch):
+    """Let the four-game slice through the season accuracy gate, for tests of what comes after it."""
+    monkeypatch.setattr(producer, "BRIER_CEILING", 1.0)
 
 
 def _pbp(season: int | None = None) -> pl.DataFrame:
@@ -123,6 +138,25 @@ def test_rows_are_sdv_pys_unchanged_plus_the_span(games):
     assert games.select("game_id", "team_id").is_duplicated().sum() == 0
     spans = dict(games.select("season", "paper_index_span").unique().iter_rows())
     assert spans == {2021: "train", 2024: "holdout"}
+
+
+def test_the_winner_is_the_final_scores_not_the_last_plays():
+    """ACC-2026-0624: ESPN's last play can carry an older score, or a level one."""
+    late = pl.read_parquet(FIX / "final_score_slice.parquet")
+    final = {282852084: 2711, 401416568: 2006, 401643846: 276}
+    fixed = paper_index_games_table(late)
+    winners = dict(fixed.filter("won").select("game_id", "team_id").iter_rows())
+    assert winners == final
+
+    # on the last play's score two games credit the loser and the level one is dropped
+    running = paper_index_games_table(late.drop(*FINAL_SCORES.values()))
+    assert dict(running.filter("won").select("game_id", "team_id").iter_rows()) == {
+        282852084: 2084,
+        401643846: 256,
+    }
+    # only the winner moves: the shares are the same, up to the order polars sums floats in
+    both = fixed.join(running, on=["game_id", "team_id"], suffix="_running")
+    assert both["paper_share"].to_list() == pytest.approx(both["paper_share_running"].to_list(), rel=1e-12)
 
 
 def test_each_games_shares_sum_to_one_and_deserved_wins_sum_to_games(games):
@@ -322,7 +356,11 @@ def test_ids_stay_int64_and_a_float_or_text_id_raises(games):
 
 
 def _summaries(
-    monkeypatch, tmp_path, through_week: int | None, schedule: pl.DataFrame | None = None
+    monkeypatch,
+    tmp_path,
+    through_week: int | None,
+    schedule: pl.DataFrame | None = None,
+    pbp: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """``team_summaries`` as ``build_summaries_season`` writes it for one snapshot.
 
@@ -357,7 +395,7 @@ def _summaries(
         2024,
         through_week=through_week,
         base=str(tmp_path),
-        pbp=_pbp(2024),
+        pbp=_pbp(2024) if pbp is None else pbp,
         schedule=_schedule() if schedule is None else schedule,
         rosters=pl.DataFrame(),
         player_box=pl.DataFrame(),  # no box: keeps the stub offline (E7 loader)
@@ -369,7 +407,9 @@ def _summaries(
     return seen["team_summaries"]
 
 
-def test_weekly_snapshot_is_inclusive_and_never_holds_the_bowl(monkeypatch, tmp_path):
+def test_weekly_snapshot_is_inclusive_and_never_holds_the_bowl(
+    four_games_as_a_season, monkeypatch, tmp_path
+):
     def snap(week, team=ASU):
         return _row(_summaries(monkeypatch, tmp_path, week), team)
 
@@ -403,7 +443,7 @@ def test_weekly_snapshot_is_inclusive_and_never_holds_the_bowl(monkeypatch, tmp_
         assert snap(week, TEXAS)["paper_index_games_n"] == 0, week
 
 
-def test_a_float_schedule_id_is_refused_not_cast(monkeypatch, tmp_path):
+def test_a_float_schedule_id_is_refused_not_cast(four_games_as_a_season, monkeypatch, tmp_path):
     """A float id cast to text reads "401636915.0" and matches no play: an empty snapshot."""
     floats = _schedule().with_columns(pl.col("game_id").cast(pl.Float64))
     with pytest.raises(TypeError, match="schedule game_id is Float64"):
@@ -501,7 +541,7 @@ def _tree(root: Path, pbp: pl.DataFrame, season: int = 2024) -> str:
     return str(root)
 
 
-def test_stage_67_builds_from_the_tree_and_is_registered(games, tmp_path):
+def test_stage_67_builds_from_the_tree_and_is_registered(games, four_games_as_a_season, tmp_path):
     spec = SPECS["paper_index_games"]
     assert (spec.dataset, spec.stem, spec.tag) == (
         "paper_index_games",
@@ -530,7 +570,7 @@ def test_stage_67_builds_from_the_tree_and_is_registered(games, tmp_path):
     assert_frame_equal(written, built)
 
 
-def test_stage_67_fails_when_games_are_lost_to_the_feed(tmp_path):
+def test_both_producers_fail_when_games_are_lost_to_the_feed(monkeypatch, tmp_path):
     """sdv-py only warns under its 98% keep-floor; a published season must not shrink quietly."""
     # one of the four 2024 games loses its drive ids, so its inputs cannot be computed
     lost = pl.when(pl.col("game_id") == WK11).then(None).otherwise(pl.col("drive.id"))
@@ -547,6 +587,71 @@ def test_stage_67_fails_when_games_are_lost_to_the_feed(tmp_path):
     # through the stage driver: a recorded failure and nothing written
     assert build_derived("paper_index_games", 2024, 2024, base=base) == [(2024, "ValueError")]
     assert not (tmp_path / "paper_index_games").exists()
+    # the summaries build used to drop the game from deserved wins without a word
+    with pytest.raises(ValueError, match="paper_index_games 2024: .*computable for 3 of 4"):
+        _summaries(monkeypatch, tmp_path, None, pbp=degraded)
+
+
+def test_season_accuracy_is_the_brier_of_the_published_rows(games):
+    got = {r["season"]: r for r in season_accuracy(games).iter_rows(named=True)}
+    # by hand from one row a game: the two teams' rows carry the same squared error
+    asu = games.filter((pl.col("season") == 2024) & (pl.col("team_id") == ASU))
+    ttu = games.filter(pl.col("team_id") == TTU)
+    one_a_game = pl.concat([asu, ttu])
+    assert one_a_game["game_id"].to_list() == [WK10, WK11, BOWL, WK13]
+    by_hand = ((1 - P_WK10) ** 2 + (1 - P_WK11) ** 2 + P_BOWL**2 + (1 - P_TTU) ** 2) / 4
+    assert one_a_game["won"].cast(pl.Int8).to_list() == [1, 1, 0, 1]
+    assert got[2024]["games"] == 4
+    assert got[2024]["brier"] == pytest.approx(by_hand, abs=1e-12)
+    assert got[2021]["brier"] == pytest.approx(P_AT_ND**2, abs=1e-12)
+    assert (got[2024]["span"], got[2021]["span"]) == ("holdout", "train")
+
+
+def test_both_producers_refuse_a_fitted_season_over_the_bar(monkeypatch, tmp_path):
+    # the slice holds upsets, so as a "season" its Brier is 0.38
+    base = _tree(tmp_path, _pbp(2024))
+    refusal = r"2024: Brier 0\.3848 over 4 games is not under 0\.09"
+    with pytest.raises(ValueError, match=refusal):
+        build_paper_index_games(2024, base=base)
+    # through the stage driver: a recorded failure and nothing written
+    assert build_derived("paper_index_games", 2024, 2024, base=base) == [(2024, "ValueError")]
+    assert not (tmp_path / "paper_index_games").exists()
+    # the summaries build, for the season and for a weekly snapshot of it
+    for through_week in (None, 11):
+        with pytest.raises(ValueError, match=refusal):
+            _summaries(monkeypatch, tmp_path, through_week)
+
+
+def test_a_season_the_fit_never_saw_is_measured_not_gated(tmp_path):
+    # the same four games filed under 2013, one of the six seasons over the bar
+    pbp = _pbp(2024).with_columns(season=pl.lit(2013, dtype=_pbp().schema["season"]))
+    built = build_paper_index_games(2013, base=_tree(tmp_path, pbp, season=2013))
+    assert season_accuracy(built).row(0, named=True) | {"brier": None} == {
+        "season": 2013,
+        "games": 4,
+        "brier": None,
+        "span": "out_of_span",
+        "under_ceiling": False,
+    }
+
+
+def test_the_committed_accuracy_file_is_these_weights_and_passes_the_gate():
+    got = pl.read_csv(Path(__file__).resolve().parents[2] / "models" / "paper_index" / "accuracy.csv")
+    # red after a weights bump until tools/paper_index_accuracy.py is rerun
+    assert set(got["paper_index_weights_sha256"]) == {lineage()["paper_index_weights_sha256"]}
+    assert got["season"].to_list() == list(range(2004, 2004 + got.height))
+    assert got["span"].to_list() == [paper_index_span(s) for s in got["season"]]
+    assert (got["under_ceiling"] == (got["brier"] < BRIER_CEILING)).all()
+    assert got.filter(pl.col("span").is_in(GATED_SPANS))["under_ceiling"].all()
+
+
+def test_each_parquet_names_the_weights_that_scored_it(four_games_as_a_season, tmp_path):
+    assert build_derived("paper_index_games", 2024, 2024, base=_tree(tmp_path, _pbp(2024))) == []
+    written = tmp_path / "paper_index_games" / "parquet" / "cfb_paper_index_games_2024.parquet"
+    metadata = pl.read_parquet_metadata(written)
+    weights = json.dumps(t1.WEIGHTS["cfb"], sort_keys=True).encode()
+    assert metadata["paper_index_weights_sha256"] == hashlib.sha256(weights).hexdigest()
+    assert metadata["sportsdataverse_commit"] == (installed_commit() or "unknown")
 
 
 def test_publish_imports_on_an_sdv_py_without_paper_index(monkeypatch):

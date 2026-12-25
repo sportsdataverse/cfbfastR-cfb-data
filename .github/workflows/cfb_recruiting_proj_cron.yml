@@ -5,8 +5,8 @@ name: CFB Recruiting Projections
 # by sdv-py's `cfb_recruiting_projection()` from preseason roster features.
 #
 # Unlike cfb_ratings this does NOT read a published pbp release -- its inputs
-# are live at build time (the 247 RDB recruit feed + cfbfastR-data
-# player_stats parquet + released schedule/crosswalk loaders). No API key.
+# are the cfb_team_talent and cfb_returning_production releases plus the
+# released schedule/crosswalk loaders. No API key.
 #
 # Credential scoping: the cross-repo publish PAT (SDV_GH_TOKEN) is NOT exported
 # job-wide; it is set only on the build+publish step (a mid-run failure aborts
@@ -57,24 +57,18 @@ jobs:
       - name: Sync deps
         run: uv sync --frozen
 
-      # The pinned `sportsdataverse` release does not ship the recruiting
-      # projection surface -- install from git until a release carries it.
-      # TODO: re-pin to a PyPI release once one ships `cfb_recruiting_projection`.
-      # tracks sdv-py main since 2026-11-12 (owner call), same as uv.lock
-      - name: Install sportsdataverse from git (main)
-        run: |
-          uv pip install \
-            "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py.git@main"
-
-      # Canary. Every `uv run` below MUST pass --no-sync: a bare `uv run`
-      # re-syncs from uv.lock and silently REVERTS the git install above. This
-      # fails loudly in seconds instead of the publish dying minutes in.
+      # uv.lock pins sportsdataverse to a commit of sdv-py main that ships the
+      # projection, so the frozen sync above is the build's sdv-py. Do NOT
+      # `uv pip install` main's tip on top: upload_artifacts' pin guard (#166)
+      # refuses to publish from an sdv-py the lock does not pin (the same fix as
+      # cfb_ratings_cron.yml, 2026-12-02). To move sdv-py, re-lock.
+      # Canary: the projection surface imports from the locked sdv-py.
       - name: Verify the projection surface imports
         run: |
           uv run --no-sync python -c "
           from sportsdataverse.cfb import cfb_recruiting_projection
           import importlib.metadata as md
-          print('cfb_recruiting_projection OK (sportsdataverse', md.version('sportsdataverse'), 'from git@main)')
+          print('cfb_recruiting_projection OK (sportsdataverse', md.version('sportsdataverse'), 'as locked)')
           "
 
       # The projection targets the UPCOMING season: in December the early

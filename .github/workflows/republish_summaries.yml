@@ -1,0 +1,161 @@
+name: Republish past team summaries
+
+# Rebuilds past seasons of the team-summaries family from the released play-by-play and
+# uploads them again (ACC-2026-0625). The daily build writes the current season only, so a
+# producer fix never reaches the older ones by itself.
+#
+# Manual only, and it plans (builds and compares, uploads nothing) unless `publish` is
+# ticked. Every season is held against the released files first; one unexplained difference
+# in any season stops the upload of all of them. The current files are kept as workflow
+# artifacts for 30 days. SDV_GH_TOKEN is set only on the publish step.
+#
+# Leave the season in progress to the daily build: both would write the same files.
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_year:
+        description: 'First season (2004 or later)'
+        required: true
+        type: string
+      end_year:
+        description: 'Last finished season'
+        required: true
+        type: string
+      publish:
+        description: 'Upload the rebuilt files (default: build and compare only)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: republish-summaries
+  cancel-in-progress: false
+
+env:
+  RELEASES: sportsdataverse/sportsdataverse-data
+  START: ${{ inputs.start_year }}
+  END: ${{ inputs.end_year }}
+
+jobs:
+  seasons:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        run: |
+          [[ "$START" =~ ^20[0-9]{2}$ && "$END" =~ ^20[0-9]{2}$ ]] || { echo "::error::years are four digits"; exit 1; }
+          # the season in progress rolls over on August 15, as in daily_cfb.yml
+          current=$(date -u -d '-7 months -14 days' +%Y)
+          (( START >= 2004 && START <= END && END < current )) || { echo "::error::pick finished seasons, 2004 to $((current - 1))"; exit 1; }
+          echo "list=$(seq "$START" "$END" | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: seasons
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # report every season that fails, not the first; publish still needs them all
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        season: ${{ fromJSON(needs.seasons.outputs.list) }}
+    env:
+      SEASON: ${{ matrix.season }}
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync deps
+        run: uv sync --frozen
+
+      - name: Download the released files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for t in espn_cfb_team_summaries espn_cfb_passing espn_cfb_rushing espn_cfb_receiving \
+                   espn_cfb_percentiles cfb_league_averages cfb_team_summaries_weekly; do
+            gh release download "$t" --repo "$RELEASES" -p "*_${SEASON}.*" -D "$RUNNER_TEMP/before/$t"
+          done
+
+      - name: Keep a copy of them
+        uses: actions/upload-artifact@v4
+        with:
+          name: before-${{ matrix.season }}
+          path: ${{ runner.temp }}/before
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Rebuild the season
+        run: |
+          mkdir -p "$RUNNER_TEMP/raw/cfb"
+          curl -sSLf --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/raw/cfb/cfb_schedule_master.parquet" \
+            https://raw.githubusercontent.com/sportsdataverse/cfbfastR-cfb-raw/main/cfb/cfb_schedule_master.parquet
+          export CFB_RAW_ROOT="$RUNNER_TEMP/raw"
+          for d in summaries team_summaries_weekly; do
+            uv run --no-sync python -m cfb_data_build --dataset "$d" -s "$SEASON" -e "$SEASON" --base "$RUNNER_TEMP/after"
+          done
+
+      - name: Compare with the released files
+        run: |
+          set -o pipefail
+          uv run --no-sync python -m cfb_data_build.summaries_republish check \
+            --released "$RUNNER_TEMP/before" --base "$RUNNER_TEMP/after" -s "$SEASON" -e "$SEASON" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: after-${{ matrix.season }}
+          path: |
+            ${{ runner.temp }}/after/*/parquet
+            ${{ runner.temp }}/after/*/rds
+            ${{ runner.temp }}/after/*/csv
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    # needs every season's build, so one failed comparison uploads nothing
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync deps
+        run: uv sync --frozen
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: after-*
+          path: ${{ runner.temp }}/after
+          merge-multiple: true
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          CFB_UPLOAD_JOBS: '2'
+        run: |
+          uv run --no-sync python -m cfb_data_build.summaries_republish publish \
+            --base "$RUNNER_TEMP/after" -s "$START" -e "$END"

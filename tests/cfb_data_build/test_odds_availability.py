@@ -59,6 +59,24 @@ def test_a_stringified_total_is_read(game):
     assert _betting_flag(game, lambda b: b.update(odds_full={}, over_under="[55.5]")).to_list() == [False]
 
 
+def test_zero_and_minus_one_are_no_total(game):
+    """401249011's aux holds 0 and 400935255's -1: no provider quoted a total."""
+    for total in (0.0, -1.0, "[0.]"):
+        g = copy.deepcopy(game)
+        g["betting"].update(over_under=total, over_under_available=True)
+        row = reshape_betting(g).row(0, named=True)
+        assert (row["over_under"], row["over_under_available"]) == (None, False)
+
+
+def test_a_default_line_keeps_its_opposite_signs(game):
+    """The processor's default is 2.5 with a home favorite: nobody quoted it, nothing to fix."""
+    g = copy.deepcopy(game)
+    line = {"game_spread": 2.5, "home_team_spread": -2.5, "home_favorite": True}
+    g["betting"].update(line, game_spread_available=False)
+    row = reshape_betting(g).row(0, named=True)
+    assert {c: row[c] for c in line} == line
+
+
 def test_the_persisted_flag_wins(game):
     assert _betting_flag(
         game, lambda b: b.update(over_under_available=False)
@@ -114,3 +132,16 @@ def test_consensus_flags_its_filled_totals(tmp_path, monkeypatch):
     assert out["overUnder"].to_list() == [55.5, 55.5]
     assert out["overUnderAvailable"].to_list() == [True, False]
     assert summary["total_filled"] == 1
+
+
+def test_core_quote_release_columns(game):
+    # Replay of final_401628455.json betting.odds_full through sportsdataverse-py
+    # beda69f59ba and cfb_raw_scrape.capture_betting, projected to scalar fields.
+    replay = json.loads((FIX / "core_401628455.json").read_text())
+    cols = ["odds_provider", "odds_line_type"]
+    row = reshape_betting(replay)
+    assert row.select(cols).row(0) == ("ESPN BET", "close")
+    assert row["game_spread"].item() == -48.5
+    legacy = reshape_betting(game).select(cols)
+    assert legacy.dtypes == [pl.String, pl.String]
+    assert legacy.row(0) == (None, None)

@@ -21,7 +21,7 @@ from cfb_data_ingest.schedule import default_schedule, season_game_ids
 from cfb_data_build import reshapers
 from cfb_data_build.coaches import team_coaches
 from cfb_data_build.config import REGISTRY, DatasetSpec
-from cfb_data_build.io import write_dataset
+from cfb_data_build.io import conform_ids, dataset_stem, write_dataset
 from cfb_data_build.reshape import bind_games, flat_block_frame
 from cfb_data_build.tendencies import (
     coach_careers,
@@ -249,31 +249,43 @@ def _union_release_ids(
     return list(ids) + have
 
 
+def _season_parquet(spec: DatasetSpec, season: int, base: str | Path) -> Path:
+    """Where :func:`write_dataset` puts a season's parquet."""
+    return Path(base) / spec.dataset / "parquet" / f"{dataset_stem(spec.stem, season)}.parquet"
+
+
+def pbp_drift(df: pl.DataFrame, season: int, *, base: str | Path = "cfb") -> None:
+    """Record how a season pbp frame just written differs from the published one.
+
+    Runs on every pbp build, published or not: under ``CFB_GATE=1`` the pbp is
+    built here and uploaded later by :mod:`cfb_data_build.gate`.
+    """
+    from cfb_data_build import qa as _qa
+
+    spec = REGISTRY["pbp"]
+    _qa.record_drift(
+        conform_ids(df),
+        _season_parquet(spec, season, base),
+        _qa.published_url(spec.tag, spec.stem, season),
+    )
+
+
 def qa_sidecar(
     qa_df: pl.DataFrame, season: int, *, base: str | Path = "cfb"
 ) -> "Path":
     """Write the season's QA ``_summary.json``: the aggregate + the drift gate.
 
-    Report-only, and best-effort about its inputs: with no season pbp parquet
-    on disk or no previous release to compare against, the drift list is simply
-    empty. A 0-row ``qa_df`` -- a preseason build, where no game has finished --
-    carries no columns at all, so the stamp is read defensively and the summary
-    is the empty one (``games`` 0, the shares ``null``, ``counts_by_rule`` {}).
-    Nothing here can fail a build.
+    Report-only, and best-effort about its inputs. The drift findings are the
+    ones the pbp build recorded before it published (:func:`pbp_drift`); with
+    none for the season parquet on disk the list is empty and
+    ``drift_checked`` is ``False``. A 0-row ``qa_df`` -- a preseason build,
+    where no game has finished -- carries no columns at all, so the stamp is
+    read defensively and the summary is the empty one (``games`` 0, the shares
+    ``null``, ``counts_by_rule`` {}). Nothing here can fail a build.
     """
     from cfb_data_build import qa as _qa
-    from cfb_data_build.io import dataset_stem
 
-    pbp = REGISTRY["pbp"]
-    pbp_path = (
-        Path(base) / pbp.dataset / "parquet" / f"{dataset_stem(pbp.stem, season)}.parquet"
-    )
-    drift: list[dict[str, Any]] = []
-    if pbp_path.exists():
-        drift = _qa.drift_findings(
-            pl.read_parquet(pbp_path),
-            _qa.published_frame(_qa.published_url(pbp.tag, pbp.stem, season)),
-        )
+    drift = _qa.read_drift(_season_parquet(REGISTRY["pbp"], season, base))
     stamps = (
         qa_df.get_column("processing_version").drop_nulls().to_list()
         if "processing_version" in qa_df.columns
@@ -282,10 +294,7 @@ def qa_sidecar(
     version = stamps[0] if stamps else "unknown"
     summary = _qa.season_summary(qa_df, season, processing_version=version, drift=drift)
     _qa.log_summary(summary)
-    spec = REGISTRY["qa"]
-    out = (
-        Path(base) / spec.dataset / "parquet" / f"{dataset_stem(spec.stem, season)}.parquet"
-    )
+    out = _season_parquet(REGISTRY["qa"], season, base)
     return _qa.write_summary(summary, _qa.summary_path(out))
 
 
@@ -346,8 +355,14 @@ def build_season(
         print(f"  coaches: {coaches.height} attributed team-seasons for {season}")
         df = coach_tendencies(df, coaches, _context_schedule(season, base))
     df = _resolve_team_names(df, season, schedule)
+    if spec.dataset == "adv_defensive_players":
+        from cfb_data_build.defensive_box_fill import fill_season
+
+        df = fill_season(df, season, base)
     print(f"{spec.dataset} {season}: {df.height} rows from {len(ids)} games")
     write_dataset(df, spec.dataset, season, spec.stem, base=base)
+    if spec.dataset == "pbp" and df.height > 0:
+        pbp_drift(df, season, base=base)  # before the upload below: it replaces the file compared
     if spec.dataset == "qa":
         qa_sidecar(df, season, base=base)
     if publish and df.height > 0:
@@ -399,8 +414,6 @@ def build_rosters_season(
         f"rosters {season}: {df.height} athlete-team rows (from {gr.height} game-roster rows)"
     )
     write_dataset(df, spec.dataset, season, spec.stem, base=base)
-    if spec.dataset == "qa":
-        qa_sidecar(df, season, base=base)
     if publish and df.height > 0:
         from cfb_data_build.publish import publish_dataset
 

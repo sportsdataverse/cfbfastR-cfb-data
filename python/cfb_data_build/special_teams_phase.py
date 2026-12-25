@@ -1,10 +1,16 @@
 """Special teams by phase (stage 70): punt, kickoff, punt and kick return EPA, FG makes over expected.
 
-The model is ``sportsdataverse.cfb.cfb_special_teams_phase``; this module adds no formula.
-It runs it on the frame its constants were fitted on: the released pbp of one season's
-FBS-vs-FBS games (both schedule divisions ``fbs``), every play type, the corrupt 2024 game
-removed. One row per team per season, a ``season`` column first, ids and counts as Int64
-(the released summaries' dtype; sdv-py returns Utf8 ids and UInt32 counts).
+The model is ``sportsdataverse.cfb.cfb_special_teams_phase``. It runs on the frame its
+constants were fitted on: the released pbp of one season's FBS-vs-FBS games (both schedule
+divisions ``fbs``), every play type, the corrupt 2024 game removed. One row per team per
+season, a ``season`` column first, ids and counts as Int64 (the released summaries' dtype;
+sdv-py returns Utf8 ids and UInt32 counts).
+
+One thing is added while ``uv.lock`` pins an sdv-py older than sportsdataverse-py#2004 (NM-0770):
+the pbp stores ``fg_make_prob`` on fourth down only, and that version leaves out the field goals
+tried earlier (5 to 9% a season). :func:`with_fg_make_prob`
+scores them with the same bundled model, and :data:`FG_KAPPA` is the kicker prior refitted with
+them. Both repeat what #2004 does, so on a newer pin they change nothing and can go.
 
 Kick returns are published with the other three phases, labelled noisier: on 2014-2023
 the shrunk kick-return value's split-half reliability (.259) is below the raw value's
@@ -16,7 +22,14 @@ from __future__ import annotations
 
 import polars as pl
 from sportsdataverse.cfb import cfb_special_teams_phase
-from sportsdataverse.cfb.cfb_special_teams_phase import PHASES
+from sportsdataverse.cfb.cfb_special_teams_phase import (
+    PHASES,
+    _fg_attempts,
+    _fg_kicker_values,
+    _frame,
+    _kept,
+    _rank,
+)
 
 from cfb_data_build.summaries_input import _BAD_GAME_IDS
 
@@ -73,16 +86,72 @@ def fbs_plays(pbp: pl.DataFrame, schedule: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+#: Prior strength, in attempts, of a kicker's makes over expected: sportsdataverse-py#2004's value,
+#: fitted on 2014-2023 with every attempt rated (118.6 without the ones before fourth down).
+FG_KAPPA = 99.1
+
+_FG_SPOT = "start.yardsToEndzone"
+
+
+def with_fg_make_prob(plays: pl.DataFrame) -> pl.DataFrame:
+    """``plays`` with ``fg_make_prob`` on the field goals tried before fourth down too.
+
+    The bundled model reads the spot and the season, as it does on fourth down. An attempt
+    with no usable spot stays null, so unrated.
+
+    Raises:
+        RuntimeError: the bundled field goal model is missing.
+    """
+    from sportsdataverse.cfb.cfb_fourth_down import _fg_make_prob
+
+    rows = plays.with_row_index("_i")
+    todo = rows.filter(
+        pl.col("fg_attempt")
+        & pl.col("fg_make_prob").is_null()
+        & pl.col(_FG_SPOT).is_between(1, 99)
+        & pl.col("season").is_not_null()
+    ).select(
+        "_i",
+        yards_to_goal=pl.col(_FG_SPOT).cast(pl.Float64),
+        season=pl.col("season").cast(pl.Float64),
+    )
+    if todo.is_empty():
+        return plays
+    prob = pl.Series(_fg_make_prob(todo.drop("_i").to_pandas()), dtype=pl.Float64).fill_nan(None)
+    if prob.null_count():
+        raise RuntimeError("special_teams_phase: sdv-py's field goal model is missing")
+    return plays.with_columns(
+        fg_make_prob=plays["fg_make_prob"].cast(pl.Float64).scatter(todo["_i"], prob)
+    )
+
+
+def _fg_shrunk(plays: pl.DataFrame) -> pl.DataFrame:
+    """``team_id`` (text, as sdv-py keys teams) and ``fg_moe_shrunk`` under :data:`FG_KAPPA`."""
+    attempts = _fg_attempts(_kept(_frame(plays)))
+    n = pl.col("n")
+    return (
+        _fg_kicker_values(attempts, FG_KAPPA)
+        .group_by("team_id")
+        .agg(fg_moe_shrunk=(pl.col("shrunk") * n).sum() / n.sum())
+    )
+
+
 def special_teams_table(plays: pl.DataFrame, season: int) -> pl.DataFrame:
     """The published table for one season's FBS-vs-FBS plays.
 
     Raises:
         ValueError: the sdv-py output lacks a published column.
     """
+    plays = with_fg_make_prob(plays)
     out = cfb_special_teams_phase(plays)  # zero rows cast to the empty schema below
     missing = [c for c in OUTPUT_SCHEMA if c != "season" and c not in out.columns]
     if missing:  # a renamed sdv-py column must fail the season, not publish as nulls
         raise ValueError(f"special_teams_phase {season}: the output lacks {missing}")
+    out = (
+        out.drop("fg_moe_shrunk")
+        .join(_fg_shrunk(plays), on="team_id", how="left", maintain_order="left")
+        .with_columns(fg_rank=_rank("fg_moe_shrunk", descending=True))
+    )
     out = out.with_columns(
         pl.col("team_id").cast(pl.Int64, strict=True),
         season=pl.lit(season, dtype=pl.Int64),

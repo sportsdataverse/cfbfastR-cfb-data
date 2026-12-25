@@ -146,6 +146,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2004,Jeff Genyk,Eastern Michigan,Mid-American,11,4,7,true
 2004,Charlie Strong,Florida,SEC,1,0,1,false
 2004,Ron Zook,Florida,SEC,11,7,4,true
+2004,Billy Joe,Florida A&M,FBS Independents,11,3,8,true
 2004,Howard Schnellenberger,Florida Atlantic,FBS Independents,12,9,3,true
 2004,Don Strock,Florida International,FCS Independents,10,3,7,true
 2004,Bobby Bowden,Florida State,ACC,12,9,3,true
@@ -514,6 +515,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2007,Jon Tenuta,Georgia Tech,ACC,1,0,1,false
 2007,June Jones,Hawai'i,Western Athletic,13,12,1,true
 2007,Art Briles,Houston,Conference USA,12,8,4,true
+2007,Robb Akey,Idaho,Western Athletic,12,1,11,true
 2007,Ron Zook,Illinois,Big Ten,13,9,4,true
 2007,Bill Lynch,Indiana,Big Ten,13,7,6,true
 2007,Kirk Ferentz,Iowa,Big Ten,12,6,6,true
@@ -637,6 +639,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2008,Paul Johnson,Georgia Tech,ACC,13,9,4,true
 2008,Greg McMackin,Hawai'i,Western Athletic,14,7,7,true
 2008,Kevin Sumlin,Houston,Conference USA,13,8,5,true
+2008,Robb Akey,Idaho,Western Athletic,12,2,10,true
 2008,Ron Zook,Illinois,Big Ten,12,5,7,true
 2008,Bill Lynch,Indiana,Big Ten,12,3,9,true
 2008,Kirk Ferentz,Iowa,Big Ten,13,9,4,true
@@ -756,6 +759,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2009,Paul Johnson,Georgia Tech,ACC,14,11,3,true
 2009,Greg McMackin,Hawai'i,Western Athletic,13,6,7,true
 2009,Kevin Sumlin,Houston,Conference USA,14,10,4,true
+2009,Robb Akey,Idaho,Western Athletic,13,8,5,true
 2009,Ron Zook,Illinois,Big Ten,12,3,9,true
 2009,Bill Lynch,Indiana,Big Ten,12,4,8,true
 2009,Kirk Ferentz,Iowa,Big Ten,13,11,2,true
@@ -875,6 +879,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2010,Paul Johnson,Georgia Tech,ACC,13,6,7,true
 2010,Greg McMackin,Hawai'i,Western Athletic,14,10,4,true
 2010,Kevin Sumlin,Houston,Conference USA,12,5,7,true
+2010,Robb Akey,Idaho,Western Athletic,13,6,7,true
 2010,Ron Zook,Illinois,Big Ten,13,7,6,true
 2010,Bill Lynch,Indiana,Big Ten,12,5,7,true
 2010,Kirk Ferentz,Iowa,Big Ten,13,8,5,true
@@ -999,6 +1004,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2011,Paul Johnson,Georgia Tech,ACC,13,8,5,true
 2011,Greg McMackin,Hawai'i,Western Athletic,13,6,7,true
 2011,Kevin Sumlin,Houston,Conference USA,13,12,1,true
+2011,Robb Akey,Idaho,Western Athletic,12,2,10,true
 2011,Ron Zook,Illinois,Big Ten,12,6,6,true
 2011,Kevin Wilson,Indiana,Big Ten,12,1,11,true
 2011,Kirk Ferentz,Iowa,Big Ten,13,7,6,true
@@ -1120,6 +1126,8 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2012,Paul Johnson,Georgia Tech,ACC,14,7,7,true
 2012,Norm Chow,Hawai'i,Mountain West,12,3,9,true
 2012,Tony Levine,Houston,Conference USA,12,5,7,true
+2012,Jason Gesser,Idaho,Western Athletic,4,0,4,false
+2012,Robb Akey,Idaho,Western Athletic,8,1,7,false
 2012,Tim Beckman,Illinois,Big Ten,12,2,10,true
 2012,Kevin Wilson,Indiana,Big Ten,12,4,8,true
 2012,Kirk Ferentz,Iowa,Big Ten,12,4,8,true
@@ -1323,7 +1331,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2013,Garrick McGee,UAB,Conference USA,12,2,10,true
 2013,George O'Leary,UCF,American Athletic,13,12,1,true
 2013,Jim Mora,UCLA,Pac-12,13,10,3,true
-2013,Paul Pasqualoni,UConn,American Athletic,4,0,4,true
+2013,Paul Pasqualoni,UConn,American Athletic,4,0,4,false
 2013,Todd Berry,UL Monroe,Sun Belt,12,6,6,true
 2013,Bobby Hauck,UNLV,Mountain West,13,7,6,true
 2013,Clay Helton,USC,Pac-12,1,1,0,false
@@ -1638,7 +1646,7 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2016,Chris Creighton,Eastern Michigan,Mid-American,13,7,6,true
 2016,Jim McElwain,Florida,SEC,13,9,4,true
 2016,Charlie Partridge,Florida Atlantic,Conference USA,12,3,9,true
-2016,Ron Turner,Florida International,Conference USA,4,0,4,true
+2016,Ron Turner,Florida International,Conference USA,4,0,4,false
 2016,Jimbo Fisher,Florida State,ACC,13,10,3,true
 2016,Eric Kiesau,Fresno State,Mountain West,4,0,4,false
 2016,Tim DeRuyter,Fresno State,Mountain West,8,1,7,false
@@ -3047,141 +3055,155 @@ season,coach,school,conference,games,wins,losses,clean_attribution
 2025,Lance Taylor,Western Michigan,Mid-American,14,10,4,true
 2025,Luke Fickell,Wisconsin,Big Ten,12,4,8,true
 2025,Jay Sawvel,Wyoming,Mountain West,12,4,8,true
-2026,Troy Calhoun,Air Force,Mountain West,0,0,0,true
-2026,Joe Moorhead,Akron,Mid-American,0,0,0,true
-2026,Kalen DeBoer,Alabama,SEC,0,0,0,true
-2026,Dowell Loggains,App State,Sun Belt,0,0,0,true
-2026,Brent Brennan,Arizona,Big 12,0,0,0,true
-2026,Kenny Dillingham,Arizona State,Big 12,0,0,0,true
-2026,Ryan Silverfield,Arkansas,SEC,0,0,0,true
-2026,Butch Jones,Arkansas State,Sun Belt,0,0,0,true
-2026,Jeff Monken,Army,American Athletic,0,0,0,true
-2026,Alex Golesh,Auburn,SEC,0,0,0,true
-2026,Kalani Sitake,BYU,Big 12,0,0,0,true
-2026,Mike Uremovich,Ball State,Mid-American,0,0,0,true
-2026,Dave Aranda,Baylor,Big 12,0,0,0,true
-2026,Spencer Danielson,Boise State,Pac-12,0,0,0,true
-2026,Bill O'Brien,Boston College,ACC,0,0,0,true
-2026,Eddie George,Bowling Green,Mid-American,0,0,0,true
-2026,Pete Lembo,Buffalo,Mid-American,0,0,0,true
-2026,Tosh Lupoi,California,ACC,0,0,0,true
-2026,Matt Drinkall,Central Michigan,Mid-American,0,0,0,true
-2026,Tim Albin,Charlotte,American Athletic,0,0,0,true
-2026,Scott Satterfield,Cincinnati,Big 12,0,0,0,true
-2026,Dabo Swinney,Clemson,ACC,0,0,0,true
-2026,Ryan Beard,Coastal Carolina,Sun Belt,0,0,0,true
-2026,Deion Sanders,Colorado,Big 12,0,0,0,true
-2026,Jim Mora,Colorado State,Pac-12,0,0,0,true
-2026,Ryan Carty,Delaware,Conference USA,0,0,0,true
-2026,Manny Diaz,Duke,ACC,0,0,0,true
-2026,Blake Harrell,East Carolina,American Athletic,0,0,0,true
-2026,Chris Creighton,Eastern Michigan,Mid-American,0,0,0,true
-2026,Jon Sumrall,Florida,SEC,0,0,0,true
-2026,Zach Kittley,Florida Atlantic,American Athletic,0,0,0,true
-2026,Willie Simmons,Florida International,Conference USA,0,0,0,true
-2026,Mike Norvell,Florida State,ACC,0,0,0,true
+2026,Troy Calhoun,Air Force,Mountain West,12,9,3,true
+2026,Joe Moorhead,Akron,Mid-American,12,2,10,true
+2026,Kalen DeBoer,Alabama,SEC,13,10,3,true
+2026,Dowell Loggains,App State,Sun Belt,13,8,5,true
+2026,Brent Brennan,Arizona,Big 12,12,9,3,true
+2026,Kenny Dillingham,Arizona State,Big 12,12,6,6,true
+2026,Ryan Silverfield,Arkansas,SEC,12,4,8,true
+2026,Butch Jones,Arkansas State,Sun Belt,10,4,6,true
+2026,Jalen Ortiz,Arkansas State,Sun Belt,2,1,1,false
+2026,Jeff Monken,Army,American Athletic,12,7,5,true
+2026,Alex Golesh,Auburn,SEC,12,8,4,true
+2026,Kalani Sitake,BYU,Big 12,13,11,2,true
+2026,Mike Uremovich,Ball State,Mid-American,12,3,9,true
+2026,Dave Aranda,Baylor,Big 12,7,4,3,false
+2026,Joe Klanderman,Baylor,Big 12,5,2,3,false
+2026,Spencer Danielson,Boise State,Pac-12,14,11,3,true
+2026,Bill O'Brien,Boston College,ACC,12,5,7,true
+2026,Eddie George,Bowling Green,Mid-American,12,3,9,true
+2026,Pete Lembo,Buffalo,Mid-American,14,9,5,true
+2026,Tosh Lupoi,California,ACC,12,4,8,true
+2026,Matt Drinkall,Central Michigan,Mid-American,12,6,6,true
+2026,Tim Albin,Charlotte,American Athletic,12,1,11,true
+2026,Nic Cardwell,Cincinnati,Big 12,1,0,1,false
+2026,Scott Satterfield,Cincinnati,Big 12,12,6,6,true
+2026,Dabo Swinney,Clemson,ACC,12,8,4,true
+2026,Ryan Beard,Coastal Carolina,Sun Belt,12,4,8,true
+2026,Deion Sanders,Colorado,Big 12,12,5,7,true
+2026,Jim Mora,Colorado State,Pac-12,12,3,9,true
+2026,Ryan Carty,Delaware,Conference USA,12,6,6,true
+2026,Manny Diaz,Duke,ACC,12,7,5,true
+2026,Blake Harrell,East Carolina,American Athletic,12,7,5,true
+2026,Chris Creighton,Eastern Michigan,Mid-American,12,5,7,true
+2026,Jon Sumrall,Florida,SEC,12,8,4,true
+2026,Brett Dewhurst,Florida Atlantic,American Athletic,1,0,1,false
+2026,Zach Kittley,Florida Atlantic,American Athletic,12,8,4,true
+2026,Willie Simmons,Florida International,Conference USA,12,5,7,true
+2026,Mike Norvell,Florida State,ACC,8,3,5,false
+2026,Rick Stockstill,Florida State,ACC,4,2,2,false
 2026,Matt Entz,Fresno State,Pac-12,0,0,0,true
-2026,Kirby Smart,Georgia,SEC,0,0,0,true
-2026,Clay Helton,Georgia Southern,Sun Belt,0,0,0,true
-2026,Dell McGee,Georgia State,Sun Belt,0,0,0,true
-2026,Brent Key,Georgia Tech,ACC,0,0,0,true
-2026,Timmy Chang,Hawai'i,Mountain West,0,0,0,true
-2026,Willie Fritz,Houston,Big 12,0,0,0,true
-2026,Bret Bielema,Illinois,Big Ten,0,0,0,true
-2026,Curt Cignetti,Indiana,Big Ten,0,0,0,true
-2026,Kirk Ferentz,Iowa,Big Ten,0,0,0,true
-2026,Jimmy Rogers,Iowa State,Big 12,0,0,0,true
-2026,Charles Kelly,Jacksonville State,Conference USA,0,0,0,true
-2026,Billy Napier,James Madison,Sun Belt,0,0,0,true
-2026,Lance Leipold,Kansas,Big 12,0,0,0,true
-2026,Collin Klein,Kansas State,Big 12,0,0,0,true
-2026,Jerry Mack,Kennesaw State,Conference USA,0,0,0,true
-2026,Mark Carney,Kent State,Mid-American,0,0,0,true
-2026,Will Stein,Kentucky,SEC,0,0,0,true
-2026,Lane Kiffin,LSU,SEC,0,0,0,true
-2026,Jamey Chadwell,Liberty,Conference USA,0,0,0,true
-2026,Michael Desormeaux,Louisiana,Sun Belt,0,0,0,true
-2026,Sonny Cumbie,Louisiana Tech,Sun Belt,0,0,0,true
-2026,Jeff Brohm,Louisville,ACC,0,0,0,true
-2026,Tony Gibson,Marshall,Sun Belt,0,0,0,true
-2026,Mike Locksley,Maryland,Big Ten,0,0,0,true
-2026,Joe Harasymiak,Massachusetts,Mid-American,0,0,0,true
-2026,Charles Huff,Memphis,American Athletic,0,0,0,true
-2026,Mario Cristobal,Miami,ACC,0,0,0,true
-2026,Chuck Martin,Miami (OH),Mid-American,0,0,0,true
-2026,Kyle Whittingham,Michigan,Big Ten,0,0,0,true
-2026,Pat Fitzgerald,Michigan State,Big Ten,0,0,0,true
-2026,Derek Mason,Middle Tennessee,Conference USA,0,0,0,true
-2026,P.J. Fleck,Minnesota,Big Ten,0,0,0,true
-2026,Jeff Lebby,Mississippi State,SEC,0,0,0,true
-2026,Eli Drinkwitz,Missouri,SEC,0,0,0,true
-2026,Casey Woods,Missouri State,Conference USA,0,0,0,true
-2026,Dave Doeren,NC State,ACC,0,0,0,true
-2026,Brian Newberry,Navy,American Athletic,0,0,0,true
-2026,Matt Rhule,Nebraska,Big Ten,0,0,0,true
-2026,Jeff Choate,Nevada,Mountain West,0,0,0,true
-2026,Jason Eck,New Mexico,Mountain West,0,0,0,true
-2026,Tony Sanchez,New Mexico State,Conference USA,0,0,0,true
-2026,Bill Belichick,North Carolina,ACC,0,0,0,true
-2026,Tim Polasek,North Dakota State,Mountain West,0,0,0,true
-2026,Neal Brown,North Texas,American Athletic,0,0,0,true
-2026,Rob Harley,Northern Illinois,Mountain West,0,0,0,true
-2026,David Braun,Northwestern,Big Ten,0,0,0,true
-2026,Marcus Freeman,Notre Dame,FBS Independents,0,0,0,true
-2026,John Hauser,Ohio,Mid-American,0,0,0,true
-2026,Ryan Day,Ohio State,Big Ten,0,0,0,true
-2026,Brent Venables,Oklahoma,SEC,0,0,0,true
-2026,Eric Morris,Oklahoma State,Big 12,0,0,0,true
-2026,Ricky Rahne,Old Dominion,Sun Belt,0,0,0,true
-2026,Pete Golding,Ole Miss,SEC,0,0,0,true
-2026,Dan Lanning,Oregon,Big Ten,0,0,0,true
-2026,JaMarcus Shephard,Oregon State,Pac-12,0,0,0,true
-2026,Matt Campbell,Penn State,Big Ten,0,0,0,true
-2026,Pat Narduzzi,Pittsburgh,ACC,0,0,0,true
-2026,Barry Odom,Purdue,Big Ten,0,0,0,true
-2026,Scott Abell,Rice,American Athletic,0,0,0,true
-2026,Greg Schiano,Rutgers,Big Ten,0,0,0,true
-2026,Rhett Lashlee,SMU,ACC,0,0,0,true
-2026,Alonzo Carter,Sacramento State,Mid-American,0,0,0,true
+2026,Kirby Smart,Georgia,SEC,13,12,1,true
+2026,Clay Helton,Georgia Southern,Sun Belt,13,9,4,true
+2026,Dell McGee,Georgia State,Sun Belt,12,5,7,true
+2026,Brent Key,Georgia Tech,ACC,12,3,9,true
+2026,Timmy Chang,Hawai'i,Mountain West,12,4,8,true
+2026,Willie Fritz,Houston,Big 12,12,9,3,true
+2026,Bret Bielema,Illinois,Big Ten,12,6,6,true
+2026,Curt Cignetti,Indiana,Big Ten,14,11,3,true
+2026,Kirk Ferentz,Iowa,Big Ten,13,11,2,true
+2026,Jimmy Rogers,Iowa State,Big 12,12,6,6,true
+2026,Charles Kelly,Jacksonville State,Conference USA,13,10,3,true
+2026,Billy Napier,James Madison,Sun Belt,12,9,3,true
+2026,Lance Leipold,Kansas,Big 12,12,4,8,true
+2026,Collin Klein,Kansas State,Big 12,12,4,8,true
+2026,Jerry Mack,Kennesaw State,Conference USA,13,6,7,true
+2026,Mark Carney,Kent State,Mid-American,12,3,9,true
+2026,Will Stein,Kentucky,SEC,12,8,4,true
+2026,Lane Kiffin,LSU,SEC,12,7,5,true
+2026,Jamey Chadwell,Liberty,Conference USA,13,11,2,true
+2026,Michael Desormeaux,Louisiana,Sun Belt,12,9,3,true
+2026,Dan Sharp,Louisiana Tech,Sun Belt,0,0,0,false
+2026,Sonny Cumbie,Louisiana Tech,Sun Belt,13,9,4,true
+2026,Jeff Brohm,Louisville,ACC,12,8,4,true
+2026,Tony Gibson,Marshall,Sun Belt,12,7,5,true
+2026,Aazaar Abdul-Rahim,Maryland,Big Ten,5,2,3,false
+2026,Mike Locksley,Maryland,Big Ten,7,2,5,false
+2026,Joe Harasymiak,Massachusetts,Mid-American,12,6,6,true
+2026,Charles Huff,Memphis,American Athletic,12,8,4,true
+2026,Mario Cristobal,Miami,ACC,14,12,2,true
+2026,Chuck Martin,Miami (OH),Mid-American,12,8,4,true
+2026,Kyle Whittingham,Michigan,Big Ten,12,6,6,true
+2026,Pat Fitzgerald,Michigan State,Big Ten,12,4,8,true
+2026,Derek Mason,Middle Tennessee,Conference USA,13,7,6,true
+2026,P.J. Fleck,Minnesota,Big Ten,12,6,6,true
+2026,Jeff Lebby,Mississippi State,SEC,12,5,7,true
+2026,Eli Drinkwitz,Missouri,SEC,12,7,5,true
+2026,Casey Woods,Missouri State,Conference USA,12,4,8,true
+2026,Dave Doeren,NC State,ACC,7,3,4,false
+2026,Todd Goebbel,NC State,ACC,5,2,3,false
+2026,Brian Newberry,Navy,American Athletic,12,5,7,true
+2026,Matt Rhule,Nebraska,Big Ten,12,7,5,true
+2026,Jeff Choate,Nevada,Mountain West,12,5,7,true
+2026,Jason Eck,New Mexico,Mountain West,13,11,2,true
+2026,Spence Nowinsky,New Mexico,Mountain West,0,0,0,false
+2026,Tony Sanchez,New Mexico State,Conference USA,12,3,9,true
+2026,Bill Belichick,North Carolina,ACC,12,6,6,true
+2026,Tim Polasek,North Dakota State,Mountain West,13,10,3,true
+2026,Neal Brown,North Texas,American Athletic,14,9,5,true
+2026,Rob Harley,Northern Illinois,Mountain West,12,1,11,true
+2026,David Braun,Northwestern,Big Ten,12,7,5,true
+2026,Marcus Freeman,Notre Dame,FBS Independents,12,11,1,true
+2026,John Hauser,Ohio,Mid-American,12,8,4,true
+2026,Ryan Day,Ohio State,Big Ten,12,8,4,true
+2026,Brent Venables,Oklahoma,SEC,12,8,4,true
+2026,Eric Morris,Oklahoma State,Big 12,12,8,4,true
+2026,Ricky Rahne,Old Dominion,Sun Belt,12,3,9,true
+2026,Pete Golding,Ole Miss,SEC,12,8,4,true
+2026,Dan Lanning,Oregon,Big Ten,12,8,4,true
+2026,JaMarcus Shephard,Oregon State,Pac-12,12,7,5,true
+2026,Matt Campbell,Penn State,Big Ten,12,7,5,true
+2026,Pat Narduzzi,Pittsburgh,ACC,12,6,6,true
+2026,Barry Odom,Purdue,Big Ten,12,3,9,true
+2026,Scott Abell,Rice,American Athletic,12,2,10,true
+2026,Greg Schiano,Rutgers,Big Ten,12,3,9,true
+2026,Rhett Lashlee,SMU,ACC,12,7,5,true
+2026,Alonzo Carter,Sacramento State,Mid-American,12,2,10,true
 2026,Phil Longo,Sam Houston,Conference USA,0,0,0,true
-2026,Sean Lewis,San Diego State,Pac-12,0,0,0,true
-2026,Ken Niumatalolo,San José State,Mountain West,0,0,0,true
-2026,Major Applewhite,South Alabama,Sun Belt,0,0,0,true
-2026,Shane Beamer,South Carolina,SEC,0,0,0,true
-2026,Brian Hartline,South Florida,American Athletic,0,0,0,true
-2026,Blake Anderson,Southern Miss,Sun Belt,0,0,0,true
-2026,Tavita Pritchard,Stanford,ACC,0,0,0,true
-2026,Fran Brown,Syracuse,ACC,0,0,0,true
-2026,Sonny Dykes,TCU,Big 12,0,0,0,true
-2026,K.C. Keeler,Temple,American Athletic,0,0,0,true
-2026,Josh Heupel,Tennessee,SEC,0,0,0,true
-2026,Steve Sarkisian,Texas,SEC,0,0,0,true
-2026,Mike Elko,Texas A&M,SEC,0,0,0,true
-2026,G.J. Kinne,Texas State,Pac-12,0,0,0,true
-2026,Joey McGuire,Texas Tech,Big 12,0,0,0,true
-2026,Mike Jacobs,Toledo,Mid-American,0,0,0,true
-2026,Gerad Parker,Troy,Sun Belt,0,0,0,true
-2026,Will Hall,Tulane,American Athletic,0,0,0,true
-2026,Tre Lamb,Tulsa,American Athletic,0,0,0,true
-2026,Alex Mortensen,UAB,American Athletic,0,0,0,true
-2026,Scott Frost,UCF,Big 12,0,0,0,true
-2026,Bob Chesney,UCLA,Big Ten,0,0,0,true
-2026,Jason Candle,UConn,FBS Independents,0,0,0,true
-2026,Bryant Vincent,UL Monroe,Sun Belt,0,0,0,true
-2026,Dan Mullen,UNLV,Mountain West,0,0,0,true
-2026,Lincoln Riley,USC,Big Ten,0,0,0,true
-2026,Scotty Walden,UTEP,Mountain West,0,0,0,true
-2026,Jeff Traylor,UTSA,American Athletic,0,0,0,true
-2026,Morgan Scalley,Utah,Big 12,0,0,0,true
-2026,Bronco Mendenhall,Utah State,Pac-12,0,0,0,true
-2026,Clark Lea,Vanderbilt,SEC,0,0,0,true
-2026,Tony Elliott,Virginia,ACC,0,0,0,true
-2026,James Franklin,Virginia Tech,ACC,0,0,0,true
-2026,Jake Dickert,Wake Forest,ACC,0,0,0,true
-2026,Jedd Fisch,Washington,Big Ten,0,0,0,true
-2026,Kirby Moore,Washington State,Pac-12,0,0,0,true
-2026,Rich Rodriguez,West Virginia,Big 12,0,0,0,true
-2026,Tyson Helton,Western Kentucky,Conference USA,0,0,0,true
-2026,Lance Taylor,Western Michigan,Mid-American,0,0,0,true
-2026,Luke Fickell,Wisconsin,Big Ten,0,0,0,true
-2026,Jay Sawvel,Wyoming,Mountain West,0,0,0,true
+2026,Sean Lewis,San Diego State,Pac-12,13,6,7,true
+2026,Ken Niumatalolo,San José State,Mountain West,13,5,8,true
+2026,Major Applewhite,South Alabama,Sun Belt,13,7,6,true
+2026,Shane Beamer,South Carolina,SEC,12,6,6,true
+2026,Brian Hartline,South Florida,American Athletic,12,7,5,true
+2026,Blake Anderson,Southern Miss,Sun Belt,12,4,8,true
+2026,Tavita Pritchard,Stanford,ACC,12,7,5,true
+2026,Fran Brown,Syracuse,ACC,12,5,7,true
+2026,Andy Avalos,TCU,Big 12,1,0,1,false
+2026,Sonny Dykes,TCU,Big 12,11,5,6,true
+2026,K.C. Keeler,Temple,American Athletic,12,3,9,true
+2026,Josh Heupel,Tennessee,SEC,13,10,3,true
+2026,Steve Sarkisian,Texas,SEC,14,11,3,true
+2026,Mike Elko,Texas A&M,SEC,12,4,8,true
+2026,G.J. Kinne,Texas State,Pac-12,13,8,5,true
+2026,Joey McGuire,Texas Tech,Big 12,14,11,3,true
+2026,Mike Jacobs,Toledo,Mid-American,13,11,2,true
+2026,Gerad Parker,Troy,Sun Belt,12,4,8,true
+2026,Will Hall,Tulane,American Athletic,12,6,6,true
+2026,Tre Lamb,Tulsa,American Athletic,13,8,5,true
+2026,Alex Mortensen,UAB,American Athletic,12,6,6,true
+2026,Scott Frost,UCF,Big 12,12,6,6,true
+2026,Bob Chesney,UCLA,Big Ten,13,10,3,true
+2026,Jason Candle,UConn,FBS Independents,13,8,5,true
+2026,Bryant Vincent,UL Monroe,Sun Belt,12,2,10,true
+2026,Dan Mullen,UNLV,Mountain West,12,8,4,true
+2026,Lincoln Riley,USC,Big Ten,12,9,3,true
+2026,Kyle Beyer,UTEP,Mountain West,2,0,2,false
+2026,Scotty Walden,UTEP,Mountain West,10,1,9,true
+2026,Jeff Traylor,UTSA,American Athletic,13,11,2,true
+2026,Jess Loepp,UTSA,American Athletic,0,0,0,false
+2026,Morgan Scalley,Utah,Big 12,13,13,0,true
+2026,Bronco Mendenhall,Utah State,Pac-12,12,5,7,true
+2026,Clark Lea,Vanderbilt,SEC,12,4,8,true
+2026,Tony Elliott,Virginia,ACC,12,7,5,true
+2026,James Franklin,Virginia Tech,ACC,12,6,6,true
+2026,Jake Dickert,Wake Forest,ACC,13,12,1,true
+2026,Justin Kramer,Wake Forest,ACC,0,0,0,false
+2026,Jedd Fisch,Washington,Big Ten,12,8,4,true
+2026,Kirby Moore,Washington State,Pac-12,12,3,9,true
+2026,Rich Rodriguez,West Virginia,Big 12,12,5,7,true
+2026,Tyson Helton,Western Kentucky,Conference USA,12,4,8,true
+2026,Lance Taylor,Western Michigan,Mid-American,12,8,4,true
+2026,Walt Bell,Western Michigan,Mid-American,1,0,1,false
+2026,Luke Fickell,Wisconsin,Big Ten,12,8,4,true
+2026,Jay Sawvel,Wyoming,Mountain West,12,7,5,true

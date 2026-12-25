@@ -211,23 +211,38 @@ def reshape_drives(game: dict[str, Any]) -> pl.DataFrame:
 
 # --- betting (R/espn_cfb_09) ---------------------------------------------------
 def reshape_betting(game: dict[str, Any]) -> pl.DataFrame:
-    """One game-level row of the resolved scalar odds fields of ``g$betting``."""
+    """One game-level row of the resolved scalar odds fields of ``g$betting``.
+
+    Every quoted line is home-relative, so ``game_spread`` and ``home_team_spread`` are one
+    number. The one aux where they are opposites (401234566, Virginia Tech -6.5) took the
+    favorite from a provider that quoted no spread: ``game_spread`` is the quoted line, so it
+    decides. A default line (no spread available) has opposite signs by design and is left alone.
+    """
     b = game.get("betting")
     if b is None:
         return pl.DataFrame()
+    spread, home_spread = _odds_num(b.get("game_spread")), _odds_num(b.get("home_team_spread"))
+    home_favorite = _bool(b.get("home_favorite"))
+    if spread and home_spread == -spread and _bool(b.get("game_spread_available")):
+        home_spread, home_favorite = spread, spread < 0
     row = {
         "game_id": int(game["id"]),
         "season": int(game["season"]),
         "week": int(game["week"]) if game.get("week") is not None else None,
-        "game_spread": _odds_num(b.get("game_spread")),
-        "over_under": _odds_num(b.get("over_under")),
-        "home_favorite": _bool(b.get("home_favorite")),
-        "home_team_spread": _odds_num(b.get("home_team_spread")),
+        "game_spread": spread,
+        "over_under": _total(b),
+        "home_favorite": home_favorite,
+        "home_team_spread": home_spread,
         "game_spread_available": _bool(b.get("game_spread_available")),
         "over_under_available": _over_under_available(b),
         "odds_source": _chr(b.get("odds_source")),
+        "odds_provider": _chr(b.get("odds_provider")),
+        "odds_line_type": _chr(b.get("odds_line_type")),
     }
-    return pl.from_dicts([row], infer_schema_length=None)
+    # Keep legacy seasons readable alongside newly captured, identified quotes.
+    return pl.from_dicts(
+        [row], schema_overrides={"odds_provider": pl.String, "odds_line_type": pl.String}
+    )
 
 
 def _odds_num(v: Any) -> float | None:
@@ -250,6 +265,12 @@ def _odds_num(v: Any) -> float | None:
         return None
 
 
+def _total(b: dict[str, Any]) -> float | None:
+    """The game total; ESPN's 0 and -1 mean no provider quoted one."""
+    total = _odds_num(b.get("over_under"))
+    return total if total is not None and total > 0 else None
+
+
 def _over_under_available(b: dict[str, Any]) -> bool:
     """True only when the betting aux saw a market total, never null (ACC-2026-0112).
 
@@ -261,7 +282,7 @@ def _over_under_available(b: dict[str, Any]) -> bool:
     the core odds endpoint's items were not always banked. A null ``over_under`` is never a
     market total. cfbfastR-cfb-raw's ``over_under_available`` reads the same way.
     """
-    total = _odds_num(b.get("over_under"))
+    total = _total(b)
     if total is None:
         return False
     flag = _bool(b.get("over_under_available"))

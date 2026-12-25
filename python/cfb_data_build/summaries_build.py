@@ -24,7 +24,7 @@ import polars as pl
 
 from cfb_data_build.config import REGISTRY, SUMMARIES_REGISTRY
 from cfb_data_build.io import dataset_stem, write_dataset
-from cfb_data_build.paper_index import attach_luck, paper_index_games_table
+from cfb_data_build.paper_index import attach_luck, scored_season
 from cfb_data_build.publish import publish_dataset
 from cfb_data_build.summaries_input import prepare_plays_input
 from cfb_data_build.team_summaries import build_team_summaries, team_pass_breakups
@@ -159,8 +159,10 @@ def build_summaries_season(
         player_box = _load_season_player_box(season, base=season_base)
 
     plays = prepare_plays_input(pbp, schedule, season)
-    # Paper Index shares of every scored game, from the same pbp as the plays
-    paper_games = paper_index_games_table(pbp)
+    # Paper Index shares of every scored game, from the same pbp as the plays, under
+    # stage 67's own checks. The pbp is the release's here and the committed tree's in
+    # stage 67: this table and the adjustment ledger must read one pbp to sum alike.
+    paper_games = scored_season(pbp, season)
     if through_week is not None:
         # REGULAR-season games through week W only. ESPN restarts postseason
         # week numbering at 1, so a bare `week <= W` put every bowl and CFP

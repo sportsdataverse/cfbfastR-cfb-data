@@ -33,11 +33,31 @@ test_that("over_under_available: never NA, TRUE only for a market total (ACC-202
   expect_identical(edit(odds_full = list(), over_under = "[55.5]")$over_under_available, FALSE)
   pick <- list(list(provider = list(id = "58"), spread = -48.5, overUnder = 55.5))
   expect_identical(edit(odds_full = list(), pickcenter = pick)$over_under_available, TRUE)
+  # 0 and -1 mean no provider quoted a total (ACC-2026-0338)
+  for (total in list(0, -1, "[0.]")) {
+    df <- edit(over_under = total, over_under_available = TRUE)
+    expect_identical(df$over_under, NA_real_)
+    expect_identical(df$over_under_available, FALSE)
+  }
   # a missing over_under is NA, never `$`-matched to over_under_available
   b <- g; b$betting[["over_under"]] <- NULL; b$betting$over_under_available <- TRUE
   df <- reshape_betting(b)
   expect_identical(df$over_under, NA_real_)
   expect_identical(df$over_under_available, FALSE)
+})
+
+test_that("a quoted spread decides the favorite; a default line is left alone (ACC-2026-0338)", {
+  line <- function(available) {
+    h <- g
+    h$betting$game_spread <- "[-6.5]"
+    h$betting$home_team_spread <- 6.5
+    h$betting$home_favorite <- FALSE
+    h$betting$game_spread_available <- available
+    df <- reshape_betting(h)
+    list(df$game_spread, df$home_team_spread, df$home_favorite)
+  }
+  expect_identical(line(TRUE), list(-6.5, -6.5, TRUE))
+  expect_identical(line(FALSE), list(-6.5, 6.5, FALSE))
 })
 
 test_that("reshape_schedule_row -> one game-meta row with team ids", {
@@ -60,4 +80,14 @@ test_that("reshape_linescores -> long per-(team, period) rows when present", {
 test_that("reshape_power_index degrades to a data.frame", {
   df <- reshape_power_index(g)
   expect_s3_class(df, "data.frame")
+})
+
+test_that("captured core quote keeps its provider and period across reshapers", {
+  replay <- read_final_json(testthat::test_path("..", "cfb_data_build", "fixtures", "core_401628455.json"))
+  quote <- reshape_betting(replay)
+  expect_identical(quote$odds_provider, "ESPN BET")
+  expect_identical(quote$odds_line_type, "close")
+  expect_equal(quote$game_spread, -48.5)
+  expect_identical(reshape_betting(g)$odds_provider, NA_character_)
+  expect_identical(reshape_betting(g)$odds_line_type, NA_character_)
 })

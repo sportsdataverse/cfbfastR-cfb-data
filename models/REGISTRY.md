@@ -233,22 +233,27 @@ trained nowhere in this repo, so its record is this paragraph.
   0.0039; EPA-only Brier 0.0805). Holdout log loss 0.2172, accuracy 0.9108. The holdout is not
   fully clean: the EP model behind the EPA, success and explosiveness inputs was trained on
   2004-2025.
-- **On the committed (rebuilt) pbp**, same weights, measured 2026-10-04 through this producer:
-  Brier 0.0727 (2024) and 0.0638 (2025), still under the 0.09 ceiling. Train seasons 2016-2023
-  score 0.070-0.083, in-sample. Seasons 2004-2015 were never seen or evaluated by the fit and
-  score 0.071-0.098: over 0.09 in 2004, 2005, 2007, 2009, 2011 and 2013. `paper_index_span`
+- **Accuracy on the published pbp, by season:** `models/paper_index/accuracy.csv` (games, Brier,
+  span, sdv-py commit, sha256 of the weights), written by `tools/paper_index_accuracy.py`; no
+  Brier per season is typed here. Train seasons are in-sample. Seasons 2004-2015 were never seen
+  or evaluated by the fit, and six of them are over 0.09. `paper_index_span`
   (`train` / `holdout` / `out_of_span`) carries that distinction on every published row.
-- **Gates at publish, producer side: none yet.** There is no accuracy gate here. What fails a
-  build is structural only: stage 67 errors when sdv-py's 98% keep-floor warning fires (it
-  fires on no committed season 2004-2026), and a full-season summaries build errors when no
-  team matches a scored game.
+- **Gates at publish, producer side** (`paper_index.scored_season`, called by stage 67 and by
+  every summaries build): a `train` or `holdout` season with a Brier at or over 0.09 (the fit's
+  bar, `BRIER_CEILING`) fails, and so does any season on which sdv-py's 98% keep-floor warning
+  fires. No released season 2004-2026 trips either. `out_of_span` seasons, the current one
+  included, are measured but not gated. A full-season summaries build also errors when no team
+  matches a scored game.
+- **Which weights built a file:** each `cfb_paper_index_games_{season}.parquet` names the sdv-py
+  commit and the weights' sha256 in its key-value metadata (`polars.read_parquet_metadata`), from
+  the first build after this change; rds and csv carry neither.
 - **Last retrain:** 2026-12-14, on the rev 23 `espn_cfb_pbp` (game-on-paper-app #574 / #848,
   ported in sdv-py #1661, `caa538d4`): train 2016-2023 (6,657 games), holdout 2024-2025 (1,902).
   Gates: Brier 0.0668 < 0.09, resolution 0.1651, reliability 0.0008, paired against EPA-only
   -0.0263 (se 0.0042; EPA-only 0.0930). Against the 2026-09-07 weights on the same holdout it is
   a tie (Brier 0.0668 vs 0.0669, paired 95% CI [-0.0007, +0.0005]); it ships so the weights are
-  fitted on the rows this repo publishes. Seasons 2004-2015 with the refit weights score
-  0.075-0.100: over 0.09 in 2005, 2006, 2007, 2009, 2011 and 2013. The bullets above describe the
-  2026-09-07 fit. The EP model's card lists 2004-2026, so the holdout is still not fully clean.
+  fitted on the rows this repo publishes. The training-data and fit-gate bullets above describe
+  the 2026-09-07 fit; `accuracy.csv` holds the current weights' numbers. The EP model's card lists 2004-2026, so the holdout is still not fully clean.
 - **Cadence:** after each season's final pbp republish. A refit is a Game on Paper fit, the
-  sdv-py port, a pin bump here, then a republish of all three tags for 2004-2026.
+  sdv-py port, a pin bump here, a rerun of `tools/paper_index_accuracy.py`, then a republish of
+  all three tags for 2004-2026.

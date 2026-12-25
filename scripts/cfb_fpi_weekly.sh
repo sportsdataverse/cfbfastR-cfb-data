@@ -64,8 +64,7 @@ if [ "$POLLS_RC" != "0" ]; then
 fi
 
 cd "$REPO_ROOT" || exit 1
-# Only when unset. The sibling drivers set this unconditionally because they
-# only ever run in CI; this one is also a documented manual entry point, and a
+# Only when unset, as in the sibling drivers: they are run by hand too, and a
 # `git config --local` from a worktree writes the SHARED .git/config -- i.e. it
 # would overwrite the human's identity in the primary checkout too.
 git config user.email >/dev/null 2>&1 || git config --local user.email "action@github.com"

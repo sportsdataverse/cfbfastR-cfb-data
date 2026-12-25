@@ -64,15 +64,94 @@ def test_schema_and_int64_ids(table) -> None:
     assert table.height > 16  # the SEC plus its FBS opponents
 
 
-def test_values_are_sdv_pys_unchanged(plays, table) -> None:
-    direct = cfb_special_teams_phase(plays)
-    expected = direct.with_columns(
+def _by_sdv_py(frame) -> pl.DataFrame:
+    direct = cfb_special_teams_phase(frame)
+    return direct.with_columns(
         pl.col(c).cast(stage.OUTPUT_SCHEMA[c]) for c in direct.columns
-    )
-    # every column, nulls included: only the season column and the Int64 casts are the producer's
+    ).sort("team_id")
+
+
+def test_the_phases_are_sdv_pys_unchanged(plays, table) -> None:
+    # nulls and field goals included: from sportsdataverse-py#2004 on, sdv-py rates the kicks
+    # before fourth down itself, so only the season column and the Int64 casts are the producer's
     assert_frame_equal(
-        table.drop("season").sort("team_id"), expected.sort("team_id"), abs_tol=1e-12
+        table.drop("season").sort("team_id"),
+        _by_sdv_py(plays),
+        abs_tol=1e-12,
     )
+
+
+def test_field_goals_before_fourth_down_get_the_models_probability(plays) -> None:
+    from sportsdataverse.cfb.cfb_fourth_down import _fg_make_prob
+
+    filled = stage.with_fg_make_prob(plays)
+    fg = pl.col("fg_attempt")
+    left_out = plays.filter(fg & pl.col("fg_make_prob").is_null())
+    assert left_out.height > 20
+    assert filled.filter(fg)["fg_make_prob"].null_count() == 0
+    # what the pbp already had stays, and nothing but a field goal gets a value
+    had = pl.col("fg_make_prob").is_not_null()
+    assert filled.filter(plays["fg_make_prob"].is_not_null()).equals(plays.filter(had))
+    assert filled.drop("fg_make_prob").equals(plays.drop("fg_make_prob"))
+    assert filled.filter(~fg).equals(plays.filter(~fg))
+    # the same model as on fourth down: it returns the pbp's own numbers there
+    fourth = plays.filter(fg & had).select(
+        "fg_make_prob",
+        yards_to_goal=pl.col("start.yardsToEndzone").cast(pl.Float64),
+        season=pl.col("season").cast(pl.Float64),
+    )
+    model = _fg_make_prob(fourth.drop("fg_make_prob").to_pandas())
+    assert abs(fourth["fg_make_prob"].to_numpy() - model).max() < 1e-6
+
+
+def test_field_goal_columns_by_hand(plays, table) -> None:
+    """Attempts, makes over expected and the shrunk value, summed in plain Python."""
+    from sportsdataverse.cfb.cfb_special_teams_phase import _frame, _kept
+
+    kickers: dict[tuple[str, str], list[float]] = {}
+    for r in _kept(_frame(stage.with_fg_make_prob(plays))).iter_rows(named=True):
+        if r["fg_attempt"] and r["fg_kicker_player_id"] and r["fg_make_prob"] is not None:
+            key = (r["pos_team_id"], r["fg_kicker_player_id"])
+            kickers.setdefault(key, []).append(r["fg_made"] - r["fg_make_prob"])
+    every = [d for ds in kickers.values() for d in ds]
+    mean = sum(every) / len(every)
+    teams: dict[int, list[float]] = {}
+    for (team, _), ds in kickers.items():
+        n, total = len(ds), sum(ds)
+        shrunk = mean + n / (n + 99.1) * (total / n - mean)
+        att, moe, value = teams.get(int(team), (0, 0.0, 0.0))
+        teams[int(team)] = [att + n, moe + total, value + shrunk * n]
+    rated = table.filter(pl.col("fg_att").is_not_null())
+    assert set(rated["team_id"]) == set(teams)
+    for r in rated.iter_rows(named=True):
+        att, moe, value = teams[r["team_id"]]
+        assert r["fg_att"] == att
+        assert r["fg_moe_raw"] == pytest.approx(moe / att, abs=1e-12)
+        assert r["fg_moe_shrunk"] == pytest.approx(value / att, abs=1e-12)
+    best = rated.sort("fg_moe_shrunk", descending=True)["fg_rank"]
+    assert best.is_sorted() and best[0] == 1
+
+
+def test_an_attempt_without_a_usable_spot_stays_unrated(plays, table) -> None:
+    """Real plays with the spot taken off: ESPN has four such attempts since 2004."""
+    lost = plays.with_columns(
+        pl.when(pl.col("fg_make_prob").is_not_null()).then("start.yardsToEndzone")
+        .otherwise(pl.lit(0)).cast(plays.schema["start.yardsToEndzone"])
+        .alias("start.yardsToEndzone")
+    )
+    assert stage.with_fg_make_prob(lost).equals(lost)
+    old = stage.special_teams_table(lost, 2025)
+    assert old["fg_att"].sum() == _by_sdv_py(lost)["fg_att"].sum() < table["fg_att"].sum()
+
+
+def test_a_missing_field_goal_model_fails_the_season(plays, monkeypatch) -> None:
+    from sportsdataverse.cfb import cfb_fourth_down
+
+    monkeypatch.setattr(
+        cfb_fourth_down, "_fg_make_prob", lambda df: [float("nan")] * len(df)
+    )
+    with pytest.raises(RuntimeError, match="field goal model is missing"):
+        stage.special_teams_table(plays, 2025)
 
 
 def test_every_phase_is_published_kick_returns_included(table) -> None:

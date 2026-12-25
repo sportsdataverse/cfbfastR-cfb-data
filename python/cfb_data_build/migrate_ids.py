@@ -29,8 +29,8 @@ from cfb_data_build.io import _int64_id_cols, conform_ids, dataset_stem, write_d
 from cfb_data_build.publish import PUBLISH_REPOS, publish_dataset
 from cfb_data_build.recruiting import RECRUITING_SPECS
 
-#: The eleven tags that shipped ``team_id`` as text (re-verified on the 2025
-#: footers, 2026-11-30). Specs mirror derived.SPECS without importing its builders.
+#: The tags that shipped ``team_id`` as text (eleven on the 2025 footers, 2026-11-30, and the
+#: two at the end). Specs mirror derived.SPECS without importing its builders.
 SPECS: list[DatasetSpec] = [
     DatasetSpec("cfb_ratings_weekly", "cfb_ratings_weekly", "cfb_ratings_weekly"),
     DatasetSpec(
@@ -45,6 +45,10 @@ SPECS: list[DatasetSpec] = [
         for k in ("team_summaries", "passing", "rushing", "receiving")
     ),
     *RECRUITING_SPECS.values(),
+    # Written by cfb_model_publish.builders, which cast nothing until NM-0543: all 23 cfb_ratings seasons (2004-2026)
+    # and all 11 cfb_recruiting_proj ones (2016-2026) were text on 2026-12-22. Pass a scratch --base: neither is committed.
+    DatasetSpec("cfb_ratings", "cfb_ratings", "cfb_ratings"),
+    DatasetSpec("cfb_recruiting_proj", "cfb_recruiting_proj", "cfb_recruiting_proj"),
 ]
 
 

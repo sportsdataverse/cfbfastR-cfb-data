@@ -17,13 +17,14 @@ Expected `col_name | col_type | col_description` for each per-game-compiled **se
 | [adv_rushing](#adv-rushing) | one row per rusher | 15 | `espn_cfb_adv_rushing` |
 | [adv_receiving](#adv-receiving) | one row per receiver | 15 | `espn_cfb_adv_receiving` |
 | [adv_defensive](#adv-defensive) | one row per defensive team unit | 21 | `espn_cfb_adv_defensive` |
+| [adv_defensive_players](#adv_defensive_players) | one row per defender credited with a stat in a game | 14 | `espn_cfb_adv_defensive_players` |
 | [adv_turnover](#adv-turnover) | one row per team | 14 | `espn_cfb_adv_turnover` |
 | [adv_drives](#adv-drives) | one row per team | 10 | `espn_cfb_adv_drives` |
 | [adv_situational](#adv-situational) | one row per team | 73 | `espn_cfb_adv_situational` |
 | [play_participants](#play-participants) | one row per (play, athlete, role) | 56 | `espn_cfb_play_participants` |
 | [drives](#drives) | one row per drive | 15 | `espn_cfb_drives` |
 | [game_rosters](#game-rosters) | one row per rostered athlete per game | 70 | `espn_cfb_game_rosters` |
-| [rosters](#rosters) | one row per rostered athlete per season (deduped) | ~63 | `espn_cfb_rosters` |
+| [rosters](#rosters) | one row per rostered athlete per season (deduped) | 86 | `espn_cfb_rosters` |
 | [betting](#betting) | one row per game | 9 | `espn_cfb_betting` |
 | [schedules](#schedules) | one row per game | 34 | `espn_cfb_schedules` |
 | [cfb_schedules](#cfb_schedules) ‡ | one row per game (all divisions) | 43 | `cfb_schedules` |
@@ -48,9 +49,10 @@ Expected `col_name | col_type | col_description` for each per-game-compiled **se
 
 > † **Season-level summary datasets.** Unlike every table above (per-game `final`
 > JSON reshaped into a compiled season), these six are produced by
-> `R/espn_cfb_15_team_summaries_creation.R` (`cfb_league_averages` is Python-only,
-> `python/cfb_data_build/league_averages.py`), which aggregates a *full season* of
-> enriched play-by-play (`cfbfastR::load_cfb_pbp()`) into season-grained,
+> `python/cfb_data_build/team_summaries.py` (the port of
+> `R/espn_cfb_15_team_summaries_creation.R`, now retired) and
+> `python/cfb_data_build/league_averages.py`, which aggregate a *full season* of
+> enriched play-by-play (sdv-py's `load_cfb_pbp()`) into season-grained,
 > opponent-adjusted team and player summaries (the "Binion Box Score"). See the
 > [Season-level summary datasets](#season-level-summary-datasets) section at the end
 > of this file.
@@ -471,8 +473,11 @@ in this revision, and the threshold is a ratchet target, not a gate.
 Each season's asset ships with a `espn_cfb_qa_{season}_summary.json` sidecar carrying the
 season aggregate (`games`, `games_error_free`, `error_free_share`, `max_error_share`,
 `threshold_exceeded`, `blocking`, `counts_by_rule`) and the pre-publish **drift** findings:
-`schema_contract`, `null_rate`, `constant_column` and `rate_anomaly` computed against the
-previously published `espn_cfb_pbp` season asset.
+`schema_contract`, `null_rate`, `constant_column` and `rate_anomaly`, computed when the
+season's pbp is built, against the `espn_cfb_pbp` season asset it is about to replace.
+`drift_checked` is `false` when there was no such comparison (a first publish, or a release that
+could not be read). Sidecars without `drift_checked` compared the new asset with itself, so
+their empty `drift` says nothing.
 
 | col_name | col_type | col_description |
 | --- | --- | --- |
@@ -795,6 +800,49 @@ _Release tag: `espn_cfb_adv_defensive`_
 
 ---
 
+### adv_defensive_players
+
+One row per `(game_id, def_pos_team_id, player_name)` with at least one sack, interception,
+pass breakup, forced fumble or fumble recovery. Names come from the play text, so there is no
+player id.
+
+| col_name | col_type | col_description |
+| --- | --- | --- |
+| def_pos_team_id | integer | ESPN team id of the defense. |
+| def_pos_team | character | The defense's name. |
+| player_name | character | The defender as the play text or ESPN's box spells the name. |
+| sacks | double | Sacks; a shared sack counts half for each player. |
+| sacks_yards | double | Yards lost on those sacks (negative). |
+| interceptions | integer | Interceptions. |
+| interceptions_yards | integer | Interception return yards. |
+| fumble_recoveries | integer | Opponent fumbles recovered. |
+| fumble_recoveries_yards | integer | Yards on those recoveries. |
+| game_id | integer | ESPN game id. |
+| season | integer | Season year. |
+| week | integer | ESPN week. |
+| pass_breakups | integer | Pass breakups, interceptions not included. Null and 0 both mean none credited. |
+| forced_fumbles | integer | Fumbles forced. Null and 0 both mean none credited. |
+
+**Two sources for interceptions and breakups.** ESPN's play text for 2021-2024 and 2025 weeks
+1-8 names almost no one on a breakup, and in 2021-2023 it names the interceptor on fewer than
+half of the interceptions. Where ESPN's game box ([player_box](#player-box)) counts more than
+the text for a team in a game, the box's players replace the text's for that stat
+(`python/cfb_data_build/defensive_box_fill.py`). A team-game never mixes the two.
+
+**Still incomplete in the source:**
+
+- Breakups, 2021-2023: ESPN's box has them for 17% of 2021's team-games, 8% of 2022's and 53%
+  of 2023's (from week 5), against 95% or more from 2024. Don't rank breakups in those seasons.
+- 2004: the text names no one on a sack, breakup or forced fumble, so the file has no such
+  columns (10 columns, not 14).
+- Breakups, 2005-2006: about 550 a season, against 2,000 or more from 2007.
+- Sacks, 2013: 42 in the whole season, against about 3,000 in the seasons beside it.
+- Forced fumbles, 2021-2025: 144 (2024) to 495 (2025), against about 1,000 from 2011 to 2019.
+
+_Release tag: `espn_cfb_adv_defensive_players`_
+
+---
+
 ### adv_turnover
 
 One row per team (2 rows per game: index 0 = away, index 1 = home), bound across all games in a season.
@@ -1111,11 +1159,12 @@ retained.
 
 The **row set is ESPN's** (it supersedes the prior CFBD-sourced `espn_cfb_rosters`
 schema). On top of it, seven CollegeFootballData-only fields are LEFT-joined on
-`athlete_id` under a `cfbd_` prefix — the fields ESPN has no equivalent for. 78
-columns become 85; every ESPN column is untouched.
+`athlete_id` under a `cfbd_` prefix — the fields ESPN has no equivalent for. With
+`details_season` (below), 78 columns become 86; every ESPN column is untouched.
 
 | col_name | col_type | col_description |
 | --- | --- | --- |
+| details_season | integer | The season the row's class, height, weight, jersey and position describe. The row's own season from 2026 on. For 2004-2025, the last season up to 2025 the athlete is on a roster. `details_season == season` keeps the rows whose details are that season's own. |
 | cfbd_recruit_ids | character | CFBD recruiting-profile ids for the athlete, as a JSON array string (`"[62208]"`; a lone `[0]` means no profile was matched). The one field with no ESPN counterpart at all, and the link from a roster row into the recruiting datasets. |
 | cfbd_home_city | character | Hometown city (CFBD). |
 | cfbd_home_state | character | Hometown state/province (CFBD), two-letter for US addresses. |
@@ -1123,6 +1172,13 @@ columns become 85; every ESPN column is untouched.
 | cfbd_home_latitude | character | Hometown latitude as geocoded by CFBD, carried as published (string). |
 | cfbd_home_longitude | character | Hometown longitude as geocoded by CFBD, carried as published (string). |
 | cfbd_home_county_fips | character | Five-digit county FIPS of the hometown (CFBD) — the join key to US census/county tables. |
+
+> **Class, size, jersey and position before 2026 are mostly not that season's.** Those game
+> rosters were captured in 2025, and ESPN fills each one with the athlete's latest details:
+> Joe Burrow is a 215-pound senior wearing 9 in all five of his seasons. CFBD's rosters
+> repeat the same values, and no other source this repo reads has the originals. Filter on
+> `details_season == season` before computing class mix or size by season, and don't measure
+> year-over-year growth from these columns.
 
 > **`cfbd_home_*` is HOMETOWN, not birthplace.** ESPN separately ships
 > `birth_place_city` / `birth_place_state` / `birth_place_country`, which are BIRTH
@@ -1466,8 +1522,9 @@ _Release tag: `espn_cfb_teams`_
 
 The six datasets below are **not** reshaped per-game `final` JSON like every table
 above. Five of them (`team_summaries`, `passing`, `rushing`, `receiving`,
-`percentiles`) are produced by `R/espn_cfb_15_team_summaries_creation.R`, which loads a
-full season of enriched play-by-play via `cfbfastR::load_cfb_pbp()` and aggregates it
+`percentiles`) are produced by `python/cfb_data_build/team_summaries.py` (the R script it
+was ported from is retired), which loads a full season of enriched play-by-play via
+sdv-py's `load_cfb_pbp()` and aggregates it
 into season-grained, opponent-adjusted team and player summaries (the "Binion Box
 Score", ported from game-on-paper's `cfb-team-summaries`). Garbage-time plays are
 filtered before aggregation. The sixth, `cfb_league_averages`, is Python-only
@@ -1711,6 +1768,8 @@ table:
   included. That is wider than `valid_games` (FBS vs FBS), and it is not always the
   full schedule: a game the pbp lacks, or one under the snap floor, adds neither a game
   nor a win. Read the sums beside `paper_index_games_n`.
+- The winner of a game is the one in its final score (`homeFinalScore` / `awayFinalScore` in the
+  pbp), not the score on its last play row, which ESPN sometimes leaves stale.
 - Luck includes home field (the share has no home term).
 - `luck_z` is only z-like with enough games. Over the full 2024 season its spread across
   the 134 teams is 1.04 and it runs from -2.2 to +3.5. On the 2024 weekly table through
@@ -1751,15 +1810,15 @@ passers (1 = best).
 | yardsgame | double | Yards per game. |
 | success | double | Success rate over DROPBACKS (attempts + sacks + interceptions; a pick is never a success), like `EPAplay`; `success_n` = `dropbacks`. Until 2026-10 it was over attempts only. |
 | comp | double | Completions. |
-| att | double | Pass attempts. |
-| comppct | double | Completion percentage (mean completion indicator). |
+| att | double | Pass attempts that were not intercepted. The box score's attempts are `att + pass_int`, published as `comppct_n`. |
+| comppct | double | Completion percentage, `comp / (att + pass_int)`; null for a passer with no attempt. |
 | passing_td | double | Passing touchdowns. |
 | sacked | double | Sacks taken. |
 | sack_yds | double | Yards lost to sacks. |
 | pass_int | double | Interceptions thrown. |
 | detmer | double | Detmer index: `(yards / (400·games)) · ((TD+INT) / (1 + \|TD−INT\|))` — a TD/INT-weighted volume rating. |
 | detmergame | double | Per-game form of the Detmer index. |
-| dropbacks | double | `att + sacked` (pass attempts plus sacks). |
+| dropbacks | double | `att + pass_int + sacked` (every attempt plus sacks). |
 | sack_adj_yards | double | `yards − \|sack_yds\|` (sack-adjusted passing yards). |
 | yardsdropback | double | `sack_adj_yards / dropbacks`. |
 | TEPA_rank, EPAgame_rank, EPAplay_rank, success_rank, comppct_rank, yards_rank, yardsplay_rank, yardsgame_rank, sack_adj_yards_rank, yardsdropback_rank, detmer_rank, detmergame_rank | double | National ranks of the like-named metric (1 = best). |
@@ -1938,7 +1997,16 @@ _Release tag: `cfb_league_averages`_
 Per FBS team-game as-of matchup features (stage 41, `cfb_data_build.matchup_build`), one row
 per (season, game_id, team). Every value is computed from the team's plays dated strictly
 before the game; a team's first game of the season is null. Sources: the `cfbfastR_cfb_pbp`
-release + CFBD `/games`.
+release + CFBD `/games`, and `espn_cfb_adv_team_gamelog` for the EPA columns.
+
+> **The EPA columns changed source in December 2026.** `epa`, `pass_epa` and `rush_epa`, here
+> and in `cfb_matchup_line`, are now this repo's own EPA per rush and pass
+> (`EPA_passing_overall` and `EPA_rushing_overall` over `passes` and `rushes` in
+> `espn_cfb_adv_team_gamelog`), scored with one model for every season. They were means of
+> CFBD's `ppa`, which repriced turnovers for 2026: average pass `ppa` fell from 0.219 to 0.120
+> a play and rush from 0.132 to 0.096. The new columns sit lower (2025 pass EPA averages 0.10,
+> was 0.27), so refit anything trained on the old files. 48 team-games of 2014 and 2020
+> to 2024 are null where the game log has none of the team's earlier games.
 
 | Column group | Columns |
 |---|---|
@@ -1950,6 +2018,8 @@ release + CFBD `/games`.
 `rroe` is `rush − P(rush)` from the bundled `rush_expect` glm; `scoring_opp_rate_oe` is
 observed minus expected scoring-opportunity rate per drive from the bundled `scoring_opp` glm;
 `wepa` is EPA scaled by the 120 bundled situational weights (`cfb_model_build/cfb_matchup/artifacts/`).
+It still reads the `EPA` of the `cfbfastR_cfb_pbp` file, whose 2026 season is scored with a newer
+expected points model: `off_wepa` averages 2.26 to 2.53 in 2014 to 2025 and 2.94 in 2026.
 
 ### cfb_matchup_line
 
@@ -2018,7 +2088,9 @@ _Release tag: `cfb_team_opponent_splits`_
 Weekly AP (`ap`), AFCA Coaches (`coaches`) and CFP committee (`cfp`) poll history, one row
 per `(season, season_type, week, poll, team_id)`, 2004+, from ESPN's core-v2 rankings
 listing. Python-only (`python/cfb_data_build/polls.py`), no R counterpart. ESPN's week W
-poll is the one released ENTERING week W (week 1 = preseason); the postseason's week 1 is
+poll is the one released ENTERING week W (week 1 = preseason). ESPN files the preseason AP
+and Coaches polls of 2025 and 2026 under season type 1; they are stored here as season type
+2, week 1, like every other season. The postseason's week 1 is
 the final poll and sequences after the regular season's last published week. Every run
 rebuilds the season from ESPN (an idempotent refetch -- ESPN keeps poll history, so this
 is not append-only like `cfb_fpi_weekly`); only the 25 ranked teams are captured, never
@@ -2169,7 +2241,10 @@ Index: eight performance margins through an intercept-free logistic, so an even 
 reads 50/50. The weights were fitted there and are not refitted here.
 
 A game is scored when it is completed, has a winner and both sides ran at least 20
-scrimmage snaps; regular season and postseason, FBS and FCS. In 2024 that is 945 of
+scrimmage snaps; regular season and postseason, FBS and FCS. The winner comes from the
+game's final score (`homeFinalScore` / `awayFinalScore`). The last play row's score is stale
+in some games: it named the wrong winner in 22 of them from 2004 to 2025, and read as a tie
+in 24 decided games, which were left out. In 2024 that is 945 of
 the 946 games in the pbp. The season sums are the `deserved_wins` / `luck_*` / `paper_index_wins` columns
 of [team_summaries](#team_summaries).
 
@@ -2180,7 +2255,7 @@ of [team_summaries](#team_summaries).
 | season | integer | Season year. |
 | season_type | integer | ESPN season type of the game: 2 regular, 3 postseason. |
 | week | integer | ESPN week; the postseason restarts at 1. |
-| won | logical | The team outscored its opponent. |
+| won | logical | The team outscored its opponent, by the final score. |
 | paper_share | double | The team's deserved-win probability, 0-1. |
 | opp_share | double | The opponent's; the two sum to 1. |
 | success_margin | double | Success rate, team minus opponent. |
@@ -2292,9 +2367,11 @@ _Release tag: `cfb_adjusted_breakdowns`_
 ### cfb_special_teams_phase
 
 Special teams by phase: one row per (season, team) for every team on either side of a kept punt or kickoff, or with a
-rated FG attempt (stage 70, `python/cfb_data_build/special_teams_phase.py`). The values are sdv-py
+rated FG attempt (stage 70, `python/cfb_data_build/special_teams_phase.py`). The phase values are sdv-py
 `sportsdataverse.cfb.cfb_special_teams_phase` over the released pbp of the season's FBS-vs-FBS games (both schedule
-divisions `fbs`, every play type, game 401635537 removed); this repo adds the `season` column and the Int64 casts.
+divisions `fbs`, every play type, game 401635537 removed); this repo adds the `season` column, the Int64 casts and,
+until the pinned sdv-py does it, the make probability of field goals tried before fourth down (5 to 9% of a season's;
+files from before 2026-12-25 leave them out).
 Each phase is EPA per opportunity from the side of the team rated (the kicking team for punts and kickoffs, the
 returning team for punt and kick returns; kickoff rows carry the receiver as `pos_team`, so their EPA is negated for
 the kicking team), on plays outside garbage time by the score-margin rule, so every phase reads higher = better. The
@@ -2320,9 +2397,9 @@ help it as it helps the other three. The phase is published; read a kick-return 
 | `<phase>_rank` | double | Rank on `_shrunk`, highest first, average ties. A team not rated in the phase gets a trailing rank (n + 1, n + 2, ... in team-id order, no meaning): filter on `<phase>_n` not null. |
 | st_epa_per_game | double | The sum of the four phases' `_epa_per_game` (a phase with no opportunities adds 0). |
 | st_rank | double | Rank on `st_epa_per_game`, highest first. |
-| fg_att | integer | FG attempts outside garbage time with EPA, a make probability and a kicker id; null when the team has none. |
+| fg_att | integer | FG attempts on any down outside garbage time with EPA, a usable spot and a kicker id; null when the team has none. |
 | fg_moe_raw | double | FG makes over expected per attempt (`fg_made - fg_make_prob`), the team's attempts. |
-| fg_moe_shrunk | double | The attempt-weighted mean of the team's kickers' shrunk makes over expected (beta-binomial prior of 118.6 attempts toward the season's league mean). |
+| fg_moe_shrunk | double | The attempt-weighted mean of the team's kickers' shrunk makes over expected (beta-binomial prior of 99.1 attempts toward the season's league mean). |
 | fg_rank | double | Rank on `fg_moe_shrunk`, highest first, average ties. A team with no rated attempt gets a trailing rank (no meaning): filter on `fg_att` not null. |
 
 Phases (`<phase>`): `punt`, `kickoff`, `punt_return`, `kick_return` (labelled noisier; see above). FG makes are not EPA and

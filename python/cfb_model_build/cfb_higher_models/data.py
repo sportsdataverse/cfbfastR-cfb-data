@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import polars as pl
 
@@ -63,9 +64,19 @@ def _as_polars(df) -> pl.DataFrame:
     return df if isinstance(df, pl.DataFrame) else pl.from_pandas(df)
 
 
+def _snapshot_paths(seasons: list[int]) -> tuple[Path, Path, Path]:
+    span = f"{min(seasons)}_{max(seasons)}"
+    season_key = "-".join(map(str, sorted(set(seasons))))
+    return (
+        _CACHE / f"weekly_{span}.parquet",
+        _CACHE / f"games_{span}.parquet",
+        _CACHE / f"ratings_v2_{season_key}.parquet",
+    )
+
+
 def load_weekly(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     """Team-week as-of features, cached to parquet (the release fetch is slow)."""
-    key = _CACHE / f"weekly_{min(seasons)}_{max(seasons)}.parquet"
+    key, _, _ = _snapshot_paths(seasons)
     if cache and key.exists():
         return pl.read_parquet(key)
     from sportsdataverse.cfb import load_cfb_team_summaries_weekly
@@ -97,13 +108,28 @@ def load_ratings(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     the surface never does. Prefixed ``rt_`` here so the collision is
     impossible to make by accident.
     """
-    key = _CACHE / f"ratings_{min(seasons)}_{max(seasons)}.parquet"
+    # v2 preserves the source marker; v1 stripped it even when present.
+    _, _, key = _snapshot_paths(seasons)
     if cache and key.exists():
-        return pl.read_parquet(key)
+        try:
+            cached = pl.read_parquet(key)
+        except (OSError, pl.exceptions.PolarsError):
+            # A failed legacy write must not prevent a fresh source read.
+            pass
+        else:
+            if cached.schema.get("ratings_engine") == pl.String:
+                ids = cached["ratings_engine"].str.strip_chars()
+                if len(ids) and not ids.null_count() and not (ids == "").any():
+                    return cached
     from sportsdataverse.cfb import load_cfb_ratings_weekly
 
     df = _as_polars(load_cfb_ratings_weekly(seasons))
-    keys = {"team_id", "season", "through_week"}
+    keys = {"team_id", "season", "through_week", "ratings_engine"}
+    marker = (
+        pl.col("ratings_engine").cast(pl.String)
+        if "ratings_engine" in df.columns
+        else pl.lit(None, dtype=pl.String).alias("ratings_engine")
+    )
     df = df.select(
         *[pl.col(c) for c in ("team_id", "season", "through_week")],
         *[
@@ -111,16 +137,24 @@ def load_ratings(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
             for c, dt in zip(df.columns, df.dtypes)
             if c not in keys and dt.is_numeric() and not c.endswith("_rank")
         ],
+        marker,
     )
     if cache:
         key.parent.mkdir(parents=True, exist_ok=True)
-        df.write_parquet(key)
+        # Close the handle before replacing the destination on Windows.
+        with NamedTemporaryFile(dir=key.parent, prefix=key.stem, delete=False) as f:
+            staged = Path(f.name)
+        try:
+            df.write_parquet(staged)
+            staged.replace(key)
+        finally:
+            staged.unlink(missing_ok=True)
     return df
 
 
 def load_games(seasons: list[int], *, cache: bool = True) -> pl.DataFrame:
     """Completed games with scores, one row per game."""
-    key = _CACHE / f"games_{min(seasons)}_{max(seasons)}.parquet"
+    _, key, _ = _snapshot_paths(seasons)
     if cache and key.exists():
         return pl.read_parquet(key)
     from sportsdataverse.cfb import load_cfb_schedule
@@ -227,6 +261,7 @@ def build_game_frame(
     enrich: bool = False,
     blend_k: float = 4.0,
     cache: bool = True,
+    snapshot_only: bool = False,
     verbose: bool = True,
 ) -> pl.DataFrame:
     """One row per game with STRICTLY as-of features for both teams.
@@ -235,6 +270,10 @@ def build_game_frame(
     earlier are dropped -- week 1 has no prior week, and week 2 rests on a
     single game of data (measured MAE 20.98 for weeks 2-4 vs 12.98 for 13+),
     so early weeks are noise that a caller should opt into knowingly.
+
+    For a holdout comparison set snapshot_only=True and point CFB_HM_CACHE
+    at the original fit's dedicated directory. Never fetch or refresh any
+    input in that mode, including ratings whose engine is unknown.
 
     Returns columns: game_id, season, week, neutral_site, home/away ids,
     ``{feat}_home`` / ``{feat}_away`` for every feature, and the three targets
@@ -245,13 +284,22 @@ def build_game_frame(
             everything (which is what a silent key-namespace mismatch looks
             like -- see the home/pos_team namespace bug in cfb_ratings).
     """
-    weekly = load_weekly(seasons, cache=cache)
-    games = load_games(seasons, cache=cache)
-    # Carry BOTH rating systems (see load_ratings): the shipped closed form is
-    # only meaningful on rt_adj_net, while the spine's efficiency detail lives
-    # in the summaries. A head may use either or both.
+    if snapshot_only:
+        if not cache:
+            raise ValueError("snapshot_only requires the fit's cache")
+        weekly, games, ratings = (
+            pl.read_parquet(path) for path in _snapshot_paths(seasons)
+        )
+    else:
+        weekly = load_weekly(seasons, cache=cache)
+        games = load_games(seasons, cache=cache)
+        ratings = load_ratings(seasons, cache=cache)
+    if "ratings_engine" not in ratings.columns:
+        ratings = ratings.with_columns(
+            pl.lit(None, dtype=pl.String).alias("ratings_engine")
+        )
     weekly = weekly.join(
-        load_ratings(seasons, cache=cache).with_columns(
+        ratings.with_columns(
             pl.col("team_id").cast(pl.Int64),
             pl.col("season").cast(pl.Int64),
             pl.col("through_week").cast(pl.Int64),
@@ -281,6 +329,7 @@ def build_game_frame(
         pl.col("season").cast(pl.Int64),
         pl.col("through_week").cast(pl.Int64),
         *[pl.col(c).cast(pl.Float64) for c in feats],
+        pl.col("ratings_engine"),
     )
     # Rest is derived BEFORE the select, on the full games frame -- the select
     # below drops the kickoff date, and add_rest needs it. Getting this order
@@ -330,7 +379,12 @@ def build_game_frame(
 
     for side in ("home", "away"):
         side_w = w.rename({c: f"{c}_{side}" for c in feats}).rename(
-            {"team_id": f"_tid_{side}", "through_week": "_asof"}
+            {
+                "team_id": f"_tid_{side}",
+                "through_week": "_asof",
+                # Not suffixed _home/_away: paired_features must stay numeric.
+                "ratings_engine": f"_ratings_engine_{side}_metadata",
+            }
         )
         g = g.join(
             side_w,
@@ -370,6 +424,8 @@ def build_game_frame(
                 f"with no opponent-adjusted rating (ridge needs a few games; "
                 f"mostly weeks 2-3). Pass require_rating=False to keep them."
             )
+    if snapshot_only and set(g["season"].unique()) != set(seasons):
+        raise ValueError("Cached game frame does not cover the requested seasons")
     return g
 
 

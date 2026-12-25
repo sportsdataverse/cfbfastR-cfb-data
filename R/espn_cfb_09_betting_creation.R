@@ -14,6 +14,12 @@ if (!exists("read_final_json")) source("R/_data_utils.R")
   suppressWarnings(as.numeric(s))
 }
 
+# The game total; ESPN's 0 and -1 mean no provider quoted one.
+.odds_total <- function(b) {
+  total <- .odds_num(b[["over_under"]])
+  if (is.na(total) || total <= 0) NA_real_ else total
+}
+
 # A persisted flag: a logical, "true"/"t"/"false"/"f" (any case), or a number; NA otherwise.
 .odds_flag <- function(v) {
   if (is.list(v)) v <- if (length(v)) v[[1]] else NULL
@@ -34,7 +40,7 @@ if (!exists("read_final_json")) source("R/_data_utils.R")
 # total. Every field is read with [[ ]]: `$` partial-matches a missing over_under to
 # over_under_available.
 .over_under_available <- function(b) {
-  total <- .odds_num(b[["over_under"]])
+  total <- .odds_total(b)
   if (is.na(total)) return(FALSE)
   flag <- .odds_flag(b[["over_under_available"]])
   if (!is.na(flag)) return(flag)
@@ -51,17 +57,28 @@ if (!exists("read_final_json")) source("R/_data_utils.R")
 reshape_betting <- function(g) {
   b <- g[["betting"]]
   if (is.null(b)) return(data.frame())
+  spread <- .odds_num(b[["game_spread"]])
+  home_spread <- .odds_num(b[["home_team_spread"]])
+  home_favorite <- .odds_flag(b[["home_favorite"]])
+  # A quoted line is home-relative in both columns; where one aux has opposites, game_spread is
+  # the quote (see the Python reshaper). A default line has opposite signs by design.
+  if (isTRUE(.odds_flag(b[["game_spread_available"]])) && isTRUE(spread != 0 && home_spread == -spread)) {
+    home_spread <- spread
+    home_favorite <- spread < 0
+  }
   data.frame(
     game_id               = as.integer(g$id),
     season                = as.integer(g$season),
     week                  = if (!is.null(g$week)) as.integer(g$week) else NA_integer_,
-    game_spread           = .odds_num(b[["game_spread"]]),
-    over_under            = .odds_num(b[["over_under"]]),
-    home_favorite         = .odds_flag(b[["home_favorite"]]),
-    home_team_spread      = .odds_num(b[["home_team_spread"]]),
+    game_spread           = spread,
+    over_under            = .odds_total(b),
+    home_favorite         = home_favorite,
+    home_team_spread      = home_spread,
     game_spread_available = .odds_flag(b[["game_spread_available"]]),
     over_under_available  = .over_under_available(b),
     odds_source           = as.character(b[["odds_source"]] %||% NA),
+    odds_provider         = as.character(b[["odds_provider"]] %||% NA),
+    odds_line_type        = as.character(b[["odds_line_type"]] %||% NA),
     stringsAsFactors = FALSE
   )
 }

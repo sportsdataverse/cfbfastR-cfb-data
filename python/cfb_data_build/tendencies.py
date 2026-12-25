@@ -266,7 +266,8 @@ def coach_tendencies(
 def coach_careers(season_files: list[Path]) -> pl.DataFrame:
     """Sum every written ``coach_tendencies`` season per coach; rates recomputed.
 
-    ``teams`` lists the schools coached (first to last season). Careers cover
+    ``teams`` lists the schools coached (first to last season), each once under
+    its latest name: a renamed school keeps its team id. Careers cover
     only the seasons present on disk, so a partial output root yields partial
     careers -- the build prints which seasons went in.
     """
@@ -276,18 +277,14 @@ def coach_careers(season_files: list[Path]) -> pl.DataFrame:
     from sportsdataverse.football.tendencies import aggregate_tendencies
 
     careers = aggregate_tendencies(frames, keys=("coach",))
+    rows = pl.concat(frames, how="diagonal_relaxed").sort(["season", "pos_team"])
+    # a frame whose names never resolved carries the id in pos_team itself
+    team = "pos_team_id" if "pos_team_id" in rows.columns else "pos_team"
     teams = (
-        pl.concat(frames, how="diagonal_relaxed")
-        .sort(["season", "pos_team"])
+        rows.group_by("coach", pl.col(team).alias("team"), maintain_order=True)
+        .agg(pl.col("pos_team").cast(pl.Utf8).drop_nulls().last())
         .group_by("coach", maintain_order=True)
-        .agg(
-            pl.col("pos_team")
-            .cast(pl.Utf8)
-            .drop_nulls()
-            .unique(maintain_order=True)
-            .str.join(", ")
-            .alias("teams")
-        )
+        .agg(pl.col("pos_team").drop_nulls().str.join(", ").alias("teams"))
     )
     careers = careers.join(teams, on="coach", how="left").with_columns(
         role=pl.lit("HC")

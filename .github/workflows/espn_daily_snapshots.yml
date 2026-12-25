@@ -11,6 +11,8 @@ name: ESPN Daily Snapshots
 #       coaches      -> `espn_{league}_coaches`      (pro daily, college Mondays only)
 #       futures      -> `espn_{league}_futures`      (8 leagues)
 #       event odds   -> `espn_{league}_event_odds`   (8 leagues, today + 7 days)
+#       team power index -> `espn_{league}_team_power_index` (NFL FPI, NBA / WNBA /
+#                       MBB BPI; behind the SDV_TEAM_POWER_INDEX variable)
 #       Yahoo        -> `yahoo_nfl_injuries`, `yahoo_{nfl,nba}_odds`,
 #                       `yahoo_nfl_transactions` (LEDGER)
 #
@@ -72,6 +74,10 @@ on:
         required: false
         type: boolean
         default: false
+      power_index_seasons:
+        description: 'Space-separated finished seasons (ending years) of the team power index to read as well'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -173,6 +179,28 @@ jobs:
           LEAGUES: ${{ inputs.leagues }}
         run: |
           uv run --no-sync python daily_snapshots.py espn_event_odds ${LEAGUES:+-l $LEAGUES} ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+      # Built every day and kept in the artifact below, but published only once the repository
+      # variable SDV_TEAM_POWER_INDEX is 1 (`gh variable set SDV_TEAM_POWER_INDEX --body 1`):
+      # the first publish creates four release tags, which is the owner's call. Until then it
+      # builds under out/preview, which the missing-days report below skips.
+      - name: ESPN team power index snapshot
+        if: always()
+        timeout-minutes: 30
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
+        run: |
+          uv run --no-sync python daily_snapshots.py espn_team_power_index ${LEAGUES:+-l $LEAGUES} ${{ vars.SDV_TEAM_POWER_INDEX != '1' && '--out out/preview' || '' }} ${{ (inputs.dry_run || vars.SDV_TEAM_POWER_INDEX != '1') && '--dry-run' || '--publish' }}
+      # ESPN keeps a finished season's last table, so past seasons are read on request only.
+      - name: ESPN team power index, finished seasons
+        if: always() && inputs.power_index_seasons
+        timeout-minutes: 30
+        env:
+          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          LEAGUES: ${{ inputs.leagues }}
+          SEASONS: ${{ inputs.power_index_seasons }}
+        run: |
+          uv run --no-sync python daily_snapshots.py espn_team_power_index ${LEAGUES:+-l $LEAGUES} --seasons $SEASONS --out out/finished_seasons ${{ (inputs.dry_run || vars.SDV_TEAM_POWER_INDEX != '1') && '--dry-run' || '--publish' }}
       - name: Yahoo injuries snapshot
         if: always()
         timeout-minutes: 30

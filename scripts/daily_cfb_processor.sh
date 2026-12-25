@@ -63,13 +63,14 @@ if [ "$CFB_DATA_JOBS" != 1 ] && [ "$CFB_UPLOAD_JOBS" != 1 ] && [ "$DRY_RUN" != 1
 export CFB_UPLOAD_JOBS
 # Steps that publish in-process even with the pool on: a later step of the same season reads
 # what they publish from the RELEASE, so it must be there before that step starts.
-#   pbp           -> qa (drift), summaries, adjustment_ledger, adjusted_breakdowns,
+#   pbp           -> summaries, adjustment_ledger, adjusted_breakdowns,
 #                    special_teams_phase, ratings_weekly, team_summaries_weekly, matchup_*
+#   gamelog       -> matchup_* (their EPA columns, load_cfb_adv_team_gamelog)
 #   cfb_schedules -> the same release readers (load_cfb_schedule)
 #   cfb_rosters   -> recruiting (team_portal, returning_production via load_cfb_rosters)
 #   recruiting    -> its own team_portal reads the cfb_recruits release recruits publishes
 #   crosswalk     -> has its own uploader (build_cfb_crosswalk.py --upload)
-PUBLISH_INLINE="pbp cfb_schedules cfb_rosters recruiting crosswalk"
+PUBLISH_INLINE="pbp gamelog cfb_schedules cfb_rosters recruiting crosswalk"
 LOG_DIR="${CFB_LOG_DIR:-logs}"
 # The dataset root, as the python/ steps see it (they run from python/) and as the repo root does.
 if [ -n "${CFB_DATA_BASE:-}" ]; then
@@ -99,8 +100,8 @@ PY_USAGE="adv_player_usage adv_position_group_usage adv_tackles adv_position_gro
 # career history), so unlike rolling_windows it does not wait for PY_WEEKLY.
 # paper_index_games <- this run's cfb/pbp only, the same way.
 PY_DERIVED="gamelog team_opponent_splits metric_curves paper_index_games"
-# Report-only data-integrity gate (V2). Runs after pbp so its drift gate can
-# read the season parquet this run just wrote. Published since the deliberate
+# Report-only data-integrity gate (V2). Runs after pbp because it copies the drift
+# findings the pbp build recorded against the release it was about to replace. Published since the deliberate
 # first espn_cfb_qa_2026 release; still report-only -- qa.BLOCKING is False, so
 # the tag records the verdict and never fails the build.
 PY_QA="qa"
@@ -136,7 +137,8 @@ PY_ROSTERS="cfb_rosters"
 PY_WEEKLY="rolling_windows ratings_weekly team_summaries_weekly defense_vs_position"
 # The matchup datasets (stages 41/42) read the cfbfastR_cfb_pbp release the R
 # chain published above plus CFBD /games + /lines (needs CFBD_API_KEY); the line
-# also reads the PRIOR season's release for its prev_* block. No final.json.
+# also reads the PRIOR season's release for its prev_* block. No final.json. Their EPA
+# columns come from the gamelog release this run publishes, so they wait for it.
 PY_MATCHUP="matchup_features matchup_line"
 # The adjusted-EPA ledger (stage 68) lays out the summaries' net_adj_epa game by game and must
 # sum to it, so it reads the same pbp + schedule releases right after summaries publishes (not
@@ -336,6 +338,8 @@ after() {
   case "$1" in
     pbp | coaches | cfb_rosters | crosswalk) echo "" ;;
     gamelog) echo "adv_team" ;;
+    matchup_features | matchup_line) echo "pbp gamelog" ;;
+    adv_defensive_players) echo "pbp player_box adv_team" ;;
     team_opponent_splits) echo "gamelog adv_situational" ;;
     cfb_schedules) echo "schedules" ;;
     coach_tendencies) echo "pbp cfb_schedules coaches" ;;
@@ -462,8 +466,10 @@ for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
   TMPLOG=$(mktemp "${TMPDIR:-/tmp}/cfbfastR_cfb_data_${i}.XXXXXX.log")
   {
     if [ "$NO_GIT" != 1 ]; then
-      git config --local user.email "action@github.com"
-      git config --local user.name "Github Action"
+      # Only when unset: run by hand, this must not replace your own name in .git/config. A checkout
+      # with none (an Actions runner) gets this one; the droplet's already has it stored.
+      git config user.email >/dev/null || git config --local user.email "action@github.com"
+      git config user.name >/dev/null || git config --local user.name "Github Action"
     fi
     SEASON_RC=0
 

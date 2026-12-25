@@ -19,6 +19,18 @@ parquet/csv/rds. Sibling of `cfbfastR-cfb-raw` (Python/uv).
   this checkout's AND main's uv.lock pin. `cron_daily_cfb.sh` runs it before building, and every real publish
   (`publish_dataset`, `upload_artifacts`) re-checks main's pin, so a build that pulled before a pin bump merged
   cannot publish (incident 2026-11-26). `CFB_SKIP_PIN_CHECK=1` overrides, for a pin-bump branch's own republish.
+- `republish_summaries.yml` (manual workflow) — rebuilds FINISHED seasons of the team-summaries family on a
+  runner; the daily build writes the current season only, so a producer fix reaches older ones no other way. It
+  compares with the release first (`python -m cfb_data_build.summaries_republish check`) and uploads nothing
+  unless `publish` is ticked and every season passes. Its rules cover the December 2026 fixes: a later fix
+  needs its own rule, not a looser one.
+- `republish_past_seasons.yml` (manual workflow) — the same for `espn_cfb_adv_defensive_players`,
+  `espn_cfb_rosters`, `cfb_paper_index_games`, `espn_cfb_betting`, `cfb_schedules` and
+  `cfb_special_teams_phase`, rebuilt from released files (`python -m cfb_data_build.past_season_fixes build`;
+  `datasets` names which).
+  Run it before `republish_summaries.yml`: the team summaries hold the season sums of the Paper Index games.
+- `republish_matchup_epa.yml` (manual workflow) — the same for the EPA columns of `cfb_matchup_features` and
+  `cfb_matchup_line`, 2014 on (`python -m cfb_data_build.matchup_epa build`).
 - `Rscript R/releases_init.R` — one-time release-tag creation on both publish repos.
 - `uv run python python/espn_injuries_daily_snapshot.py [-l nfl ...] [--publish]` — daily
   ESPN injuries snapshot, all 8 leagues (see "ESPN injuries" below). Build-only by default.
@@ -66,7 +78,7 @@ exit 3 and no model; `cfb_model_publish` refuses a QBR model without a passing
 Supporting packages: `cfb_data_ingest`, `cfb_model_pbp`, `cfb_model_publish`,
 `cfb_model_reports`. Figures: `uv sync --group figures` (plotnine). GAM tests (`rb_eval`):
 `uv sync --group gam`; they skip cleanly otherwise. Integration checklist:
-`python/model_training/HANDOFF.md`. `R/espn_cfb_16_model_pbp.R` folds model output into the
+`python/cfb_model_build/model_training/HANDOFF.md`. `R/espn_cfb_16_model_pbp.R` folds model output into the
 published `model_pbp` dataset.
 
 ## Model registry
@@ -154,19 +166,21 @@ overwrite, never write a zero-row asset. It **reuses** the injuries stage's
   default; `--publish` uploads, `--dry-run` plans. Tests:
   `tests/test_espn_depthcharts_snapshot.py` (offline, no network).
 
-## Daily snapshot surfaces — transaction ledgers, coaches, futures, odds, Yahoo
+## Daily snapshot surfaces — transaction ledgers, coaches, futures, odds, power index, Yahoo
 
-`python/daily_snapshots.py <surface>`, one registry-driven driver for seven surfaces (one
-workflow step each in `espn_daily_snapshots.yml`). Fetch and flatten live in
-`sportsdataverse.espn_snapshots`; this stage reuses the injuries stage's `append_snapshot` /
+`python/daily_snapshots.py <surface>`, one registry-driven driver for eight surfaces (one
+workflow step each in `espn_daily_snapshots.yml`, plus one that reads finished seasons of the power
+index on request). Fetch and flatten live in `sportsdataverse.espn_snapshots` (the power index:
+`python/espn_team_power_index.py`); this stage reuses the injuries stage's `append_snapshot` /
 `conform_to` / `read_prior` / `_publish` and owns only the merge, the season asset and cadence.
 
 **Runs on sdv-py main, not `uv.lock`.** The workflow installs main over the frozen sync. The lock
 stays behind on purpose: the CFB builds run from it, and moving it changes what they publish, so it
-moves with an approved reprocess. Until it does, `tests/test_daily_snapshots.py` cannot be collected
-on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv pip install
+moves with an approved reprocess. Until it does, `tests/test_daily_snapshots.py` and
+`tests/test_espn_team_power_index_snapshot.py` cannot be collected on the locked sdv-py; `tests.yml`
+runs them in their own step on main. Locally: `uv pip install
 "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py.git@main"`, then
-`uv run --no-sync pytest tests/test_daily_snapshots.py`.
+`uv run --no-sync pytest tests/test_daily_snapshots.py tests/test_espn_team_power_index_snapshot.py`.
 
 - **Two merge shapes.** `espn_transactions` and `yahoo_transactions` are LEDGERS: the season asset
   is the union of every day's rows, one row per `(league, transaction_key)`, the newest
@@ -176,15 +190,40 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   PREVIOUS season's asset is updated there and relabelled with that season, not copied into the new
   one (the NBA feed files rows back to January under the next season, so a season-label flip would
   otherwise duplicate a year). Only one season back is checked.
-  Everything else (coaches, futures, event odds, Yahoo injuries / odds) APPENDS by `as_of_date`
+  Everything else (coaches, futures, event odds, team power index, Yahoo injuries / odds) APPENDS by `as_of_date`
   like injuries; what a same-day re-run keeps is listed under "Two runs on one UTC day" below.
-- **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds}`, `yahoo_nfl_injuries`,
+- **Tags:** `espn_{league}_{transactions,coaches,futures,event_odds,team_power_index}`, `yahoo_nfl_injuries`,
   `yahoo_{nfl,nba}_odds`, `yahoo_nfl_transactions`; asset `<dataset>_{season}.parquet`.
-  `{season}` is the rows' own `season` for ESPN transactions / coaches / futures; event odds and all
+  `{season}` is the rows' own `season` for ESPN transactions / coaches / futures / team power index; event odds and all
   Yahoo surfaces use sdv-py's `most_recent_<league>_season()` (date math, no request) -- Yahoo's own
   label differs (it calls the 2026-27 NBA season 2026; ESPN and every SDV loader say 2027).
+- **Team power index** (published since 2026-12-22). `espn_team_power_index` is ESPN's one-row-per-team
+  rating table (NFL FPI; NBA, WNBA, MBB BPI) from the fitt-v3 `powerindex` page, tag
+  `espn_{league}_team_power_index`, asset `team_power_index_{season}`. The repository variable
+  `SDV_TEAM_POWER_INDEX=1` is what publishes it; any other value only plans the upload.
+  Fetch glue is `python/espn_team_power_index.py`; the flatten is sdv-py's `parse_fpi`.
+  - Not `espn_cfb_power_index` (one row per GAME and team) and not `cfb_fpi_weekly`; CFB is left out
+    because it has both. ESPN answers WBB with HTTP 400 ("not supported"), and has
+    no NHL table and no usable MLB one. First live read, 2026-12-22: NFL 32 teams, NBA 30, WNBA 15, MBB 365.
+  - `last_updated` is when ESPN computed the run; two days with the same stamp are the same run.
+    A metric listed in two blocks gets the second block's name as a suffix (`playoffbpi_playoffs`).
+  - Finished seasons come from a manual run (`power_index_seasons`). A complete re-read replaces the held rows with
+    the same `last_updated`, on any day; a re-read missing a team or a column with values, or one that warned, does not.
+  - ESPN decides the columns, so one it stops listing stays in the season asset as nulls
+    (`open_columns`); every other surface still drops a column the library retired.
+  - With the variable off it builds under `out/preview`, which the missing-days report skips.
+  - A finished season keeps its last table: `--seasons 2024 2025`, or the workflow's
+    `power_index_seasons` input. Asked for a season it lacks, ESPN answers with the CURRENT one, so
+    the stage checks the season in the answer and names the league and season as FAILED. `as_of_date`
+    on those rows is the day they were read.
+  - Past seasons that exist: NFL 2015 on, NBA 2017 on (2021 has 3 teams and is left out), WNBA 2023 on,
+    MBB 2008 on. ESPN lists every NBA 2017 team twice, once with a 6 to 8 game record: the entry with
+    the most games is kept. `bpirank` in NBA 2017 to 2020 is not a rank among 30 teams (it runs past
+    50,000) and is published as null.
+  - `last_updated` can predate the rest of a season's row: NFL 2022 and NBA 2022 say December 2022 but
+    carry the full season's record and the title winner. Nothing says which day their rating is from.
 - **Cost (sequential, paced):** transactions 5+/day, coaches ~148/day for the 5 pro leagues,
-  futures 16, event odds 64 (today + 7 dates x 8 leagues), Yahoo 35 (32 are per-team transaction
+  futures 16, event odds 64 (today + 7 dates x 8 leagues), team power index 4, Yahoo 35 (32 are per-team transaction
   pages), plus two to four release-asset reads per ledger league. College coaches (cfb/mbb/wbb,
   ~1,034 Core v2 requests at 1s) run **Mondays only** (UTC); a league named with `-l` runs any day.
 - **Isolation and exit code:** each league is its own call and `try`. The step exits 1, after the
@@ -196,8 +235,8 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   depth-chart stages exit 1 for a failed league too.
 - **A new ledger starts with the whole feed.** A page holds 500 rows and the feed runs back to
   the league's first move of the year (NFL 2,585 rows, NHL 1,681, MLB 3,529 on 2026-12-16), so a league with no ledger reads
-  every page. Earlier years are still there too: the endpoint answers `season=2025` and
-  `dates=20251201-20251231` (not wired).
+  every page of the current calendar year, which is how ESPN files the feed. Runs in January, and runs
+  reading back over New Year, also read the year before (`season=2025`; sportsdataverse-py #1967).
 - **An early stop is never written.** After missed days the ESPN transactions fetch reads back to
   the last day the ledger holds. If a page fails on the way, writing the rest would stamp today on
   the ledger and the next run would see no gap, losing those days. So nothing is written, and the
@@ -228,7 +267,9 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
     it had (the slate moves on during the day);
   - an empty later read never touches the day, in any stage;
   - coaches, futures, Yahoo injuries: the day stays when the later read has fewer rows, unless the
-    library warned that the read was partial, in which case the two are merged.
+    library warned that the read was partial, in which case the two are merged;
+  - team power index: the day also stays when the later read fills fewer cells, since ESPN can drop
+    a block of columns without dropping a team.
 - **Missing days.** The last step, `python/snapshot_gaps.py`, lists in the job summary every UTC day
   absent from the files that run built (Mondays only for college coaches; not the ledgers, which
   read back), with a warning on the run page for a day lost since the previous snapshot. It also
@@ -239,11 +280,10 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
   it with `gh run download` and `gh release upload --clobber` before the next scheduled run.
 - **Known gaps (sdv-py, not this stage):** a Yahoo row without a player or type id is keyed on its
   comment, so editing that comment mints a second row; an ESPN row without a `team_id` is keyed on
-  the abbreviation, name or description, so its key changes if the id is filled in later; the ESPN
-  feed looks filed by calendar year, so the first run of January may miss late-December rows.
+  the abbreviation, name or description, so its key changes if the id is filled in later.
   Injuries and depth charts name the asset by ESPN's season label: if it changes between two runs on
   one day, that day is in both seasons' files.
-- Tests: `tests/test_daily_snapshots.py`, on real captures in `tests/fixtures/daily_snapshots/`.
+- Tests: `tests/test_daily_snapshots.py` and `tests/test_espn_team_power_index_snapshot.py`, on real captures in `tests/fixtures/daily_snapshots/`.
 
 ## Inputs / outputs
 - Input: `https://raw.githubusercontent.com/sportsdataverse/cfbfastR-cfb-raw/main/cfb/json/final/{id}.json`
@@ -251,7 +291,7 @@ on the locked sdv-py; `tests.yml` runs it in its own step on main. Locally: `uv 
 - Output: `cfb/{dataset}/{parquet,rds,csv}/{stem}_{year}.*` + `cfb/{dataset}/cfb_{dataset}_in_data_repo.csv`.
 
 ## Reference
-Data dictionary: `DATASETS.md`. Plan: `cfbfastR-cfb-raw/docs/superpowers/plans/2026-06-03-cfbfastR-cfb-data.md`.
+Data dictionary: `DATASETS.md`.
 
 ## Alt-source crosswalk fill (droplet cron)
 

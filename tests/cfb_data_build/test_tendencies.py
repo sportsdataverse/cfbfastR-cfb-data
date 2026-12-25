@@ -14,6 +14,7 @@ from cfb_data_build.config import PKG_FUNCTION, REGISTRY, TENDENCIES_ORDER
 from cfb_data_build.io import dataset_stem, write_dataset
 
 FIX = Path(__file__).parent / "fixtures" / "final_401628455.json"
+NAMES_FIX = FIX.parent / "coach_school_names_schedule.parquet"
 
 
 @pytest.fixture(scope="module")
@@ -118,6 +119,63 @@ def test_coach_attribution_and_careers(plays, tmp_path):
     assert tend.coach_careers([]).height == 0
 
 
+def test_coach_seasons_cfbd_lacks_stay_in_the_roster():
+    """Added by hand, and kept by a CFBD refresh (see the next test)."""
+    roster = coaches_mod.load_coach_seasons()
+
+    def rows(school, seasons):
+        return (
+            roster.filter(
+                (pl.col("school") == school) & pl.col("season").is_in(seasons)
+            )
+            .select("season", "coach", "wins", "losses", "clean_attribution")
+            .rows()
+        )
+
+    assert rows("Florida A&M", [2004]) == [(2004, "Billy Joe", 3, 8, True)]
+    idaho = rows("Idaho", list(range(2007, 2013)))
+    akey = [r for r in idaho if r[1] == "Robb Akey"]
+    assert [r[0] for r in akey] == list(range(2007, 2013))
+    # his career record; he led 8 of 12 games in 2012, so that season is nobody's
+    assert (sum(r[2] for r in akey), sum(r[3] for r in akey)) == (20, 50)
+    assert [r for r in idaho if r[0] == 2012] == [
+        (2012, "Jason Gesser", 0, 4, False),
+        (2012, "Robb Akey", 1, 7, False),
+    ]
+
+
+def test_a_refresh_keeps_the_hand_added_coaches(tmp_path):
+    path = tmp_path / "coaches.csv"
+    coaches_mod.load_coach_seasons().filter(pl.col("season") == 2009).write_csv(path)
+
+    def cfbd(*names):
+        def fetch(season, api_key=None):
+            return [
+                {
+                    "firstName": "A",
+                    "lastName": n,
+                    "seasons": [{"year": season, "school": n, "games": 12, "wins": 12}],
+                }
+                for n in names
+            ]
+
+        return fetch
+
+    out = coaches_mod.refresh_coach_seasons([2009], path=path, fetch=cfbd("Ohio State"))
+    assert out.select("school", "coach").rows() == [
+        ("Idaho", "Robb Akey"),
+        ("Ohio State", "A Ohio State"),
+    ]
+    # once CFBD names a coach for the school, CFBD's row is the only one
+    out = coaches_mod.refresh_coach_seasons(
+        [2009], path=path, fetch=cfbd("Idaho", "Ohio State")
+    )
+    assert out.select("school", "coach").rows() == [
+        ("Idaho", "A Idaho"),
+        ("Ohio State", "A Ohio State"),
+    ]
+
+
 def test_vendored_roster_and_school_ids(tmp_path):
     roster = coaches_mod.load_coach_seasons()
     assert roster.height > 2500 and roster.schema == coaches_mod.COACH_SCHEMA
@@ -146,6 +204,171 @@ def test_vendored_roster_and_school_ids(tmp_path):
     assert tc.schema == coaches_mod.TEAM_COACH_SCHEMA
     assert tc.filter(pl.col("team_id") == 194)["coach"].to_list() == ["Ryan Day"]
     assert coaches_mod.team_coaches(1999, path, roster).height == 0
+
+
+#: ESPN id, the roster's (CFBD) school name, the older schedule spelling and a season that used it
+RENAMED = [
+    (23, "San José State", "San Jose State", 2004),
+    (23, "San José State", "San José St", 2019),
+    (2433, "UL Monroe", "Louisiana Monroe", 2010),
+    (41, "UConn", "Connecticut", 2007),
+    (2229, "Florida International", "Florida Intl", 2012),
+    (2572, "Southern Miss", "Southern Mississippi", 2011),
+    (2636, "UTSA", "UT San Antonio", 2015),
+    (2026, "App State", "Appalachian State", 2020),
+]
+
+
+@pytest.mark.parametrize(("team_id", "school", "older", "season"), RENAMED)
+def test_a_renamed_school_keeps_its_coach(team_id, school, older, season):
+    sched = pl.read_parquet(NAMES_FIX)  # real schedule-master games
+    sides = [
+        sched.select(
+            "season",
+            team_id=pl.col(f"{s}_id").cast(pl.Int64),
+            school=pl.col(f"{s}_location"),
+        )
+        for s in ("home", "away")
+    ]
+    used = pl.concat(sides).filter(
+        (pl.col("season") == season) & (pl.col("team_id") == team_id)
+    )
+    assert used["school"].unique().to_list() == [older]
+    roster = coaches_mod.load_coach_seasons().filter(
+        (pl.col("season") == season) & (pl.col("school") == school)
+    )
+    clean = roster.filter(pl.col("clean_attribution"))["coach"].to_list()
+    assert len(clean) == 1
+    got = coaches_mod.team_coaches(season, NAMES_FIX)
+    assert got.filter(pl.col("team_id") == team_id)["coach"].to_list() == clean
+
+
+def test_older_names_only_add_coaches_and_never_share_a_name():
+    """Every roster season: the same-season join's rows are unchanged, the rest are renames."""
+    sched = pl.read_parquet(NAMES_FIX)
+    clean = coaches_mod.load_coach_seasons().filter(pl.col("clean_attribution"))
+    gained: dict[int, int] = {}
+    for season in clean["season"].unique().sort().to_list():
+        now = sched.filter(pl.col("season") == season)
+        exact = pl.concat(
+            [
+                now.select(
+                    team_id=pl.col(f"{s}_id").cast(pl.Int64), school=f"{s}_location"
+                )
+                for s in ("home", "away")
+            ]
+        ).unique()
+        before = set(
+            clean.filter(pl.col("season") == season)
+            .join(exact, on="school")
+            .select("team_id", "coach")
+            .iter_rows()
+        )
+        got = coaches_mod.team_coaches(season, NAMES_FIX)
+        after = set(got.select("team_id", "coach").iter_rows())
+        assert before <= after, season
+        assert got["team_id"].is_unique().all(), season
+        assert (
+            coaches_mod.school_team_ids(NAMES_FIX, season)["school"].is_unique().all()
+        )
+        for team_id, _ in after - before:
+            gained[team_id] = gained.get(team_id, 0) + 1
+    assert set(gained) == {t for t, *_ in RENAMED}
+    assert sum(gained.values()) == 89  # 2003-2023, the two part-season coaches left out
+
+
+def test_a_coach_fired_after_four_games_does_not_own_the_season():
+    # CFBD names no interim, so each reads as the school's only coach (4 of 12 games)
+    for season, team_id in ((2013, 41), (2016, 2229)):
+        got = coaches_mod.team_coaches(season, NAMES_FIX)
+        assert got.height > 100 and team_id not in got["team_id"].to_list()
+    # the daily refresh rereads CFBD, which still lists the fired coach alone
+    record = {"school": "UConn", "games": 4, "wins": 0, "losses": 4}
+    payload = [
+        {
+            "firstName": "Paul",
+            "lastName": "Pasqualoni",
+            "seasons": [record | {"year": 2012}, record | {"year": 2013}],
+        }
+    ]
+    clean = [
+        coaches_mod.coach_rows_from_cfbd(payload, y)["clean_attribution"].to_list()
+        for y in (2012, 2013)
+    ]
+    assert clean == [[True], [False]]
+
+
+def test_careers_list_a_renamed_school_once(tmp_path):
+    rows = [
+        (2010, 41, "Connecticut Huskies"),
+        (2011, 120, "Maryland Terrapins"),
+        (2017, 41, "UConn Huskies"),
+    ]
+    files = []
+    for season, team_id, name in rows:
+        files.append(tmp_path / f"coach_tendencies_{season}.parquet")
+        pl.DataFrame(
+            {
+                "season": [season],
+                "pos_team_id": [team_id],
+                "pos_team": [name],
+                "coach": ["Randy Edsall"],
+                "role": ["HC"],
+                "games": [12],
+                "plays": [800],
+            }
+        ).write_parquet(files[-1])
+    out = tend.coach_careers(files)
+    assert out["teams"].to_list() == ["UConn Huskies, Maryland Terrapins"]
+
+
+def test_a_school_name_never_matches_two_teams(tmp_path, capsys):
+    path = tmp_path / "sched.parquet"
+    pl.DataFrame(
+        {
+            # 2010: 1 = "Old A", 2 = "Shared", 3 = "Shared", 4 = "Taken"
+            # 2020: 1 = "New A", 2 = "B", 3 = "C", 5 = "Taken"; 6 and 7 both "Twin"
+            # a "New A" row with no id is not a second team
+            "season": [2010, 2010, 2020, 2020, 2020, 2020, 2020],
+            "home_id": ["1", "3", "1", "3", "4", "6", None],
+            "home_location": ["Old A", "Shared", "New A", "C", "D", "Twin", "New A"],
+            "away_id": ["2", "4", "2", "5", "5", "7", "2"],
+            "away_location": ["Shared", "Taken", "B", "Taken", "Taken", "Twin", "B"],
+        }
+    ).write_parquet(path)
+    ids = dict(
+        coaches_mod.school_team_ids(path, 2020).select("school", "team_id").iter_rows()
+    )
+    assert ids == {"New A": 1, "Old A": 1, "B": 2, "C": 3, "D": 4, "Taken": 5}
+    # a later name resolves an earlier season too, and a team that did not play is absent
+    ids = dict(
+        coaches_mod.school_team_ids(path, 2010).select("school", "team_id").iter_rows()
+    )
+    assert ids == {"Old A": 1, "New A": 1, "B": 2, "C": 3, "Taken": 4, "D": 4}
+    # a school the schedule never names is reported, not dropped in silence
+    unseen = (
+        coaches_mod.load_coach_seasons()
+        .head(1)
+        .with_columns(
+            season=pl.lit(2020, pl.Int64),
+            school=pl.lit("Unseen"),
+            clean_attribution=True,
+        )
+    )
+    assert coaches_mod.team_coaches(2020, path, unseen).height == 0
+    assert "Unseen" in capsys.readouterr().out
+    # a roster that names one team twice: the season's own name wins
+    roster = pl.DataFrame(
+        {
+            "season": [2020, 2020],
+            "coach": ["Older Name", "Season Name"],
+            "school": ["Old A", "New A"],
+            "clean_attribution": [True, True],
+        }
+    )
+    assert coaches_mod.team_coaches(2020, path, roster)["coach"].to_list() == [
+        "Season Name"
+    ]
 
 
 def test_cfbd_rows_and_refresh(tmp_path):

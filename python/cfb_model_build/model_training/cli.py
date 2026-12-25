@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import constants as C
 from .ingest import add_winner, build_training_frame, write_training_frame  # noqa: F401
+from .model_card import season_span
 
 #: Where a model's out-of-season error lives when the card itself has no holdout.
 _OUT_OF_SEASON = {
@@ -17,13 +18,19 @@ _OUT_OF_SEASON = {
     "train-xpass": "leave-one-season-out CV (python -m cfb_model_build.model_training loso --model xpass)",
 }
 
+#: The rows each matrix keeps, in words, for the card's ``in_sample_reason``.
+_KEPT_ROWS = {
+    "fg_matrix": "field-goal attempts from 1 to 55 yards to goal",
+    "xpass_matrix": "rush or pass plays with a down, a distance and yards to goal",
+}
+
 
 def _in_sample_reason(cmd, frame_name, frame_rows, seasons, n_rows, kept_by, oos):
     """The card's ``in_sample_reason``: what the booster was fit on and why no score of it is validation."""
-    span = f", {seasons[0]}-{seasons[-1]}" if seasons else ""
+    span = f", {season_span(seasons)}" if seasons else ""
     rows = f"training_frame ({frame_name}: {frame_rows:,} rows{span})"
-    rows = f"the rows of the {rows} that {kept_by} keeps" if kept_by else f"the whole {rows}"
-    on = f" on {seasons[0]}-{seasons[-1]}" if seasons else ""
+    rows = f"the rows of the {rows} that {kept_by} keeps ({_KEPT_ROWS[kept_by]})" if kept_by else f"the whole {rows}"
+    on = f" on {season_span(seasons)}" if seasons else ""
     return (
         f"Fit by cfbfastR-cfb-data python -m cfb_model_build.model_training {cmd} on {rows}. "
         f"No season was withheld, so every score this booster produces{on} is in-sample. "

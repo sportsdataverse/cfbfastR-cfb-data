@@ -15,6 +15,9 @@ CFBD ``/lines``, and the stage-35 artifacts bundled at
 features and pace (the line's ``prev_*`` and week-1 fills) are computed here
 too, from the prior season's release -- so a line build reads two seasons of
 pbp. Everything network-facing is isolated in the ``fetch_*`` names.
+
+The EPA columns are this repo's own EPA from ``espn_cfb_adv_team_gamelog``, not the
+source's CFBD ``ppa``: ``matchup_epa`` replaces them after ``team_game_features``.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from cfb_data_build.matchup_features import (
     team_game_features,
     to_display_names,
 )
+from cfb_data_build.matchup_epa import with_gamelog_epa
 from cfb_data_build.matchup_line import PACE_COLS, build_matchup_line
 from cfb_data_build.schedules_unified import fetch_cfbd_games
 from cfb_data_build.matchup_side import side_input_frames
@@ -295,6 +299,9 @@ def build_matchup_features(season: int, *, base: str = "cfb") -> pl.DataFrame:
         plays, schedule_games(games), teams, scoring, first_game_same_day=False
     )
     assert_schedule_names(plays, games, teams, season)
+    feats = with_gamelog_epa(
+        feats, to_display_names(games, "home_team", "away_team"), season
+    )
     meta = to_display_names(games, "home_team", "away_team").select(
         "game_id",
         "season",
@@ -338,9 +345,17 @@ def build_matchup_line_season(season: int, *, base: str = "cfb") -> pl.DataFrame
     feats = team_game_features(
         plays, schedule_games(games), teams, scoring, first_game_same_day=False
     )
+    feats = with_gamelog_epa(
+        feats, to_display_names(games, "home_team", "away_team"), season
+    )
     prev_pbp = load_pbp(season - 1)
     prev_plays = augmented_season(prev_pbp)
-    prev_feats = full_season_features(prev_plays, fbs_teams(prev_games))
+    prev_feats = with_gamelog_epa(
+        full_season_features(prev_plays, fbs_teams(prev_games)),
+        to_display_names(prev_games, "home_team", "away_team"),
+        season - 1,
+        whole_season=True,
+    )
     side, weather = side_input_frames(season)
     return build_matchup_line(
         games,

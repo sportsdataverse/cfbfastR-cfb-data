@@ -444,6 +444,7 @@ def gh_retry(args: list[str]) -> None:
         limited = bool(_RATE_LIMITED.search(err))
         transient = limited or (not _PERMANENT.search(err) and _TRANSIENT.search(err))
         if attempt == GH_RETRY_ATTEMPTS or not transient:
+            print(f"  gh {' '.join(args[:3])}: {err.strip()}", flush=True)  # the traceback leaves it out
             raise subprocess.CalledProcessError(proc.returncode, ["gh", *args], proc.stdout, err)
         print(
             f"  gh {' '.join(args[:2])}: {'rate-limited' if limited else 'transient failure'} "

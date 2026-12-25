@@ -175,6 +175,13 @@ def test_recorded_drift_belongs_to_one_parquet_and_never_raises(tmp_path, capsys
     new.drop("period").write_parquet(release)
     assert qa.record_drift(new, built, str(release)) == qa.drift_path(built)
     assert [f["locator"]["column"] for f in qa.read_drift(built)] == ["period"]
+    # valid JSON of another shape is no verdict, but an empty list is one
+    recorded = json.loads(qa.drift_path(built).read_text(encoding="utf-8"))
+    for bad in (None, [], {**recorded, "drift": 1}, {**recorded, "drift": ["x"]}):
+        qa.write_summary(bad, qa.drift_path(built))
+        assert qa.read_drift(built) is None, bad
+    qa.write_summary({**recorded, "drift": []}, qa.drift_path(built))
+    assert qa.read_drift(built) == []
     # a rebuilt parquet does not inherit the findings of the one before it
     new.head(10).write_parquet(built)
     assert qa.read_drift(built) is None

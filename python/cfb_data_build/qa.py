@@ -326,9 +326,14 @@ def read_drift(parquet_path: str | Path) -> list[dict[str, Any]] | None:
     """The findings :func:`record_drift` left for exactly this parquet, else ``None``."""
     try:
         doc = json.loads(drift_path(parquet_path).read_text(encoding="utf-8"))
-        return doc["drift"] if doc["parquet_sha256"] == _sha256(parquet_path) else None
-    except (OSError, ValueError, KeyError):  # none recorded, or not readable
+        if not isinstance(doc, dict) or doc.get("parquet_sha256") != _sha256(parquet_path):
+            return None
+    except (OSError, ValueError):  # none recorded, or not readable
         return None
+    findings = doc.get("drift")
+    if not isinstance(findings, list) or not all(isinstance(f, dict) for f in findings):
+        return None
+    return findings
 
 
 def write_summary(summary: dict[str, Any], path: str | Path) -> Path:

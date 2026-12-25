@@ -6,6 +6,8 @@ a CFBD key or a network hop.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import polars as pl
 import pytest
 
@@ -17,6 +19,7 @@ from cfb_data_build.schedules_unified import (
     build_schedules,
     tidy_cfbd,
     unify,
+    without_repeated_games,
 )
 
 
@@ -92,9 +95,9 @@ def test_null_division_reads_false_not_null():
     yield FALSE."""
     games = [
         _cfbd(id=1),
-        _cfbd(id=2, awayClassification=None),
-        _cfbd(id=3, homeClassification=None, awayClassification=None),
-        _cfbd(id=4, homeClassification="fcs", awayClassification="fcs"),
+        _cfbd(id=2, awayId=21, awayClassification=None),
+        _cfbd(id=3, awayId=22, homeClassification=None, awayClassification=None),
+        _cfbd(id=4, awayId=23, homeClassification="fcs", awayClassification="fcs"),
     ]
     df = unify(tidy_cfbd(games), pl.DataFrame(), 2023).sort("game_id")
     assert df["fbs_game"].null_count() == 0
@@ -187,7 +190,9 @@ def _master(rows, game_id_dtype=pl.Int32):
 
 
 def _three_games():
-    return unify(tidy_cfbd([_cfbd(id=i) for i in (1, 2, 3)]), pl.DataFrame(), 2023)
+    return unify(
+        tidy_cfbd([_cfbd(id=i, awayId=20 + i) for i in (1, 2, 3)]), pl.DataFrame(), 2023
+    )
 
 
 def _ranks(df):
@@ -228,7 +233,7 @@ def _offline(monkeypatch):
     monkeypatch.setattr(
         schedules_unified,
         "fetch_cfbd_games",
-        lambda season, **_: [_cfbd(id=i) for i in (1, 2, 3)],
+        lambda season, **_: [_cfbd(id=i, awayId=20 + i) for i in (1, 2, 3)],
     )
     monkeypatch.setattr(
         schedules_unified, "load_espn", lambda season, **_: pl.DataFrame()
@@ -309,3 +314,91 @@ def test_missing_master_and_a_prior_build_without_ranks_ships_all_null(
         out = build_schedules(2023, base=base)
     assert len(caught) == 1
     _assert_all_null_ranks(out)
+
+
+# --------------------------------------------------------------- one row per game
+
+FIXTURES = Path(__file__).parents[1] / "fixtures"
+#: dropped id -> kept id, on rows of the released files (see the fixture's README)
+REPEATS = {
+    63826: 242552754,
+    63837: 243252065,
+    400361387: 282430099,
+    400433825: 323352309,
+    400434781: 323350024,
+    400520954: 333550309,
+    401552884: 401612659,
+    401806686: 401833370,
+    401873412: 401908984,
+}
+
+
+@pytest.fixture(scope="module")
+def released() -> pl.DataFrame:
+    return pl.read_parquet(FIXTURES / "repeated_games" / "schedules_released.parquet")
+
+
+def test_a_game_listed_under_two_ids_ships_once(released):
+    ids = set(released["game_id"])
+    assert set(REPEATS) | set(REPEATS.values()) < ids
+    once = without_repeated_games(released)
+    assert set(once["game_id"]) == ids - set(REPEATS)
+    assert once.schema == released.schema
+    assert without_repeated_games(once).equals(once)
+    # the order the rows come in does not decide which id stays
+    backwards = without_repeated_games(released.reverse())
+    assert backwards.sort("game_id").equals(once.sort("game_id"))
+
+
+def test_a_kept_row_changes_only_to_gain_a_venue(released):
+    once = without_repeated_games(released)
+    before = released.filter(pl.col("game_id").is_in(once["game_id"].to_list()))
+    moved = {
+        old["game_id"]: {c: new[c] for c in new if new[c] != old[c]}
+        for old, new in zip(before.to_dicts(), once.to_dicts(), strict=True)
+        if old != new
+    }
+    assert moved == {323352309: {"venue": "Ford Field"}}
+
+
+def test_undecided_playoff_games_are_not_one_game():
+    """ESPN's bracket rows before the field is set: -1 against -2, all on two days, no score."""
+    path = Path(__file__).parent / "fixtures" / "gamelog_2026_fcs_playoff_tbd"
+    master = pl.read_parquet(path / "cfb_schedule_master.parquet")
+    rows = master.filter(pl.col("home_id") == "-1").select(
+        pl.col("game_id", "home_id", "away_id").cast(pl.Int64), game_date="start_date"
+    )
+    assert rows.height == 8
+    df = unify(tidy_cfbd([]), rows, 2026)
+    assert set(df["game_id"]) == set(rows["game_id"])
+
+
+def test_unify_ships_one_row_per_game(released):
+    """The 2012 pair as the feeds hand it over: CFBD has one id, ESPN's artifact both."""
+    pair = released.filter(pl.col("game_id").is_in([400433825, 323352309])).to_dicts()
+    kept = next(r for r in pair if r["game_id"] == 323352309)
+    cfbd = _cfbd(
+        id=323352309,
+        season=2012,
+        startDate=kept["start_date"],
+        venueId=None,
+        venue=None,
+        homeId=kept["home_id"],
+        awayId=kept["away_id"],
+        homePoints=kept["home_points"],
+        awayPoints=kept["away_points"],
+    )
+    espn = [
+        _espn(
+            game_id=r["game_id"],
+            game_date=r["start_date"],
+            home_id=r["home_id"],
+            away_id=r["away_id"],
+            home_score=r["home_points"],
+            away_score=r["away_points"],
+            venue=r["venue"],
+        )
+        for r in pair
+    ]
+    df = unify(tidy_cfbd([cfbd]), pl.from_dicts(espn, infer_schema_length=None), 2012)
+    assert df.select("game_id", "venue").rows() == [(323352309, "Ford Field")]

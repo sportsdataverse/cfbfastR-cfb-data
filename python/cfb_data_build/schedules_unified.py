@@ -29,6 +29,11 @@ telling you what happened: ``status`` in (``STATUS_POSTPONED``,
 those 122 rows. ESPN scores a game nobody played 0-0, which reads as a tie, so points and
 winners ship null there (:func:`without_unplayed_scores`).
 
+The feeds list some games under two ids: a five-digit placeholder of CFBD's own beside
+ESPN's id (15 games of 2004), a second ESPN id for the same game (12 games of 2008 to 2013),
+or an id ESPN has since replaced (three games from 2023 on). One row ships
+(:func:`without_repeated_games`, ACC-2026-0121).
+
 **Columns** are the union of both feeds MINUS the seven modeling columns
 (``*_pregame_elo``, ``*_postgame_elo``, ``*_post_win_prob``,
 ``excitement_index``) -- those are model output rather than ESPN schedule facts,
@@ -103,6 +108,7 @@ import os
 import urllib.error
 import urllib.request
 import warnings
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -269,6 +275,14 @@ _LIVE = (
     "STATUS_DELAYED",
 )
 
+#: ESPN's statuses for a scheduled game that was not played on its date.
+_CALLED_OFF = ("STATUS_POSTPONED", "STATUS_CANCELED")
+
+#: Two rows of the same two teams closer than this are one game (see
+#: :func:`without_repeated_games`). The widest pair of 2001 to 2026 is 24 hours apart; the
+#: closest real rematch, from the spring of 2021, came six days later.
+_REPEAT_WINDOW = timedelta(hours=36)
+
 
 def _get(
     url: str, *, headers: dict[str, str] | None = None, timeout: int = 120
@@ -418,6 +432,78 @@ def without_unplayed_scores(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def without_repeated_games(df: pl.DataFrame) -> pl.DataFrame:
+    """Keep one row of a game the feeds list under two ids.
+
+    Two rows are one game when the same two teams kick off within ``_REPEAT_WINDOW`` of each
+    other and both rows give each team the same points, or at least one has no score. A row
+    ESPN marks postponed or canceled always stays: that is what happened on its date.
+
+    The row with a score stays. Between two that both have one (or both lack one), ESPN's
+    date-coded id of the seasons before 2014 (``323360061``: December 1, 2012, home team 61)
+    beats a 400 million id, any ESPN id beats CFBD's own five-digit placeholder, and a later
+    id beats the one it replaced. The play-by-play sits under the id that stays. A kept row
+    with no venue takes the venue of the row it replaces.
+    """
+    score = ("home_points", "away_points")
+    rows = (
+        df.filter(
+            ~pl.col("status").is_in(_CALLED_OFF).fill_null(False),
+            # ESPN gives an undecided playoff team ("TBD") a negative id: no two of those
+            # rows are known to be the same game
+            pl.min_horizontal("home_id", "away_id") > 0,
+        )
+        .select(
+            "game_id",
+            "venue",
+            "venue_id",
+            scored=pl.all_horizontal(pl.col(score).is_not_null()),
+            start=pl.col("start_date").str.head(16).str.to_datetime("%Y-%m-%dT%H:%M"),
+            # by team, not by side: the two rows can disagree on who was at home
+            low=pl.min_horizontal("home_id", "away_id"),
+            high=pl.max_horizontal("home_id", "away_id"),
+            low_points=pl.when(pl.col("home_id") < pl.col("away_id"))
+            .then("home_points")
+            .otherwise("away_points"),
+            high_points=pl.when(pl.col("home_id") < pl.col("away_id"))
+            .then("away_points")
+            .otherwise("home_points"),
+            id_kind=pl.when(pl.col("game_id") < 100_000)
+            .then(0)
+            .when(pl.col("game_id").is_between(200_000_000, 399_999_999))
+            .then(2)
+            .otherwise(1),
+        )
+        .sort("scored", "id_kind", "game_id", descending=True)
+        .with_row_index("rank")
+    )
+    same_points = pl.all_horizontal(
+        pl.col(c) == pl.col(f"{c}_kept") for c in ("low_points", "high_points")
+    )
+    repeats = rows.join(rows, on=("low", "high"), suffix="_kept").filter(
+        pl.col("rank") > pl.col("rank_kept"),
+        (pl.col("start") - pl.col("start_kept")).abs() <= _REPEAT_WINDOW,
+        same_points.fill_null(False) | ~(pl.col("scored") & pl.col("scored_kept")),
+    )
+    venues = (
+        repeats.select("venue", "venue_id", game_id="game_id_kept")
+        .filter(pl.col("venue").is_not_null())
+        .unique("game_id", keep="first", maintain_order=True)
+    )
+    nowhere = pl.all_horizontal(pl.col("venue", "venue_id").is_null())
+    return (
+        df.join(
+            venues, on="game_id", how="left", suffix="_repeat", maintain_order="left"
+        )
+        .with_columns(
+            pl.when(nowhere).then(f"{c}_repeat").otherwise(c).alias(c)
+            for c in ("venue", "venue_id")
+        )
+        .filter(~pl.col("game_id").is_in(repeats["game_id"].to_list()))
+        .select(df.columns)
+    )
+
+
 def unify(cfbd: pl.DataFrame, espn: pl.DataFrame, season: int) -> pl.DataFrame:
     """Join CFBD (canonical) with ESPN (enrichment + fallback), then union the
     ESPN-only rows. Pure -- no network, no disk."""
@@ -499,7 +585,7 @@ def unify(cfbd: pl.DataFrame, espn: pl.DataFrame, season: int) -> pl.DataFrame:
         if col not in df.columns:
             df = df.with_columns(pl.lit(None, dtype=dtype).alias(col))
     df = df.select([pl.col(c).cast(t) for c, t in SCHEMA.items()]).sort("game_id")
-    return without_unplayed_scores(df)
+    return without_repeated_games(without_unplayed_scores(df))
 
 
 def load_master_ranks(season: int, base: str | Path = "cfb") -> pl.DataFrame | None:

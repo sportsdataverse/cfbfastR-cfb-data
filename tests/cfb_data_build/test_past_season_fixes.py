@@ -20,6 +20,7 @@ from sportsdataverse.cfb import cfb_special_teams_phase
 from cfb_data_build import paper_index
 from cfb_data_build import past_season_fixes as F
 from cfb_data_build.paper_index import FINAL_SCORES, paper_index_games_table
+from cfb_data_build.schedules_unified import without_repeated_games
 from cfb_data_build.special_teams_phase import OUTPUT_SCHEMA, fbs_plays
 
 ROOT = Path(__file__).parents[2]
@@ -230,6 +231,37 @@ def test_a_real_score_may_not_be_dropped(trees):
     moved = new.with_columns(week=pl.col("week") + 1)
     assert F.schedules_problems(old, moved) == [
         "a column other than points and winners moved"
+    ]
+
+
+def test_only_the_second_row_of_a_game_may_go():
+    old = pl.read_parquet(FIX / "repeated_games" / "schedules_released.parquet")
+    new = without_repeated_games(old)
+    assert old.height - new.height == 9
+    assert F.schedules_problems(old, new) == []
+    # a week before the title game, and a postponed game's row: neither has a second row
+    for lost in (323290026, 63840):
+        assert F.schedules_problems(old, new.filter(pl.col("game_id") != lost)) == [
+            f"games dropped with no other row: [{lost}]"
+        ]
+    # nor may a row go whose score the other row contradicts
+    other = old.with_columns(
+        home_points=pl.col("home_points") + (pl.col("game_id") == 401806686).cast(pl.Int64)
+    )
+    assert F.schedules_problems(other, new) == [
+        "games dropped with no other row: [401806686]"
+    ]
+    assert F.schedules_problems(new, old) == ["a game appeared"]
+    assert F.schedules_problems(old, pl.concat([new, new.head(1)])) == [
+        "a game appeared"
+    ]
+    renamed = new.with_columns(
+        venue=pl.when(pl.col("game_id") == 401079833)
+        .then(pl.lit("Elsewhere"))
+        .otherwise("venue")
+    )
+    assert F.schedules_problems(old, renamed) == [
+        "the venue of a game listed once moved"
     ]
 
 

@@ -119,7 +119,10 @@ RELEASE_NOTES: dict[str, str] = {
         "expected / pace), computed from the team's plays dated STRICTLY BEFORE "
         "the game. Keyed (season, game_id, team_id, team); a team's first game "
         "of the season is null. As-of by construction: the row for game G never "
-        "contains G, so no `through_week` arithmetic is needed."
+        "contains G, so no `through_week` arithmetic is needed. The EPA columns "
+        "(`epa`, `pass_epa`, `rush_epa`) are this project's own EPA per rush and "
+        "pass, scored with one model for every season; until December 2026 they "
+        "were CFBD's `ppa`, so a model fitted on the older files needs a refit."
     ),
     "cfb_matchup_line": (
         "College Football per-game matchup line (FBS vs FBS, bowls dropped, CFP "
@@ -132,7 +135,9 @@ RELEASE_NOTES: dict[str, str] = {
         "are filled from CFBD; roster talent, returning production, coach "
         "continuity and the QB block come from the versioned reference tables "
         "under data/ (the QB identity is the realized usage leader, post-hoc "
-        "for the season it describes)."
+        "for the season it describes). The EPA columns are this project's own EPA "
+        "per rush and pass, one model for every season; until December 2026 they "
+        "were CFBD's `ppa`, so a model fitted on the older files needs a refit."
     ),
     "cfb_rolling_windows": (
         "College Football rolling event-count windows: per player (dropbacks, "

@@ -29,6 +29,8 @@ drive number>`.
 | `team_pace_full.csv` | 3,046 × 6 | per (season, team) full-season pace 2014–2025 (the source's `tools/build_pace_full.R`; the 2024 rows fill the delivered 2025 openers) | snapshot `data/team_pace_full.csv` (June 2026 build) |
 | `pace_hist_2025.csv` | 3,314 × 7 | per (season, team, game_id) as-of-date pace (off/def sec-per-play mean + median) | snapshot `data/pace_hist_2014_2025.csv`, season 2025 slice |
 | `matchup_line_2025.csv` | 773 × 268 | the delivered matchup line, season 2025 (bowls excluded, CFP kept) | snapshot `output/cfb_data_2026_week_1.csv`, season 2025 slice |
+| `adv_team_gamelog_{2024,2025}.parquet` | 8 cols | the columns `matchup_epa` reads | release `espn_cfb_adv_team_gamelog`, downloaded 2026-12-24 |
+| `released_features_2025.parquet`, `released_line_2025.parquet` | 1,742 × 15, 773 × 41 | keys, the EPA columns while they were CFBD `ppa`, `plays_per_game`, `wepa` | releases `cfb_matchup_features` / `cfb_matchup_line`, downloaded 2026-12-24 |
 
 Full-season files (too large to commit) live in `python/.cache/matchup/` and drive the
 `integration`-marked tests: `cfbfastR_cfb_pbp_2025.parquet` (293,200 rows before dedupe),

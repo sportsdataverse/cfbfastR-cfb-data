@@ -125,6 +125,13 @@ def test_the_defensive_box_waits_for_the_files_it_is_filled_from():
     assert {"player_box", "adv_team"} <= set(deps["adv_defensive_players"])
 
 
+def test_the_matchup_files_wait_for_the_game_log():
+    """Their EPA columns are read from the gamelog release this run publishes."""
+    deps = {name: deps for name, deps, _ in _plan()}
+    for step in ("matchup_features", "matchup_line"):
+        assert {"pbp", "gamelog"} <= set(deps[step])
+
+
 def _tags(step: str, cmd: list[str]) -> set[str]:
     """Every release tag a planned step can upload to."""
     from cfb_data_build import derived, fpi, recruiting, rosters_espn, schedules_unified
@@ -544,6 +551,7 @@ def test_driver_a_failed_ratings_build_turns_the_season_red(stub_driver):
 #: datasets whose release a later step of the season reads: they always publish in-process
 INLINE = {
     "pbp",
+    "gamelog",
     "cfb_schedules",
     "cfb_rosters",
     "recruits",

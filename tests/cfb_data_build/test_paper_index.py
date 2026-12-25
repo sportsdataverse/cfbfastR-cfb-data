@@ -140,9 +140,9 @@ def test_the_winner_is_the_final_scores_not_the_last_plays():
         282852084: 2084,
         401643846: 256,
     }
-    # only the winner moves: the shares are the same
+    # only the winner moves: the shares are the same, up to the order polars sums floats in
     both = fixed.join(running, on=["game_id", "team_id"], suffix="_running")
-    assert both["paper_share"].to_list() == both["paper_share_running"].to_list()
+    assert both["paper_share"].to_list() == pytest.approx(both["paper_share_running"].to_list(), rel=1e-12)
 
 
 def test_each_games_shares_sum_to_one_and_deserved_wins_sum_to_games(games):

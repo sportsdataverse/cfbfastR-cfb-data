@@ -16,6 +16,15 @@ Two gates, neither of which can fail a build in this revision
   purpose: it is what the loader reads today, and sdv-py's declared loader
   schemas live under ``tools/``, which the wheel does not ship.
 
+The drift is measured by the **pbp** build (:func:`record_drift`), not by the qa
+one: pbp uploads its parquet before the qa step starts, so by then the
+"previous" release IS this run's file and the comparison can only read zero
+(every season's ``drift`` was ``[]`` for that reason until 2026-12-25). The pbp
+build leaves the findings in a ``_drift.json`` beside its parquet, stamped with
+that parquet's sha256, and the qa build copies them into the summary
+(:func:`read_drift`). ``drift_checked`` says whether there was a comparison at
+all, so an empty ``drift`` is never mistaken for a clean one.
+
 Both land in the season's ``espn_cfb_qa_{season}`` asset -- the per-game rows in
 the parquet, the aggregate + drift findings in the ``_summary.json`` sidecar
 published beside it.
@@ -23,15 +32,13 @@ published beside it.
 
 from __future__ import annotations
 
+import hashlib
 import json
-import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import polars as pl
-
-log = logging.getLogger(__name__)
 
 LEAGUE = "cfb"
 SOURCE = "espn"
@@ -210,7 +217,11 @@ def season_summary(
     processing_version: str,
     drift: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Games, error-free share, per-rule counts and the drift findings."""
+    """Games, error-free share, per-rule counts and the drift findings.
+
+    ``drift=None`` means pbp was not compared with its previous release:
+    ``drift_checked`` is then ``False`` and ``drift`` is still a list.
+    """
     games = qa.height
     error_free = int(qa.get_column("ok").sum()) if games else 0
     share = error_free / games if games else None
@@ -236,6 +247,7 @@ def season_summary(
         ),
         "blocking": BLOCKING,
         "counts_by_rule": dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "drift_checked": drift is not None,
         "drift": drift or [],
     }
 
@@ -268,7 +280,54 @@ def published_frame(url: str, columns: list[str] | None = None) -> pl.DataFrame 
         # GitHub's release CDN answers with 501 -- and this best-effort read would then go quiet.
         return pl.read_parquet(url, columns=columns, use_pyarrow=True)
     except Exception as exc:  # noqa: BLE001 -- no release yet / offline / transient
-        log.info("drift gate: previous release unreadable (%s): %r", url, exc)
+        print(f"drift gate: previous release unreadable ({url}): {exc!r}")
+        return None
+
+
+def drift_path(parquet_path: str | Path) -> Path:
+    """The ``_drift.json`` a pbp build leaves beside its season parquet (never published)."""
+    p = Path(parquet_path)
+    return p.with_name(f"{p.stem}_drift.json")
+
+
+def _sha256(path: str | Path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def record_drift(new: pl.DataFrame, parquet_path: str | Path, url: str) -> Path | None:
+    """Compare a season just written with the release at ``url``; keep the findings on disk.
+
+    Call it BEFORE the season is uploaded. Best-effort: any failure is printed,
+    leaves no ``_drift.json`` and never fails the build, so the qa build then
+    reports ``drift_checked: false``.
+    """
+    out = drift_path(parquet_path)
+    try:
+        out.unlink(missing_ok=True)  # never leave an earlier build's verdict behind
+        prev = published_frame(url)
+        if prev is None:
+            return None
+        findings = drift_findings(new, prev)
+        doc = {
+            "parquet_sha256": _sha256(parquet_path),
+            "compared_with": url,
+            "built_at": _utc_now(),
+            "drift": findings,
+        }
+        print(f"drift gate: {Path(parquet_path).stem}: {len(findings)} finding(s) against {url}")
+        return write_summary(doc, out)
+    except Exception as exc:  # noqa: BLE001 -- report-only
+        print(f"drift gate: {Path(parquet_path).stem} not compared: {exc!r}")
+        return None
+
+
+def read_drift(parquet_path: str | Path) -> list[dict[str, Any]] | None:
+    """The findings :func:`record_drift` left for exactly this parquet, else ``None``."""
+    try:
+        doc = json.loads(drift_path(parquet_path).read_text(encoding="utf-8"))
+        return doc["drift"] if doc["parquet_sha256"] == _sha256(parquet_path) else None
+    except (OSError, ValueError, KeyError):  # none recorded, or not readable
         return None
 
 
@@ -280,17 +339,16 @@ def write_summary(summary: dict[str, Any], path: str | Path) -> Path:
 
 
 def log_summary(summary: dict[str, Any]) -> None:
-    """The one line a build leaves behind (and the drift count)."""
+    """The one line a build leaves behind (and the drift count).
+
+    Printed, like every other line of this build: nothing in it configures
+    :mod:`logging`, so an info record would never reach the run's log.
+    """
     share = summary["error_free_share"]
-    log.info(
-        "qa %s %s: %d games, %d error-free (%s), threshold %.2f%s, blocking=%s, %d drift finding(s)",
-        summary["league"],
-        summary["season"],
-        summary["games"],
-        summary["games_error_free"],
-        "n/a" if share is None else f"{share:.1%}",
-        summary["max_error_share"],
-        " EXCEEDED" if summary["threshold_exceeded"] else "",
-        summary["blocking"],
-        len(summary["drift"]),
+    drift = f"{len(summary['drift'])} drift finding(s)" if summary["drift_checked"] else "drift not checked"
+    print(
+        f"qa {summary['league']} {summary['season']}: {summary['games']} games, "
+        f"{summary['games_error_free']} error-free ({'n/a' if share is None else f'{share:.1%}'}), "
+        f"threshold {summary['max_error_share']:.2f}{' EXCEEDED' if summary['threshold_exceeded'] else ''}, "
+        f"blocking={summary['blocking']}, {drift}"
     )

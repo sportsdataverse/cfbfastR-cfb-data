@@ -8,6 +8,9 @@ Fixtures (``fixtures/acc0625_*``), cut 2026-12-24:
 * ``acc0625_team_summaries_2022_rebuilt.parquet``: the same columns, built from the released
   play-by-play by this repo at 0889f83a.
 * ``acc0625_schedule_2022.parquet``: the two teams' games in ``cfb_schedules_2022``.
+* ``acc0625_weekly_2020_wk14_{released,rebuilt}.parquet``: week 14 of the 2020 weekly table (all teams, the
+  strength-of-schedule and points columns), released and rebuilt from the released play-by-play at c525c852.
+  Oklahoma and West Virginia are level on ``def_strength_faced``: 5e-17 apart in one file, equal in the other.
 """
 
 from __future__ import annotations
@@ -196,6 +199,89 @@ def test_wrong_conferences_reads_the_schedule(released, rebuilt):
         (FSU, "SEC"),
         (LSU, "ACC"),
     ]
+
+
+OKLAHOMA, WEST_VIRGINIA = 201, 277
+SOS = "def_strength_faced"
+
+
+@pytest.fixture
+def week14() -> tuple[pl.DataFrame, pl.DataFrame]:
+    return tuple(_read(f"weekly_2020_wk14_{f}") for f in ("released", "rebuilt"))
+
+
+def test_teams_level_but_for_float_noise_may_swap_places(week14):
+    old, new = week14
+    level = pl.col("team_id").is_in([OKLAHOMA, WEST_VIRGINIA])
+    assert old.filter(level)[f"{SOS}_rank"].to_list() == [30, 31]
+    assert new.filter(level)[f"{SOS}_rank"].to_list() == [30, 30]
+    counts, problems = compare("team_summaries_weekly", old, new)
+    assert problems == []
+    assert counts["tied rank, level but for float noise"] >= 1
+    assert counts["conference percentile of a rank level but for float noise"] == 2
+
+
+@pytest.mark.parametrize(
+    ("team", "change", "says"),
+    [
+        # a place outside the tie, for one of the level teams and for a team level with nobody
+        (WEST_VIRGINIA, {f"{SOS}_rank": 33.0}, f"{SOS}_rank"),
+        (333, {f"{SOS}_rank": 60.0}, f"{SOS}_rank"),
+        # the value itself moved: no tie to speak of
+        (WEST_VIRGINIA, {SOS: 0.02}, f"{SOS}: "),
+        # another conference's percentile has no part in it
+        (333, {f"{SOS}_conf_pct": 1.0}, f"{SOS}_conf_pct"),
+    ],
+)
+def test_float_noise_excuses_nothing_else(week14, team, change, says):
+    old, new = week14
+    broken = new.with_columns(
+        pl.when(pl.col("team_id") == team).then(v).otherwise(c).alias(c)
+        for c, v in change.items()
+    )
+    assert not broken.equals(new)
+    _, problems = compare("team_summaries_weekly", old, broken)
+    assert any(p.startswith(says) for p in problems), problems
+
+
+@pytest.mark.parametrize("places", [(31.0, 30.0), (30.0, 31.0), (29.0, 30.0)])
+def test_the_rebuilt_places_follow_the_rebuilt_values(week14, places):
+    """The rebuilt two are exactly level, so both are 30th; any other pair is a broken rank."""
+    old, new = week14
+    team = pl.col("team_id")
+    broken = new.with_columns(
+        pl.when(team == OKLAHOMA)
+        .then(places[0])
+        .when(team == WEST_VIRGINIA)
+        .then(places[1])
+        .otherwise(f"{SOS}_rank")
+        .alias(f"{SOS}_rank")
+    )
+    _, problems = compare("team_summaries_weekly", old, broken)
+    assert any(p.startswith(SOS) for p in problems), problems
+
+
+def test_teams_the_released_file_told_apart_are_not_level(week14):
+    """Each value moves by less than the tolerance, yet the released two were further apart."""
+    old, new = week14
+    value = new.filter(pl.col("team_id") == OKLAHOMA)[SOS].item()
+
+    def put(df: pl.DataFrame, okla: float, wvu: float) -> pl.DataFrame:
+        team = pl.col("team_id")
+        return df.with_columns(
+            pl.when(team == OKLAHOMA)
+            .then(value + okla)
+            .when(team == WEST_VIRGINIA)
+            .then(value + wvu)
+            .otherwise(SOS)
+            .alias(SOS)
+        )
+
+    level = put(old, -0.4e-9, 0.4e-9), put(new, 0.1e-9, 0.1e-9)
+    assert compare("team_summaries_weekly", *level)[1] == []
+    apart = put(old, -0.75e-9, 0.75e-9), put(new, 0.1e-9, 0.1e-9)
+    _, problems = compare("team_summaries_weekly", *apart)
+    assert any(p.startswith(f"{SOS}_rank") for p in problems), problems
 
 
 def test_the_workflow_downloads_every_tag_it_republishes():

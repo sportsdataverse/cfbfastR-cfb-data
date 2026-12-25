@@ -19,6 +19,11 @@ parquet/csv/rds. Sibling of `cfbfastR-cfb-raw` (Python/uv).
   this checkout's AND main's uv.lock pin. `cron_daily_cfb.sh` runs it before building, and every real publish
   (`publish_dataset`, `upload_artifacts`) re-checks main's pin, so a build that pulled before a pin bump merged
   cannot publish (incident 2026-11-26). `CFB_SKIP_PIN_CHECK=1` overrides, for a pin-bump branch's own republish.
+- `republish_summaries.yml` (manual workflow) — rebuilds FINISHED seasons of the team-summaries family on a
+  runner; the daily build writes the current season only, so a producer fix reaches older ones no other way. It
+  compares with the release first (`python -m cfb_data_build.summaries_republish check`) and uploads nothing
+  unless `publish` is ticked and every season passes. Its rules cover the December 2026 fixes: a later fix
+  needs its own rule, not a looser one.
 - `Rscript R/releases_init.R` — one-time release-tag creation on both publish repos.
 - `uv run python python/espn_injuries_daily_snapshot.py [-l nfl ...] [--publish]` — daily
   ESPN injuries snapshot, all 8 leagues (see "ESPN injuries" below). Build-only by default.

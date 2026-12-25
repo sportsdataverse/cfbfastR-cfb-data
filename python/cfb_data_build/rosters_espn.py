@@ -34,6 +34,14 @@ several game rosters in a season the LAST one (by week, then game id) supplies t
 attribute values -- the same "most recent wins" rule the R producer used -- and
 ``games_rostered`` counts the appearances.
 
+**Class, size and jersey are not season values before 2026.** Those seasons' game
+rosters were captured in 2025, and ESPN fills each one with the athlete's LATEST
+details: Joe Burrow is a 215-pound senior wearing 9 in all five of his seasons. CFBD's
+rosters repeat the latest values too, so no source restores them. ``details_season``
+says which season the details describe (:func:`with_details_season`, ACC-2026-0620);
+``details_season == season`` keeps the rows whose class, size and jersey are that
+season's own.
+
 Usage::
 
     python -m cfb_data_build --dataset cfb_rosters -s 2004 -e 2025
@@ -194,11 +202,18 @@ OUTPUT_COLS: tuple[str, ...] = (
     "games_rostered",
     *(c for c in ESPN_COLS if c != "athlete_id"),
     *CFBD_COLS.values(),
+    "details_season",
 )
+
+#: The last season whose game rosters carry ESPN's latest athlete details rather than the
+#: season's own. From 2026 the rosters are captured as the games are played.
+LAST_RESTATED_SEASON = 2025
 
 #: Int64 everywhere these appear -- they are join keys. Never cast via float
 #: (a float-origin id stringifies as "123.0" and silently breaks a join).
 ID_COLS = ("season", "team_id", "athlete_id", "position_id", "position_parent_id")
+#: The other Int64 columns.
+_COUNT_COLS = ("games_rostered", "details_season")
 
 _POSITION_ID_RE = re.compile(r"/positions/([^/?]+)")
 
@@ -495,7 +510,7 @@ def empty_frame() -> pl.DataFrame:
     """Zero-row frame carrying the documented schema (stable for empty seasons)."""
     return pl.DataFrame(
         schema={
-            c: (pl.Int64 if c in ID_COLS or c == "games_rostered" else pl.Utf8)
+            c: (pl.Int64 if c in (*ID_COLS, *_COUNT_COLS) else pl.Utf8)
             for c in OUTPUT_COLS
         }
     )
@@ -579,9 +594,43 @@ def derive_rosters(
         df = df.with_columns([pl.lit(None, dtype=pl.Utf8).alias(c) for c in missing])
     df = df.select(list(OUTPUT_COLS))
     df = df.with_columns(
-        [pl.col(c).cast(pl.Int64, strict=False) for c in (*ID_COLS, "games_rostered")]
+        [pl.col(c).cast(pl.Int64, strict=False) for c in (*ID_COLS, *_COUNT_COLS)]
     )
     return df.sort(["team_id", "position_id", "athlete_id"], nulls_last=True)
+
+
+def with_details_season(
+    df: pl.DataFrame, season: int, base: str | Path = "cfb"
+) -> pl.DataFrame:
+    """Fill ``details_season``: the season a row's class, height, weight and jersey describe.
+
+    From 2026 that is the row's own season. Up to :data:`LAST_RESTATED_SEASON` it is the
+    last of those seasons the athlete is on a roster, read from the season files under
+    ``base``. A later file that is missing raises: without it the answer would be too early.
+    """
+    if season > LAST_RESTATED_SEASON:
+        return df.with_columns(details_season=pl.lit(season, dtype=pl.Int64))
+    later = [
+        pl.scan_parquet(
+            Path(base) / SPEC.dataset / "parquet" / f"{SPEC.stem}_{s}.parquet"
+        ).select(
+            pl.col("athlete_id").cast(pl.Int64),
+            pl.lit(s, dtype=pl.Int64).alias("details_season"),
+        )
+        for s in range(season + 1, LAST_RESTATED_SEASON + 1)
+    ]
+    if not later:
+        return df.with_columns(details_season=pl.lit(season, dtype=pl.Int64))
+    last = (
+        pl.concat(later).group_by("athlete_id").agg(pl.max("details_season")).collect()
+    )
+    columns = df.columns
+    return (
+        df.drop("details_season", strict=False)
+        .join(last, on="athlete_id", how="left", maintain_order="left")
+        .with_columns(pl.col("details_season").fill_null(season))
+        .select(*[c for c in columns if c != "details_season"], "details_season")
+    )
 
 
 # ------------------------------------------------------------------------ build
@@ -641,6 +690,7 @@ def build_season(
             )
             return df
         raise RuntimeError(f"cfb_rosters {season}: compiled zero roster rows")
+    df = with_details_season(df, season, base)
     if write:
         paths = write_dataset(df, SPEC.dataset, season, SPEC.stem, base=base)
         _gzip_csv(paths)

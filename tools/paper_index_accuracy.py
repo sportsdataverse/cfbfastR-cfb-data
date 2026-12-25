@@ -38,7 +38,7 @@ def main() -> None:
     for season in range(a.start_year, a.end_year + 1):
         rows.append(season_accuracy(scored_season(load_cfb_pbp(seasons=[season]), season)))
         print(rows[-1].row(0), flush=True)
-    new = pl.concat(rows).with_columns(pl.col("season").cast(pl.Int64), pl.col("brier").round(6), **stamp)
+    new = pl.concat(rows).with_columns(pl.col("season").cast(pl.Int64), **stamp)
     if a.out.is_file():
         kept = pl.read_csv(a.out, schema_overrides=new.schema)
         new = pl.concat([kept.join(new, on="season", how="anti"), new.select(kept.columns)])

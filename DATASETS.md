@@ -472,8 +472,11 @@ in this revision, and the threshold is a ratchet target, not a gate.
 Each season's asset ships with a `espn_cfb_qa_{season}_summary.json` sidecar carrying the
 season aggregate (`games`, `games_error_free`, `error_free_share`, `max_error_share`,
 `threshold_exceeded`, `blocking`, `counts_by_rule`) and the pre-publish **drift** findings:
-`schema_contract`, `null_rate`, `constant_column` and `rate_anomaly` computed against the
-previously published `espn_cfb_pbp` season asset.
+`schema_contract`, `null_rate`, `constant_column` and `rate_anomaly`, computed when the
+season's pbp is built, against the `espn_cfb_pbp` season asset it is about to replace.
+`drift_checked` is `false` when there was no such comparison (a first publish, or a release that
+could not be read). Sidecars without `drift_checked` compared the new asset with itself, so
+their empty `drift` says nothing.
 
 | col_name | col_type | col_description |
 | --- | --- | --- |

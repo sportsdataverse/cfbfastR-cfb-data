@@ -63,7 +63,7 @@ if [ "$CFB_DATA_JOBS" != 1 ] && [ "$CFB_UPLOAD_JOBS" != 1 ] && [ "$DRY_RUN" != 1
 export CFB_UPLOAD_JOBS
 # Steps that publish in-process even with the pool on: a later step of the same season reads
 # what they publish from the RELEASE, so it must be there before that step starts.
-#   pbp           -> qa (drift), summaries, adjustment_ledger, adjusted_breakdowns,
+#   pbp           -> summaries, adjustment_ledger, adjusted_breakdowns,
 #                    special_teams_phase, ratings_weekly, team_summaries_weekly, matchup_*
 #   cfb_schedules -> the same release readers (load_cfb_schedule)
 #   cfb_rosters   -> recruiting (team_portal, returning_production via load_cfb_rosters)
@@ -99,8 +99,8 @@ PY_USAGE="adv_player_usage adv_position_group_usage adv_tackles adv_position_gro
 # career history), so unlike rolling_windows it does not wait for PY_WEEKLY.
 # paper_index_games <- this run's cfb/pbp only, the same way.
 PY_DERIVED="gamelog team_opponent_splits metric_curves paper_index_games"
-# Report-only data-integrity gate (V2). Runs after pbp so its drift gate can
-# read the season parquet this run just wrote. Published since the deliberate
+# Report-only data-integrity gate (V2). Runs after pbp because it copies the drift
+# findings the pbp build recorded against the release it was about to replace. Published since the deliberate
 # first espn_cfb_qa_2026 release; still report-only -- qa.BLOCKING is False, so
 # the tag records the verdict and never fails the build.
 PY_QA="qa"

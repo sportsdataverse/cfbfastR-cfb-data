@@ -9,8 +9,8 @@ three things that 2004-2025 still publish the old way (ACC-2026-0625, ACC-2026-0
 * ``pts_per_*`` scored a drive from ESPN's label instead of its plays.
 
 :func:`compare` holds a rebuilt table against the released one and names every difference
-those three do not explain; one is enough to stop the upload. It is a check on this one
-correction, so a later producer change needs its own rule here, not a looser one.
+those three do not explain; one is enough to stop the upload. One more is let through: teams
+level but for float noise may swap places among themselves. It is a check on this one correction, so a later producer change needs its own rule here, not a looser one.
 
     python -m cfb_data_build.summaries_republish check --released DIR --base cfb -s 2022 -e 2022
     python -m cfb_data_build.summaries_republish publish --base cfb -s 2004 -e 2025
@@ -58,14 +58,73 @@ def _moved(old: pl.Series, new: pl.Series) -> pl.Series:
     return old.ne_missing(new)
 
 
-def _tie_rule_only(rows: pl.DataFrame, col: str, within: list[str]) -> bool:
-    """True when each old rank is the average of the tie the new one gives its best rank."""
-    ties = rows.filter(pl.col(col).is_not_null()).with_columns(
-        _n=pl.len().over([*within, col])
+def _tie_rule_only(
+    rows: pl.DataFrame, col: str, within: list[str], among: pl.Expr | None = None
+) -> bool:
+    """True when each old rank is the average of the tie the new one gives its best rank.
+
+    ``among`` limits which rows must obey; every row still counts toward a tie.
+    """
+    ties = (
+        rows.filter(pl.col(col).is_not_null())
+        .with_columns(_n=pl.len().over([*within, col]))
+        .filter(pl.lit(True) if among is None else among)
     )
     gap = ties[f"{col}__old"].cast(pl.Float64) - ties[col].cast(pl.Float64)
     same_nulls = (rows[col].is_null() == rows[f"{col}__old"].is_null()).all()
     return same_nulls and bool(((gap - (ties["_n"] - 1) / 2).abs() < 1e-6).all())
+
+
+def _near_ties(rows: pl.DataFrame, col: str, within: list[str]) -> pl.Series | None:
+    """The teams level on ``col`` but for float noise, each with its group's number.
+
+    Two teams with the same games can have strengths of schedule 1e-17 apart, and that noise,
+    which differs from one build to the next, decides who is 30th and who 31st. Null for a
+    team level with nobody; an exact tie in both files is left to :func:`_tie_rule_only`.
+    """
+    if f"{col}__old" not in rows.columns or not rows[col].dtype.is_numeric():
+        return None
+    by = [*within, col]
+    value = pl.col(col).cast(pl.Float64)
+    first = [pl.col(c) != pl.col(c).shift(1) for c in within]
+    apart = (value - value.shift(1)).abs() > _TOL * (1 + value.abs())
+    groups = (
+        rows.with_row_index("_row")
+        .filter(pl.col(col).is_not_null() & pl.col(f"{col}__old").is_not_null())
+        .sort(by)
+        .with_columns(_g=pl.any_horizontal(apart, *first).fill_null(True).cum_sum())
+        .with_columns(
+            _apart=pl.max_horizontal(
+                pl.col(col).n_unique().over("_g"),
+                pl.col(f"{col}__old").n_unique().over("_g"),
+            )
+            > 1,
+            _n=pl.len().over("_g"),
+        )
+        .select("_row", _g=pl.when((pl.col("_n") > 1) & pl.col("_apart")).then("_g"))
+    )
+    return (
+        rows.select(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_row"))
+        .join(groups, on="_row", how="left", maintain_order="left")
+        .get_column("_g")
+    )
+
+
+def _noise_only(rows: pl.DataFrame, col: str, within: list[str]) -> bool:
+    """True when a rank moved only by the tie rule and inside groups level but for noise."""
+    near = _near_ties(rows, col.removesuffix("_rank"), within)
+    if near is None or near.null_count() == near.len():
+        return False
+    rows = rows.with_columns(_g=near)
+    if not _tie_rule_only(rows, col, within, among=pl.col("_g").is_null()):
+        return False
+    new, old = (pl.col(c).cast(pl.Float64) for c in (col, f"{col}__old"))
+    best = new.min().over("_g")
+    last = best + pl.len().over("_g") - 1
+    held = rows.filter(pl.col("_g").is_not_null()).select(
+        (new.is_between(best, last) & old.is_between(best, last)).fill_null(False).all()
+    )
+    return held.item()
 
 
 def _points_problems(new: pl.DataFrame, within: list[str]) -> list[str]:
@@ -125,6 +184,26 @@ def _changed_cohort(rows: pl.DataFrame, within: list[str]) -> pl.Series:
     return rows.select(
         pl.struct(key).is_in(cohorts.select(pl.struct(key)).to_series().implode())
     ).to_series()
+
+
+def _beside_near_tie(
+    rows: pl.DataFrame, col: str, hit: pl.Series, within: list[str]
+) -> bool:
+    """True when a conference percentile moved only beside a noise-level tie in its rank.
+
+    That the percentile follows from the rank is :func:`_conference_percentile_problems`' job.
+    """
+    base = col.removesuffix("_conf_pct")
+    near = _near_ties(rows, base, within)
+    if near is None or "conference" not in rows.columns:
+        return False
+    if not _noise_only(rows, f"{base}_rank", within):
+        return False
+    key = [*within, "conference"]
+    beside = rows.with_columns(_near=near.is_not_null()).select(
+        pl.col("_near").any().over(key)
+    )
+    return not bool((hit & ~beside.to_series()).any())
 
 
 def average_problems(averages: pl.DataFrame, teams: pl.DataFrame) -> list[str]:
@@ -210,6 +289,10 @@ def compare(
             kind = "conference percentile"
         elif col.endswith("_rank") and _tie_rule_only(rows, col, within):
             kind = "tied rank"
+        elif col.endswith("_rank") and _noise_only(rows, col, within):
+            kind = "tied rank, level but for float noise"
+        elif col.endswith("_conf_pct") and _beside_near_tie(rows, col, hit, within):
+            kind = "conference percentile of a rank level but for float noise"
         elif (
             points_rows is not None
             and col in ("mean", "median", "sd")

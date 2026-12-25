@@ -66,7 +66,9 @@ def _tie_rule_only(
 ) -> bool:
     """True when each old rank is the average of the tie the new one gives its best rank.
 
-    ``among`` limits which rows must obey; every row still counts toward a tie.
+    Or when no rank moved, the released file being on the best rank already. It is one rule or
+    the other for the whole column. ``among`` limits which rows must obey; every row still
+    counts toward a tie.
     """
     ties = (
         rows.filter(pl.col(col).is_not_null())
@@ -75,7 +77,10 @@ def _tie_rule_only(
     )
     gap = ties[f"{col}__old"].cast(pl.Float64) - ties[col].cast(pl.Float64)
     same_nulls = (rows[col].is_null() == rows[f"{col}__old"].is_null()).all()
-    return same_nulls and bool(((gap - (ties["_n"] - 1) / 2).abs() < 1e-6).all())
+    averaged, best = (ties["_n"] - 1) / 2, 0.0
+    return same_nulls and any(
+        bool(((gap - rule).abs() < 1e-6).all()) for rule in (averaged, best)
+    )
 
 
 def _near_ties(rows: pl.DataFrame, col: str, within: list[str]) -> pl.Series | None:

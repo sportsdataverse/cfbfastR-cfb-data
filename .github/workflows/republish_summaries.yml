@@ -59,6 +59,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
+      # report every season that fails, not the first; publish still needs them all
+      fail-fast: false
       max-parallel: 6
       matrix:
         season: ${{ fromJSON(needs.seasons.outputs.list) }}

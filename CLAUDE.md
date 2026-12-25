@@ -235,8 +235,8 @@ runs them in their own step on main. Locally: `uv pip install
   depth-chart stages exit 1 for a failed league too.
 - **A new ledger starts with the whole feed.** A page holds 500 rows and the feed runs back to
   the league's first move of the year (NFL 2,585 rows, NHL 1,681, MLB 3,529 on 2026-12-16), so a league with no ledger reads
-  every page. Earlier years are still there too: the endpoint answers `season=2025` and
-  `dates=20251201-20251231` (not wired).
+  every page of the current calendar year, which is how ESPN files the feed. Runs in January, and runs
+  reading back over New Year, also read the year before (`season=2025`; sportsdataverse-py #1967).
 - **An early stop is never written.** After missed days the ESPN transactions fetch reads back to
   the last day the ledger holds. If a page fails on the way, writing the rest would stamp today on
   the ledger and the next run would see no gap, losing those days. So nothing is written, and the
@@ -280,8 +280,7 @@ runs them in their own step on main. Locally: `uv pip install
   it with `gh run download` and `gh release upload --clobber` before the next scheduled run.
 - **Known gaps (sdv-py, not this stage):** a Yahoo row without a player or type id is keyed on its
   comment, so editing that comment mints a second row; an ESPN row without a `team_id` is keyed on
-  the abbreviation, name or description, so its key changes if the id is filled in later; the ESPN
-  feed looks filed by calendar year, so the first run of January may miss late-December rows.
+  the abbreviation, name or description, so its key changes if the id is filled in later.
   Injuries and depth charts name the asset by ESPN's season label: if it changes between two runs on
   one day, that day is in both seasons' files.
 - Tests: `tests/test_daily_snapshots.py` and `tests/test_espn_team_power_index_snapshot.py`, on real captures in `tests/fixtures/daily_snapshots/`.

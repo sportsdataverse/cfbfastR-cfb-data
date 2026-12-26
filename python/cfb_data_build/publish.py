@@ -391,13 +391,39 @@ def _release_digests(tag: str, repo: str) -> dict[str, str] | None:
 _PERMANENT = re.compile(r"HTTP 4\d\d")
 _TRANSIENT = re.compile(
     r"HTTP 5\d\d|connection (reset|refused)|timed? ?out|unexpected EOF|TLS handshake"
-    r"|no such host|temporary failure",
+    r"|no such host|temporary failure|the release exists",
     re.IGNORECASE,
 )
 #: A 403/429 for GitHub's secondary (content-creation) rate limit IS worth repeating, after a
 #: real pause: with steps and uploads side by side a season uploads faster than it used to.
 _RATE_LIMITED = re.compile(r"secondary rate limit|rate limit exceeded|HTTP 429", re.IGNORECASE)
 GH_RATE_LIMIT_WAIT_S = float(os.getenv("CFB_GH_RATE_LIMIT_WAIT_S", "60"))
+
+
+def _why_not_found(args: list[str]) -> str:
+    """The real reason behind a ``gh release`` command's "release not found".
+
+    gh looks a tag up twice at once, REST for a published release and GraphQL for a draft, and says
+    "release not found" when either one does. A spent hourly request limit (GraphQL has its own) or a
+    5xx is hidden that way for a release that exists, so ask REST alone: only its 404 means missing.
+    """
+    flag = "--repo" if "--repo" in args else "-R"
+    repo = args[args.index(flag) + 1]
+    try:
+        p = subprocess.run(
+            ["gh", "api", f"repos/{repo}/releases/tags/{args[2]}", "--silent"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return "release lookup timed out"
+    if p.returncode == 0:
+        return "gh missed the tag, but the release exists"
+    why = (p.stderr or "").strip()
+    if "HTTP 404" in why:
+        return "release not found"
+    return why or "gh failed without a reason"
 
 
 def gh_retry(args: list[str]) -> None:
@@ -413,9 +439,12 @@ def gh_retry(args: list[str]) -> None:
         if proc.returncode == 0:
             return
         err = proc.stderr or ""
+        if args[0] == "release" and "release not found" in err.lower():
+            err = _why_not_found(args)
         limited = bool(_RATE_LIMITED.search(err))
         transient = limited or (not _PERMANENT.search(err) and _TRANSIENT.search(err))
         if attempt == GH_RETRY_ATTEMPTS or not transient:
+            print(f"  gh {' '.join(args[:3])}: {err.strip()}", flush=True)  # the traceback leaves it out
             raise subprocess.CalledProcessError(proc.returncode, ["gh", *args], proc.stdout, err)
         print(
             f"  gh {' '.join(args[:2])}: {'rate-limited' if limited else 'transient failure'} "

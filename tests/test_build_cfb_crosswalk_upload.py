@@ -130,3 +130,27 @@ def test_create_that_landed_despite_failing_is_not_fatal(tmp_path):
         raise subprocess.CalledProcessError(1, argv, "", "HTTP 422: already_exists")
 
     bx.ensure_release(TAG, REPO, run=run, digests=lambda t, r: {})  # re-list finds it
+
+
+def test_an_unread_published_manifest_stops_the_upload(tmp_path, monkeypatch):
+    """Read as "none published", it would upload a manifest listing only this run's seasons."""
+    import subprocess
+
+    import pytest
+
+    def refuse(err):
+        def run(args):
+            raise subprocess.CalledProcessError(1, ["gh", *args], "", err)
+
+        return run
+
+    for err in ("gh: API rate limit exceeded (HTTP 403)", "gh: HTTP 502", ""):
+        monkeypatch.setattr(bx, "gh_retry", refuse(err))
+        with pytest.raises(subprocess.CalledProcessError):
+            bx.update_manifest([], tmp_path, True, "t", "o/r")
+        assert not (tmp_path / bx.MANIFEST).exists()
+    for err in ("no assets match the file pattern", "release not found"):
+        monkeypatch.setattr(bx, "gh_retry", refuse(err))
+        bx.update_manifest([], tmp_path, True, "t", "o/r")
+        assert (tmp_path / bx.MANIFEST).exists()
+        (tmp_path / bx.MANIFEST).unlink()

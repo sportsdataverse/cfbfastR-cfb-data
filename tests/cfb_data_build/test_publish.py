@@ -205,3 +205,30 @@ def test_failed_upload_names_the_asset_clobber_deleted(tmp_path, caplog):
             SPEC, 2026, base=tmp_path, runner=runner, digests=lambda t, r: next(listings)
         )
     assert f"ASSET MISSING: {SPEC.tag}:{files['rds'].name}" in caplog.text
+
+
+def test_gh_retry_waits_out_a_limit_that_reads_as_release_not_found(monkeypatch):
+    """At the request limit gh says "release not found" of a release that exists."""
+    import subprocess
+
+    import pytest
+
+    upload = ["release", "upload", "t", "f.parquet", "--repo", "o/r", "--clobber"]
+    answers, waits = [], []
+
+    def run(cmd, **kwargs):
+        code, err = answers.pop(0)
+        return subprocess.CompletedProcess(cmd, code, "", err)
+
+    monkeypatch.setattr(publish.subprocess, "run", run)
+    monkeypatch.setattr(publish.time, "sleep", waits.append)
+    limit = "gh: API rate limit exceeded for user ID 1. (HTTP 403)"
+    for why in ((1, limit), (1, "gh: HTTP 502"), (0, "")):
+        answers[:] = [(1, "release not found"), why, (0, "")]
+        publish.gh_retry(upload)
+        assert answers == []
+    assert waits[0] >= publish.GH_RATE_LIMIT_WAIT_S and len(waits) == 3
+    answers[:] = [(1, "release not found"), (1, "gh: Not Found (HTTP 404)")]
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        publish.gh_retry(upload)
+    assert e.value.stderr == "release not found" and answers == []

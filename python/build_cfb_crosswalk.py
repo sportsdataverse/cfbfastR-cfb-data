@@ -394,10 +394,12 @@ def update_manifest(rows: list[dict], out_dir: Path, upload: bool, tag: str, rep
     if upload and not path.exists():
         # The manifest is gitignored, so a fresh checkout has none to merge into: seed it from the release,
         # or the --clobber upload would publish a manifest listing only this run's seasons.
-        subprocess.run(
-            ["gh", "release", "download", tag, "-R", repo, "-p", path.name, "-D", str(path.parent)],
-            check=False, capture_output=True,
-        )
+        try:
+            gh_retry(["release", "download", tag, "-R", repo, "-p", path.name, "-D", str(path.parent)])
+        except subprocess.CalledProcessError as exc:
+            err = (exc.stderr or "").lower()
+            if "no assets" not in err and "release not found" not in err:  # unread is not unpublished
+                raise
     _write_manifest(rows, path)
     return path
 

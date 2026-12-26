@@ -2031,7 +2031,9 @@ expected points model: `off_wepa` averages 2.26 to 2.53 in 2014 to 2025 and 2.94
 
 ### cfb_matchup_line
 
-Per FBS-vs-FBS game (bowls dropped, CFP kept), the 268-column matchup line (stage 42). The
+Per FBS-vs-FBS game (bowls dropped, CFP kept), the 268-column matchup line (stage 42). Files
+built before 2026-12-27 lack the 18 CFP semifinals of 2015 to 2023: CFBD's notes name them
+differently (2015 and 2016 not at all) and they were dropped as bowls. The
 column order is `cfb_data_build.matchup_line.LINE_COLUMNS`:
 
 | Column group | Columns |
@@ -2041,7 +2043,7 @@ column order is `cfb_data_build.matchup_line.LINE_COLUMNS`:
 | features (34 × home/away) | the `cfb_matchup_features` offense/defense block for that game; regular-season week 1 (and any later opener) carries the prior season's full-season values |
 | prior season (34 × prev_home/prev_away) | the prior season's full-season values |
 | pace (4 × home/away) | as-of-date pace, prior-season full-season pace when none |
-| lines | `spread_open`, `spread`, `over_under`, `over_under_open` — provider mean of CFBD `/lines` (`pk` → 0) |
+| lines | `spread_open`, `spread`, `over_under`, `over_under_open` — provider mean of CFBD `/lines` (`pk` → 0), each book once: CFBD listed DraftKings under two spellings on 56 games of December 2025. The closing price is the `Draft Kings` row's, as in CFBD's own merged answer since |
 | weather (10) | `temperature` … `weather_condition` — CFBD `/games/weather`, verbatim, first row per game, joined by `game_id` (exact on the delivered 2025 line) |
 | `prev_season` | `season − 1` |
 | team / venue meta (25 × home/away) | `mascot` … `dome` — CFBD `/teams` for the season (identity block + the school's home venue inline; current-season values, home-team venue even at neutral sites, as the source did) |

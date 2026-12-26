@@ -30,7 +30,9 @@ parquet/csv/rds. Sibling of `cfbfastR-cfb-raw` (Python/uv).
   `datasets` names which).
   Run it before `republish_summaries.yml`: the team summaries hold the season sums of the Paper Index games.
 - `republish_matchup_epa.yml` (manual workflow) — the same for the EPA columns of `cfb_matchup_features` and
-  `cfb_matchup_line`, 2014 on (`python -m cfb_data_build.matchup_epa build`).
+  `cfb_matchup_line`, 2014 on (`python -m cfb_data_build.matchup_epa build`), or, with `fix: semifinals`, for
+  the CFP semifinals missing from `cfb_matchup_line`, 2015 to 2023 (`python -m cfb_data_build.matchup_semifinals
+  build`; reads CFBD).
 - `Rscript R/releases_init.R` — one-time release-tag creation on both publish repos.
 - `uv run python python/espn_injuries_daily_snapshot.py [-l nfl ...] [--publish]` — daily
   ESPN injuries snapshot, all 8 leagues (see "ESPN injuries" below). Build-only by default.

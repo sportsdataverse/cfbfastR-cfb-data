@@ -10,13 +10,23 @@ Inputs
   game_id, so the modern era is natively keyed.
 * ``cfbfastR-cfb-raw/cfb/cfb_schedule_master.parquet`` -- the ESPN schedule
   (2004-2025); the authority for ``game_id -> (home_id, away_id)`` team ids and
-  for resolving the archive's NULL game_ids by ``(season, away, home)`` name.
+  for resolving the archive's NULL game_ids by the two team names and the date.
 
 Output (same dir as the input parquet)
 ------
 ``cfb_line_odds.parquet`` + ``cfb_line_odds.csv.gz`` -- the archive's 14 columns
-plus ``home_team_id`` / ``away_team_id`` (the real ESPN team ids). The original
-file is copied to ``cfb_line_odds.prev.parquet`` first.
+plus ``home_team_id`` / ``away_team_id`` (the real ESPN team ids).
+
+What the archive needs before it can be stacked (NM-0879):
+
+* its bowls list the two teams in either order, so a game is matched on the pair of
+  names and the kickoff nearest the listed one, at most three days off. Names alone put a bowl's lines on the same
+  teams' September game (Central Michigan at Purdue, 2007);
+* where the archive's order is the reverse of ESPN's, ``game_desc`` is rewritten to
+  ESPN's ``away@home``: readers take the home side from it;
+* a row that got its ``game_id`` here has no ``season_type`` / ``week`` of its own, and
+  takes the schedule's, or a filter on postseason would drop it;
+* whole rows repeat up to nine times, and are kept once.
 
 Usage::
 
@@ -29,11 +39,13 @@ import argparse
 import json
 import re
 import shutil
+import unicodedata
 from pathlib import Path
 
 import polars as pl
 
 from betting._paths import legacy_data_root, raw_root, require
+from betting.books import one_row_per_book
 
 _HERE = Path(__file__).resolve().parent
 ARCHIVE = legacy_data_root() / "betting/parquet/cfb_line_odds.parquet"
@@ -46,28 +58,37 @@ OUT_CSV = ARCHIVE.parent.parent / "csv" / "cfb_line_odds.csv.gz"
 # CFBD era and double-count). Created on first run from the original input.
 SOURCE = ARCHIVE.parent / "cfb_line_odds.source.parquet"
 
-# archive name (lowercased/normalized) -> schedule_master *_location (normalized).
-# Only the handful of forms that differ from ESPN's "location" string.
+# A name after _norm's clean-up -> the one form both sides compare in. The archive's names and ESPN's
+# "location" both pass through it (ESPN's own form changes by season: "UT San Antonio", then "UTSA").
 _ALIAS = {
     "texas christian": "tcu",
     "louisiana state": "lsu",
     "southern methodist": "smu",
     "central florida": "ucf",
     "miami florida": "miami",
-    "miami (fl)": "miami",
     "miami fl": "miami",
-    "miami ohio": "miami (oh)",
+    "miami ohio": "miami oh",
     "brigham young": "byu",
     "alabama birmingham": "uab",
     "nevada las vegas": "unlv",
     "texas el paso": "utep",
-    "texas san antonio": "ut san antonio",
+    "texas san antonio": "utsa",
+    "ut san antonio": "utsa",
     "louisiana lafayette": "louisiana",
+    "ul lafayette": "louisiana",
     "louisiana monroe": "ul monroe",
     "north carolina state": "nc state",
+    "mississippi": "ole miss",
     "southern mississippi": "southern miss",
+    "southern california": "usc",
     "florida international": "fiu",
-    "middle tennessee st": "middle tennessee",
+    "florida intl": "fiu",
+    "middle tennessee state": "middle tennessee",
+    "tennessee martin": "ut martin",
+    "tenn martin": "ut martin",
+    "virginia military": "vmi",
+    "virginia military institute": "vmi",
+    "central connecticut state": "central connecticut",
     "pittsburgh": "pitt",
 }
 
@@ -79,7 +100,9 @@ def _norm(name: str | None) -> str | None:
     """Normalize a team name for cross-source matching."""
     if name is None:
         return None
-    s = name.strip().lower()
+    # "San José St" / "Hawai'i" in the schedule, "San Jose State" / "Hawaii" in the archive
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    s = s.strip().lower().replace("'", "")
     s = s.replace("&", " and ").replace(".", "")
     s = s.replace(" st ", " state ")
     if s.endswith(" st"):
@@ -95,7 +118,7 @@ def _norm(name: str | None) -> str | None:
 def load_sched() -> pl.DataFrame:
     sch = pl.read_parquet(require(SCHED, "CFB_RAW_ROOT")).select(
         "game_id", "season", "week", "season_type",
-        "home_id", "away_id", "home_location", "away_location",
+        "home_id", "away_id", "home_location", "away_location", "start_date",
     ).with_columns(
         pl.col("game_id").cast(pl.Int64),
         pl.col("home_id").cast(pl.Int64, strict=False),
@@ -114,16 +137,76 @@ def _team_id_map(sch: pl.DataFrame) -> pl.DataFrame:
     ).unique(subset="game_id")
 
 
-def _name_to_gid(sch: pl.DataFrame) -> pl.DataFrame:
-    """(season, norm_away, norm_home) -> game_id, for resolving NULL archive keys."""
+def _pair(df: pl.DataFrame, away: str, home: str) -> pl.DataFrame:
+    """Normalized names, plus the order-free pair (``_lo``, ``_hi``) a game is matched on."""
+    return df.with_columns(
+        _away=pl.col(away).str.strip_chars().map_elements(_norm, return_dtype=pl.Utf8),
+        _home=pl.col(home).str.strip_chars().map_elements(_norm, return_dtype=pl.Utf8),
+    ).with_columns(
+        _lo=pl.min_horizontal("_away", "_home"), _hi=pl.max_horizontal("_away", "_home")
+    )
+
+
+# The archive's clock is UTC-5 all year: 10,173 of the 10,506 listings within three days of ESPN's kickoff are
+# exactly five hours behind it. The same two teams never meet twice inside three days, and a game moved by
+# weather stays inside them (Texas-San Antonio at South Alabama, 2012).
+_ARCHIVE_UTC_OFFSET_HOURS = 5
+_MAX_HOURS = 72
+
+
+def _match_games(desc: pl.DataFrame, sch: pl.DataFrame) -> pl.DataFrame:
+    """The schedule game behind each distinct archive ``(season, game_desc, date_time)``.
+
+    ``desc`` carries the archive's own ``game_id`` too (null where it has none), which always wins. The rest
+    match on the pair of names in either order and on kickoff, at most :data:`_MAX_HOURS` apart. Where two
+    schedule rows fit, the nearer kickoff wins, then the lower id: ESPN lists ten games of 2008 to 2013 under two
+    ids, and the play-by-play uses the lower one.
+
+    Returns:
+        ``desc``'s columns with ``game_id`` filled, plus ``_flip``: the archive lists the sides the other way
+        round from the schedule.
+    """
+    parts = desc.with_columns(
+        _a=pl.col("game_desc").str.split_exact("@", 1).struct.field("field_0"),
+        _h=pl.col("game_desc").str.split_exact("@", 1).struct.field("field_1"),
+        _kickoff=pl.col("date_time").str.to_datetime("%Y-%m-%d %H:%M:%S")
+        + pl.duration(hours=_ARCHIVE_UTC_OFFSET_HOURS),
+        _season=pl.col("season").cast(pl.Int64),
+    )
+    parts = _pair(parts, "_a", "_h")
+    games = _pair(sch, "away_location", "home_location").select(
+        "_lo", "_hi",
+        pl.col("season").alias("_season"),
+        pl.col("game_id").alias("_gid"),
+        pl.col("_home").alias("_sch_home"),
+        pl.col("start_date").str.to_datetime("%Y-%m-%dT%H:%MZ", strict=False).alias("_sch_kickoff"),
+    )
+    keys = ["season", "game_desc", "date_time"]
+    named = (
+        parts.join(games, on=["_season", "_lo", "_hi"], how="inner")
+        .with_columns(_off=(pl.col("_sch_kickoff") - pl.col("_kickoff")).dt.total_minutes().abs())
+        .filter(pl.col("_off") <= _MAX_HOURS * 60)
+        .sort("_off", "_gid")
+        .unique(keys, keep="first", maintain_order=True)
+        .select(*keys, "_gid")
+    )
+    out = parts.join(named, on=keys, how="left", nulls_equal=True).with_columns(
+        game_id=pl.coalesce(pl.col("game_id").cast(pl.Int64), "_gid")
+    )
+    # the order of the sides, for every keyed game whose two names are the schedule's
+    sides = games.select(
+        pl.col("_gid").alias("game_id"), "_sch_home", pl.col("_lo").alias("_slo"), pl.col("_hi").alias("_shi")
+    ).unique("game_id")
     return (
-        sch.with_columns(
-            norm_home=pl.col("home_location").map_elements(_norm, return_dtype=pl.Utf8),
-            norm_away=pl.col("away_location").map_elements(_norm, return_dtype=pl.Utf8),
+        out.join(sides, on="game_id", how="left")
+        .with_columns(
+            _flip=(
+                (pl.col("_lo") == pl.col("_slo"))
+                & (pl.col("_hi") == pl.col("_shi"))
+                & (pl.col("_home") != pl.col("_sch_home"))
+            ).fill_null(False)
         )
-        .select("season", "norm_away", "norm_home", pl.col("game_id").alias("_match_gid"),
-                pl.col("home_id").alias("_m_home_id"), pl.col("away_id").alias("_m_away_id"))
-        .unique(subset=["season", "norm_away", "norm_home"])
+        .select(*desc.columns, "_flip")
     )
 
 
@@ -194,38 +277,62 @@ def normalize_cfbd() -> pl.DataFrame:
     if not rows:
         return pl.DataFrame(schema=schema)
     # the team ids CFBD ships are its own; override with ESPN ids via game_id below.
-    return pl.DataFrame(rows, schema=schema)
+    # one row per game, market, side and book, with one spelling per book
+    return one_row_per_book(
+        pl.DataFrame(rows, schema=schema),
+        "book",
+        ["game_id", "market_type", "abbr"],
+        opening=("opening_lines", "opening_odds"),
+        closing=("lines", "odds"),
+    )
 
 
 # ---------------------------------------------------------------------------
 # archive: add team ids for matched games + resolve NULL game_ids by name
 # ---------------------------------------------------------------------------
+# ESPN's season_type codes as the archive and CFBD spell them. 4 (off-season) and 5 are all-star games: left null.
+_SEASON_TYPE = {2: "regular", 3: "postseason"}
+
+
 def key_archive(arc: pl.DataFrame, sch: pl.DataFrame) -> tuple[pl.DataFrame, dict]:
-    n0 = len(arc)
-    null0 = arc["game_id"].null_count()
-    arc = arc.with_columns(
-        norm_away=pl.col("game_desc").str.split_exact("@", 1).struct.field("field_0")
-            .str.strip_chars().map_elements(_norm, return_dtype=pl.Utf8),
-        norm_home=pl.col("game_desc").str.split_exact("@", 1).struct.field("field_1")
-            .str.strip_chars().map_elements(_norm, return_dtype=pl.Utf8),
-        season_i=pl.col("season").cast(pl.Int64),
+    """The archive with repeated rows dropped, every game keyed that can be, and team ids added."""
+    n0, null0 = len(arc), arc["game_id"].null_count()
+    arc = arc.unique(maintain_order=True)
+    n1, null1 = len(arc), arc["game_id"].null_count()
+
+    keys = ["season", "game_desc", "date_time", "game_id"]
+    index = arc.select(keys).unique(maintain_order=True).with_row_index("_g")
+    games = _match_games(index, sch)
+    kind = sch.select(
+        "game_id",
+        pl.col("season_type").replace_strict(_SEASON_TYPE, default=None, return_dtype=pl.Utf8).alias("_type"),
+        pl.col("week").cast(pl.Int64).alias("_week"),
+    ).unique("game_id")
+    games = games.join(kind, on="game_id", how="left").join(_team_id_map(sch), on="game_id", how="left")
+    arc = (
+        arc.join(index, on=keys, how="left", nulls_equal=True, maintain_order="left")
+        .drop("game_id")
+        .join(
+            games.select("_g", "game_id", "_flip", "_type", "_week", "home_team_id", "away_team_id"),
+            on="_g", how="left", maintain_order="left",
+        )
+        .with_columns(
+            game_desc=pl.when("_flip")
+            .then(pl.col("game_desc").str.replace(r"^\s*(.*?)\s*@\s*(.*?)\s*$", "${2}@${1}"))
+            .otherwise("game_desc"),
+            season_type=pl.coalesce("season_type", "_type"),
+            week=pl.coalesce(pl.col("week").cast(pl.Int64), "_week"),
+        )
+        .drop("_g", "_flip", "_type", "_week")
     )
-    n2g = _name_to_gid(sch)
-    arc = arc.join(n2g, left_on=["season_i", "norm_away", "norm_home"],
-                   right_on=["season", "norm_away", "norm_home"], how="left")
-    # fill only the NULL game_ids from the name match
-    arc = arc.with_columns(
-        game_id=pl.when(pl.col("game_id").is_null()).then(pl.col("_match_gid"))
-                  .otherwise(pl.col("game_id")).cast(pl.Int64),
-    )
-    null1 = arc["game_id"].null_count()
-    # team ids via the (now-filled) game_id
-    tid = _team_id_map(sch)
-    arc = arc.join(tid, on="game_id", how="left").drop(
-        "_match_gid", "_m_home_id", "_m_away_id", "norm_away", "norm_home", "season_i",
-    )
-    stats = {"rows": n0, "null_game_id_before": null0, "null_game_id_after": null1,
-             "filled": null0 - null1}
+    stats = {
+        "rows": n0,
+        "repeated_rows_dropped": n0 - n1,
+        "null_game_id_before": null0,
+        "null_game_id_after_dedupe": null1,
+        "null_game_id_after": arc["game_id"].null_count(),
+        "games_with_sides_reversed": int(games["_flip"].sum()),
+    }
     return arc, stats
 
 

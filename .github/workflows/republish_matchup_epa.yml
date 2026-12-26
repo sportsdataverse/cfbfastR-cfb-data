@@ -1,19 +1,27 @@
-name: Republish past matchup EPA
+name: Republish past matchup files
 
-# Replaces the EPA columns of past cfb_matchup_features and cfb_matchup_line files: CFBD's ppa
-# out, this repo's own EPA from espn_cfb_adv_team_gamelog in (ACC-2026-0623). The daily build
-# writes the current season only.
+# Two fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
+#   epa         replaces the EPA columns of cfb_matchup_features and cfb_matchup_line: CFBD's ppa
+#               out, this repo's own EPA from espn_cfb_adv_team_gamelog in (ACC-2026-0623)
+#   semifinals  adds the CFP semifinals of 2015 to 2023 to cfb_matchup_line; it rebuilds the
+#               season to get the rows, so its build step reads CFBD
 #
 # Manual only, and it plans (builds and compares, uploads nothing) unless `publish` is
-# ticked. Every season is held against the released files: one change outside the EPA columns
-# stops the upload of all of them. The current files are kept as a workflow artifact for 30
-# days. SDV_GH_TOKEN is set only on the publish step.
+# ticked. Every season is held against the released files: one change the fix does not explain
+# stops the upload of all of them, and so does a released file that changed after the download.
+# The current files are kept as a workflow artifact for 30 days. SDV_GH_TOKEN is set only on
+# the publish step.
 
 on:
   workflow_dispatch:
     inputs:
+      fix:
+        description: 'What to fix'
+        required: true
+        type: choice
+        options: [epa, semifinals]
       start_year:
-        description: 'First season (2014 or later)'
+        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023)'
         required: true
         type: string
       end_year:
@@ -35,6 +43,7 @@ concurrency:
 
 env:
   RELEASES: sportsdataverse/sportsdataverse-data
+  FIX: ${{ inputs.fix }}
   START: ${{ inputs.start_year }}
   END: ${{ inputs.end_year }}
 
@@ -53,6 +62,7 @@ jobs:
           # the season in progress rolls over on August 15, as in daily_cfb.yml
           current=$(date -u -d '-7 months -14 days' +%Y)
           (( START >= 2014 && START <= END && END < current )) || { echo "::error::pick finished seasons, 2014 to $((current - 1))"; exit 1; }
+          [[ "$FIX" == epa ]] || (( START >= 2015 && END <= 2023 )) || { echo "::error::the semifinals are missing from 2015 to 2023 only"; exit 1; }
 
       - uses: actions/checkout@v5
 
@@ -75,6 +85,10 @@ jobs:
               gh release download "$1" --repo "$RELEASES" -p "$3_$s.parquet" -D "$RUNNER_TEMP/before/$2/parquet"
             done
           }
+          if [[ "$FIX" == semifinals ]]; then
+            get cfb_matchup_line cfb_matchup_line cfb_matchup_line "$START"
+            exit 0
+          fi
           # the line starts in 2015 and reads the prior season's game log
           get cfb_matchup_features cfb_matchup_features cfb_matchup_features "$START"
           get cfb_matchup_line cfb_matchup_line cfb_matchup_line "$(( START > 2015 ? START : 2015 ))"
@@ -84,16 +98,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: before
-          path: |
-            ${{ runner.temp }}/before/cfb_matchup_features
-            ${{ runner.temp }}/before/cfb_matchup_line
+          path: ${{ runner.temp }}/before
           retention-days: 30
           if-no-files-found: error
 
       - name: Rebuild and compare with the released files
+        env:
+          CFBD_API_KEY: ${{ inputs.fix == 'semifinals' && secrets.CFBD_API_KEY || '' }}
         run: |
           set -o pipefail
-          uv run --no-sync python -m cfb_data_build.matchup_epa build \
+          uv run --no-sync python -m "cfb_data_build.matchup_$FIX" build \
             --released "$RUNNER_TEMP/before" --base "$RUNNER_TEMP/after" -s "$START" -e "$END" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -126,6 +140,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: before
+          path: ${{ runner.temp }}/before
+
+      - uses: actions/download-artifact@v4
+        with:
           name: after
           path: ${{ runner.temp }}/after
 
@@ -134,5 +153,5 @@ jobs:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
           CFB_UPLOAD_JOBS: '2'
         run: |
-          uv run --no-sync python -m cfb_data_build.matchup_epa publish \
-            --base "$RUNNER_TEMP/after" -s "$START" -e "$END"
+          uv run --no-sync python -m "cfb_data_build.matchup_$FIX" publish \
+            --released "$RUNNER_TEMP/before" --base "$RUNNER_TEMP/after" -s "$START" -e "$END"

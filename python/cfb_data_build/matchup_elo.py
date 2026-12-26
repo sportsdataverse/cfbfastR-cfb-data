@@ -259,10 +259,19 @@ def fill_week1_rolls(
 
 
 def is_playoff(notes: pl.Expr) -> pl.Expr:
-    """CFBD ``notes`` naming a College Football Playoff game (bowls do not)."""
+    """CFBD ``notes`` naming a College Football Playoff game (bowls do not).
+
+    The four-team years wrote a semifinal as ``... BOWL - CFP SEMIFINAL`` (2017-2020) or ``CFP Semifinal at
+    the ...`` (2021-2023), without the long name the expanded playoff uses. The 2015 and 2016 semifinals have
+    no notes at all: see :data:`UNNAMED_SEMIFINALS`.
+    """
     return notes.fill_null("").str.contains(
-        "(?i)college football playoff|national championship"
+        "(?i)college football playoff|national championship|cf[pb] semifinal"
     )
+
+
+#: the semifinals whose CFBD ``notes`` are null: Orange and Cotton 2015, Peach and Fiesta 2016
+UNNAMED_SEMIFINALS = (400852733, 400852732, 400876107, 400876108)
 
 
 def matchup_scope(games: pl.DataFrame) -> pl.DataFrame:

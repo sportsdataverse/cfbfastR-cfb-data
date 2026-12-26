@@ -23,11 +23,13 @@ from cfb_data_build.matchup_elo import (
     consensus_lines,
     elo_games,
     fill_pregame_elo,
+    is_playoff,
     matchup_scope,
     opponent_elo_rolls,
     prior_final_elo,
     season_elo,
 )
+from cfb_data_build.matchup_line import game_type
 
 FIX = Path(__file__).parent / "fixtures" / "matchup"
 
@@ -187,3 +189,34 @@ def test_pk_spread_is_zero() -> None:
     assert out["spread_open"].to_list() == [-1.25, None]
     assert out["over_under"].to_list() == [51.0, None]
     assert out["over_under_open"].null_count() == 2
+
+
+def test_playoff_games_by_notes() -> None:
+    """CFBD's notes as published in ``cfb_schedules``: every four-team-era wording, and bowls that are not."""
+    notes = {
+        "ROSE BOWL GAME PRESENTED BY NORTHWESTERN MUTUAL - CFP SEMIFINAL": True,  # 2017
+        "CHICK-FIL-A PEACH BOWL - CFP SEMIFINAL": True,  # 2019
+        "CFP Semifinal at the Vrbo Fiesta Bowl": True,  # 2022
+        "CFP National Championship pres. by AT&T": True,  # 2021
+        "College Football Playoff First Round Game Presented by Allstate": True,  # 2024
+        "ROSE BOWL GAME PRES. BY NORTHWESTERN MUTUAL": False,  # 2015
+        "Goodyear Cotton Bowl Classic": False,  # 2023
+        "FCS Championship - Semifinals": False,  # 2023
+        "Division II Championship - Semifinal": False,  # 2021
+    }
+    df = pl.DataFrame({"notes": [*notes, None]})
+    got = df.select(is_playoff(pl.col("notes")))["notes"].to_list()
+    assert got == [*notes.values(), False]
+
+
+def test_unnamed_semifinals_are_playoff_games() -> None:
+    games = pl.DataFrame(
+        {
+            # Orange 2015, Peach 2016 (null notes in cfb_schedules); Rose 2015; a week 1 game
+            "game_id": [400852733, 400876107, 400852737, 400763470],
+            "season_type": ["postseason"] * 3 + ["regular"],
+            "notes": [None, None, "ROSE BOWL GAME PRES. BY NORTHWESTERN MUTUAL", None],
+        }
+    )
+    got = games.select(kind=game_type())["kind"].to_list()
+    assert got == ["playoff", "playoff", "bowl", "regular"]

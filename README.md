@@ -206,7 +206,7 @@ pbp = load_cfb_pbp(seasons=[2026])
 | Command | What it does |
 |---|---|
 | `CFB_DRY_RUN=1 bash scripts/daily_cfb_processor.sh -s 2026 -e 2026` | Builds every season dataset without uploading or committing |
-| `bash scripts/daily_cfb_processor.sh -s 2026 -e 2026` | The same build, and it **publishes the releases** and commits the files |
+| `bash scripts/daily_cfb_processor.sh -s 2026 -e 2026` | The same build, and it **publishes the releases** and commits the files. Pull and run `uv sync --frozen` first: it checks the sportsdataverse-py pin before each season and stops if the check fails |
 | `python -m cfb_data_build --dataset drives -s 2026 -e 2026` (from `python/`) | Builds one dataset. It uploads only with `--publish` |
 | `CFB_GATE=1 bash scripts/cron_daily_cfb.sh -s 2024 -e 2024` | Republishes a past season: builds first, compares, and publishes only if the check passes |
 | `CFB_MODELS_ARGS="--help" bash scripts/cfb_models.sh 30` | Lists the commands of one model stage. `cfb_model_pipeline.yml` runs a full retrain |

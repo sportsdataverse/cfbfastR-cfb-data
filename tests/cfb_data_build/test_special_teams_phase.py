@@ -64,9 +64,6 @@ def test_schema_and_int64_ids(table) -> None:
     assert table.height > 16  # the SEC plus its FBS opponents
 
 
-FG = [c for c in stage.OUTPUT_SCHEMA if c.startswith("fg_")]
-
-
 def _by_sdv_py(frame) -> pl.DataFrame:
     direct = cfb_special_teams_phase(frame)
     return direct.with_columns(
@@ -75,10 +72,11 @@ def _by_sdv_py(frame) -> pl.DataFrame:
 
 
 def test_the_phases_are_sdv_pys_unchanged(plays, table) -> None:
-    # nulls included: only the season column and the Int64 casts are the producer's
+    # nulls and field goals included: from sportsdataverse-py#2004 on, sdv-py rates the kicks
+    # before fourth down itself, so only the season column and the Int64 casts are the producer's
     assert_frame_equal(
-        table.drop("season", *FG).sort("team_id"),
-        _by_sdv_py(plays).drop(FG),
+        table.drop("season").sort("team_id"),
+        _by_sdv_py(plays),
         abs_tol=1e-12,
     )
 
@@ -143,7 +141,7 @@ def test_an_attempt_without_a_usable_spot_stays_unrated(plays, table) -> None:
     )
     assert stage.with_fg_make_prob(lost).equals(lost)
     old = stage.special_teams_table(lost, 2025)
-    assert old["fg_att"].sum() == _by_sdv_py(plays)["fg_att"].sum() < table["fg_att"].sum()
+    assert old["fg_att"].sum() == _by_sdv_py(lost)["fg_att"].sum() < table["fg_att"].sum()
 
 
 def test_a_missing_field_goal_model_fails_the_season(plays, monkeypatch) -> None:

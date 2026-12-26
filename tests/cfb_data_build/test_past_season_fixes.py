@@ -89,8 +89,10 @@ def trees(
     schedule = pl.read_parquet(FIX / SPECIAL / "sec_2025_schedule.parquet")
     put(plays, "pbp", "play_by_play", 2025)
     put(schedule, "cfb_schedules", "cfb_schedules", 2025)
-    # the released table: sdv-py's own, which leaves out the kicks before fourth down
-    old = cfb_special_teams_phase(fbs_plays(plays, schedule))
+    # the released table left out the kicks before fourth down: with no spot they stay unrated
+    unrated = pl.col("fg_attempt").fill_null(False) & pl.col("fg_make_prob").is_null()
+    spot = pl.when(~unrated).then("start.yardsToEndzone").otherwise(0).alias("start.yardsToEndzone")
+    old = cfb_special_teams_phase(fbs_plays(plays, schedule).with_columns(spot))
     old = old.with_columns(season=pl.lit(2025), team_id=pl.col("team_id").cast(pl.Int64))
     old = old.select(pl.col(c).cast(t) for c, t in OUTPUT_SCHEMA.items())
     put(old, SPECIAL, F.SPECS[SPECIAL].stem, 2025)

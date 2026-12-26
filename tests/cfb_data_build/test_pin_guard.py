@@ -7,6 +7,8 @@ comparison with MAIN's lock catches it.
 
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
 from cfb_data_build import pin_guard
@@ -115,3 +117,25 @@ def test_cli_honours_the_override(monkeypatch):
     monkeypatch.delenv("CFB_SKIP_PIN_CHECK")
     monkeypatch.setattr(pin_guard, "remote_lock_text", lambda: LOCK)
     assert pin_guard.main() == 1
+
+
+def test_a_hung_read_is_tried_again_then_refused(monkeypatch):
+    monkeypatch.setattr(pin_guard, "_cache", {})
+    monkeypatch.setattr(pin_guard.time, "sleep", lambda _: None)
+    calls = []
+
+    def run(args, **kw):
+        calls.append(args)
+        if len(calls) < answer_on:
+            raise subprocess.TimeoutExpired(args, kw["timeout"])
+        return subprocess.CompletedProcess(args, 0, stdout=LOCK, stderr="")
+
+    monkeypatch.setattr(pin_guard.subprocess, "run", run)
+    answer_on = 3
+    assert pin_guard.remote_lock_text() == LOCK
+    monkeypatch.setattr(pin_guard, "_cache", {})
+    calls.clear()
+    answer_on = 99
+    with pytest.raises(pin_guard.StalePinError, match="no answer in 60 seconds"):
+        pin_guard.remote_lock_text()
+    assert len(calls) == 3

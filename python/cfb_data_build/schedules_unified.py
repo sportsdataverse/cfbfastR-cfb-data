@@ -31,7 +31,8 @@ winners ship null there (:func:`without_unplayed_scores`).
 
 The feeds list some games under two ids: a five-digit placeholder of CFBD's own beside
 ESPN's id (15 games of 2004), a second ESPN id for the same game (12 games of 2008 to 2013),
-or an id ESPN has since replaced (three games from 2023 on). One row ships
+an id ESPN has since replaced (three games from 2023 on), or a second row that names Rhodes
+College instead of Rhode Island (22 games of 2004 to 2008). One row ships
 (:func:`without_repeated_games`, ACC-2026-0121).
 
 **Columns** are the union of both feeds MINUS the seven modeling columns
@@ -283,6 +284,11 @@ _CALLED_OFF = ("STATUS_POSTPONED", "STATUS_CANCELED")
 #: closest real rematch, from the spring of 2021, came six days later.
 _REPEAT_WINDOW = timedelta(hours=36)
 
+#: The feeds list 22 Rhode Island home games of 2004 to 2008 a second time with Rhodes College at
+#: home, under an id that ends in Rhodes' team id. The stadium gives them away: Rhodes plays in
+#: Memphis, and Meade Stadium is Rhode Island's.
+_RHODES, _RHODE_ISLAND, _RHODE_ISLAND_STADIUM = 2519, 227, "Meade Stadium"
+
 
 def _get(
     url: str, *, headers: dict[str, str] | None = None, timeout: int = 120
@@ -439,8 +445,15 @@ def repeated_games(df: pl.DataFrame) -> pl.DataFrame:
     can be in several pairs here, on either side.
     """
     score = ("home_points", "away_points")
+    misnamed = (
+        (pl.col("home_id") == _RHODES) & (pl.col("venue") == _RHODE_ISLAND_STADIUM)
+    ).fill_null(False)
     rows = (
-        df.filter(
+        df.with_columns(misnamed=misnamed)
+        .with_columns(
+            home_id=pl.when("misnamed").then(_RHODE_ISLAND).otherwise("home_id")
+        )
+        .filter(
             ~pl.col("status").is_in(_CALLED_OFF).fill_null(False),
             # ESPN gives an undecided playoff team ("TBD") a negative id, and a row can lack a
             # team: neither is known to be the same game as another
@@ -462,7 +475,7 @@ def repeated_games(df: pl.DataFrame) -> pl.DataFrame:
             high_points=pl.when(pl.col("home_id") < pl.col("away_id"))
             .then("away_points")
             .otherwise("home_points"),
-            id_kind=pl.when(pl.col("game_id") < 100_000)
+            id_kind=pl.when(pl.col("misnamed") | (pl.col("game_id") < 100_000))
             .then(0)
             .when(pl.col("game_id").is_between(200_000_000, 399_999_999))
             .then(2)
@@ -493,6 +506,9 @@ def without_repeated_games(df: pl.DataFrame) -> pl.DataFrame:
     beats a 400 million id, any ESPN id beats CFBD's own five-digit placeholder, and a later
     id beats the one it replaced. The play-by-play sits under the id that stays. A kept row
     with no venue takes the venue of the row it replaces.
+
+    A Rhode Island home game listed with Rhodes College at home counts as Rhode Island's, and
+    its row is the one that goes (``_RHODES``).
     """
     pairs = repeated_games(df).sort("rank", "rank_kept")
     # best row first: a row goes only for one that itself stays

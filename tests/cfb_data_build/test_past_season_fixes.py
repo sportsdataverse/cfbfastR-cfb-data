@@ -311,6 +311,15 @@ def test_an_unplayed_score_does_not_make_it_another_game():
     assert F.schedules_problems(old, new) == []
 
 
+def test_a_row_naming_rhodes_college_may_go_for_rhode_islands_own():
+    old = pl.read_parquet(FIX / "repeated_games" / "rhode_island_released.parquet")
+    new = without_repeated_games(old)
+    assert F.schedules_problems(old, new) == []
+    # only the misnamed rows may go: not Rhodes' own game, nor Rhode Island's row
+    assert F.schedules_problems(old, new.filter(pl.col("home_team") != "Rhodes"))
+    assert F.schedules_problems(old, old.filter(pl.col("home_team") != "Rhode Island"))
+
+
 def test_the_check_measures_the_gap_as_the_build_does():
     # 30 hours apart, but two calendar days
     old = _set(

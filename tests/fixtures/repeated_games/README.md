@@ -22,3 +22,8 @@ Rows that must stay: 63840 (a placeholder with no other row), 242502390 and 4010
 (postponed, beside 242542390 and 401079833, the games that were played), 323290026 (Stanford
 at UCLA a week before the Pac-12 title game) and 401285267 and 401285268 (two games six days
 apart, the closest rematch in the files).
+
+`rhode_island_released.parquet` holds 11 rows of the same release, captured the same evening after its rebuild: Rhode Island's
+five home games of 2005 that are listed twice (`…0227` at Rhode Island, `…2519` with Rhodes College at home; same
+kickoff, opponent, score and Meade Stadium), and one real Rhodes home game of 2026. The files of 2004 to 2008 held 22 such
+pairs, and no other season held one.

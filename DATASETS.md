@@ -1301,6 +1301,8 @@ outputs, and those are excluded (see Columns).
   beside ESPN's date-coded one), and three from 2023 on under an id ESPN had
   replaced. Two rows of the same teams within 36 hours with the same score, or
   with one score between them, ship as one, under the id the play-by-play uses.
+  So do 22 Rhode Island home games of 2004 to 2008 that both feeds also list with
+  Rhodes College at home: only the Rhode Island row ships.
   Postponed and canceled rows always stay.
 * **Columns** = the union of both feeds MINUS seven modeling columns
   (`home_pregame_elo`, `away_pregame_elo`, `home_postgame_elo`,

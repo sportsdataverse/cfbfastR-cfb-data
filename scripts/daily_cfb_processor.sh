@@ -566,7 +566,7 @@ done
   CAREERS_RC=0
   # shellcheck disable=SC2086  # $PUBLISH is empty or one flag
   (cd python && "$PY" -m cfb_data_build --dataset coach_careers --base "$BASE_PY" --cache-dir "$CFB_FINAL_CACHE" -s "$END_YEAR" -e "$END_YEAR" --no-fetch $PUBLISH) || CAREERS_RC=$?
-  sdv_commit_push "CFB Data Updated (coach careers through $END_YEAR)" cfb || CAREERS_RC=${CAREERS_RC:-1}
+  sdv_commit_push "CFB Data Updated (coach careers through $END_YEAR)" cfb || CAREERS_RC=1
   echo "CAREERS_RC=$CAREERS_RC" > "$RUN_TMP/rc_careers"
 } 2>&1 | tee -a "$LOG_DIR/cfbfastR_cfb_data_logfile_${END_YEAR}.log"
 # the tee pipeline ran the block in a subshell: read its verdict back

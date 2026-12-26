@@ -1820,6 +1820,7 @@ passers (1 = best).
 | comp | double | Completions. |
 | att | double | Pass attempts that were not intercepted. The box score's attempts are `att + pass_int`, published as `comppct_n`. |
 | comppct | double | Completion percentage, `comp / (att + pass_int)`; null for a passer with no attempt. |
+| yards_per_att | double | `yards / (att + pass_int)`: yards over the box score's attempts, `comppct_n`. `yardsplay` leaves interceptions out. Null for a passer with no attempt; no rank or percentile. |
 | passing_td | double | Passing touchdowns. |
 | sacked | double | Sacks taken. |
 | sack_yds | double | Yards lost to sacks. |
@@ -1904,6 +1905,7 @@ One row per (team, receiver) per season (e.g. 2,295 in 2025). Identity columns a
 | comp | integer | Receptions (catches). |
 | targets | integer | Attributed targets: passes ESPN charts to this receiver. An incompletion naming no receiver counts for nobody, so this undercounts real targets (see below). |
 | catchpct | double | `comp / targets` (catch rate). Null in seasons whose per-target rates are blanked (below). |
+| yards_per_catch | double | `yards / comp`. Null for a receiver with no catch; no rank or percentile. Not a per-target rate, so 2021–2024 carry it. |
 | passing_td | double | Receiving touchdowns. |
 | fumbles | double | Fumbles on receiving plays. |
 | TEPA_rank, EPAgame_rank, EPAplay_rank, success_rank, catchpct_rank, yards_rank, yardsplay_rank, yardsgame_rank | double | National ranks of the like-named metric (1 = best). |

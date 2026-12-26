@@ -111,6 +111,7 @@ def test_per_target_receiving_rates_blank_when_most_incompletions_name_no_receiv
     league = tables["league_averages"].filter(pl.col("category") == "receiving")
     # raw counts are published either way; targets are the attributed ones
     assert (wr["comp"], wr["yards"]) == (2, 18.0)
+    assert wr["yards_per_catch"] == 9.0  # per catch, so never blanked
     assert wr["targets"] == (4 if named else 3)
     assert "targets" in league["metric"].to_list()
     if named:

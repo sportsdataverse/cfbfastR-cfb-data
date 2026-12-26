@@ -278,7 +278,10 @@ step_recruiting() {
 # the season. A failure marks the season red instead of passing quietly. Reads nothing this run builds.
 step_crosswalk() {
   local xw_ds="teams schedule" up=--upload
-  if [ "$(date -u +%u)" = 7 ] && [ "$i" = "$END_YEAR" ]; then xw_ds="teams schedule rosters"; fi
+  # The snapshot holds today's rosters, so only the season under way (August to July) fetches it: a
+  # past season rebuilt on a Sunday would fetch every ESPN roster again, once per season.
+  local season_now; season_now=$(($(date -u +%Y) - ($(date -u +%-m) < 8)))
+  if [ "$(date -u +%u)" = 7 ] && [ "$i" = "$season_now" ]; then xw_ds="teams schedule rosters"; fi
   [ "$DRY_RUN" = 1 ] && up=
   # shellcheck disable=SC2086  # $xw_ds is split on purpose; $up is empty or one flag
   "$PY" python/build_cfb_crosswalk.py -s "$i" -e "$i" --datasets $xw_ds --roster-workers 2 \

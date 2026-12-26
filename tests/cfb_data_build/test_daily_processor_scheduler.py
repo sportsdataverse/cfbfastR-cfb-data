@@ -726,3 +726,24 @@ def test_an_empty_retry_list_turns_the_rerun_off(tmp_path):
     )
     assert events.count("start a") == 1
     assert "===== step a: end rc=139" in out
+
+
+@pytest.mark.parametrize(
+    ("day", "season", "rosters"),
+    [
+        ("2026 12 7", 2026, True),
+        ("2027 1 7", 2026, True),  # January bowls belong to the season that began in August
+        ("2026 8 7", 2026, True),
+        ("2026 12 7", 2010, False),  # a past season rebuilt on a Sunday
+        ("2026 12 1", 2026, False),
+    ],
+)
+def test_only_the_season_under_way_fetches_current_rosters(day, season, rosters):
+    y, m, u = day.split()
+    out = _bash(
+        f"date() {{ case \"$*\" in *%Y) echo {y};; *%-m) echo {m};; *%u) echo {u};; esac; }}\n"
+        f"eval \"$(sed -n '/^step_crosswalk() {{/,/^}}/p' {shlex.quote(PROCESSOR.as_posix())})\"\n"
+        f"PY=echo BASE_ROOT=x DRY_RUN=1 i={season} END_YEAR={season}\nstep_crosswalk"
+    ).stdout
+    assert "--datasets teams schedule" in out
+    assert ("rosters" in out.split("--roster-workers")[0]) is rosters

@@ -350,6 +350,17 @@ def test_a_game_listed_under_two_ids_ships_once(released):
     assert backwards.sort("game_id").equals(once.sort("game_id"))
 
 
+def test_a_rhode_island_home_game_does_not_ship_as_rhodes_college():
+    released = pl.read_parquet(
+        FIXTURES / "repeated_games" / "rhode_island_released.parquet"
+    )
+    once = without_repeated_games(released)
+    # every row that stays is as it was, and Rhodes keeps its own home game
+    stays = pl.col("home_team").eq("Rhode Island") | pl.col("season").eq(2026)
+    assert once.equals(released.filter(stays))
+    assert once["home_team"].to_list() == ["Rhode Island"] * 5 + ["Rhodes"]
+
+
 def test_a_kept_row_changes_only_to_gain_a_venue(released):
     once = without_repeated_games(released)
     before = released.filter(pl.col("game_id").is_in(once["game_id"].to_list()))

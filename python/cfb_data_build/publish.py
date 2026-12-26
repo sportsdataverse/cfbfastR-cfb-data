@@ -529,6 +529,29 @@ def _upload_files(
         up(pq)
 
 
+def require_same_release(
+    spec: DatasetSpec,
+    season: int,
+    released: Path,
+    *,
+    base: str | Path,
+    digests: Callable[[str, str], dict[str, str] | None] | None = None,
+) -> None:
+    """Raise unless the live parquet is the copy a republish was built from, or its own result.
+
+    A republish rewrites the file it downloaded. If another one uploaded in between, or an old
+    run's upload is started again later, it would put that older file back. *released* is the
+    downloaded parquet, *base* the rebuilt tree.
+    """
+    pq = next(f for f in _dataset_files(spec, season, base) if f.suffix == ".parquet")
+    for repo in PUBLISH_REPOS:
+        live = ((digests or _release_digests)(spec.tag, repo) or {}).get(pq.name)
+        if live not in (_sha256(released), _sha256(pq)):
+            raise RuntimeError(
+                f"{repo}:{spec.tag}/{pq.name} changed since this run downloaded it: build again"
+            )
+
+
 def publish_dataset(
     spec: DatasetSpec,
     season: int | None,

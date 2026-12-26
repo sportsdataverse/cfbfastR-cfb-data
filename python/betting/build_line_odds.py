@@ -279,7 +279,11 @@ def normalize_cfbd() -> pl.DataFrame:
     # the team ids CFBD ships are its own; override with ESPN ids via game_id below.
     # one row per game, market, side and book, with one spelling per book
     return one_row_per_book(
-        pl.DataFrame(rows, schema=schema), "book", ["game_id", "market_type", "abbr"]
+        pl.DataFrame(rows, schema=schema),
+        "book",
+        ["game_id", "market_type", "abbr"],
+        opening=("opening_lines", "opening_odds"),
+        closing=("lines", "odds"),
     )
 
 

@@ -10,6 +10,7 @@ import pytest
 import betting.build_line_odds as mod
 from betting.books import one_row_per_book, one_spelling
 from cfb_data_build.matchup_build import tidy_cfbd_lines
+from cfb_data_build.matchup_elo import consensus_lines
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -91,6 +92,15 @@ def test_a_far_away_date_is_not_a_match(schedule: pl.DataFrame, archive: pl.Data
     assert bowl.height > 0 and bowl["game_id"].null_count() == bowl.height
 
 
+def _payload(lines: pl.DataFrame) -> list[dict]:
+    """The capture as CFBD answers it: one object a game, its books under ``lines``."""
+    keys = {"spread": "spread", "spreadOpen": "spread_open", "overUnder": "over_under", "overUnderOpen": "over_under_open"}
+    games: dict[int, list[dict]] = {}
+    for r in lines.to_dicts():
+        games.setdefault(r["game_id"], []).append({"provider": r["provider"], **{k: r[v] for k, v in keys.items()}})
+    return [{"id": game, "lines": books} for game, books in games.items()]
+
+
 def test_draftkings_is_one_book() -> None:
     lines = pl.read_parquet(FIX / "matchup" / "cfbd_lines_2025.parquet")
     both = lines.filter(pl.col("provider").is_in(["DraftKings", "Draft Kings"]))
@@ -107,18 +117,41 @@ def test_draftkings_is_one_book() -> None:
 
 
 def test_the_consensus_reads_each_book_once() -> None:
+    """CFBD answered both rows for a while, then merged them: 401779840 was released at -2.0 and 42.25.
+
+    Bovada -1.5, ``DraftKings`` -1.5 and ``Draft Kings`` -2.5: the merged answer has the last one's price.
+    """
+    lines = pl.read_parquet(FIX / "matchup" / "cfbd_lines_2025.parquet")
+    out = tidy_cfbd_lines(_payload(lines))
+    assert out.height == lines.height - 56 and "Draft Kings" not in out["provider"].to_list()
+    got = consensus_lines(out)
+    line = pl.col("spread", "over_under")
+    assert got.filter(pl.col("game_id") == 401779840).select(line).row(0) == (-2.0, 42.25)
+    assert got.filter(pl.col("game_id") == 401769076).select(line).row(0) == (-7.25, 47.25)
+    assert got.filter(pl.col("game_id") == 401762521).select(line).row(0) == pytest.approx((-31 / 6, 115 / 3))
+    # the opening line is only on the other row
+    opened = out.filter((pl.col("game_id") == 401769070) & (pl.col("provider") == "DraftKings"))
+    assert opened["spread_open"].to_list() == ["-10.0"]
+
+
+def test_a_price_only_one_of_the_two_rows_has_is_kept() -> None:
+    """The captured pair of 401769070 with a price taken off one row at a time."""
     lines = pl.read_parquet(FIX / "matchup" / "cfbd_lines_2025.parquet").filter(pl.col("game_id") == 401769070)
-    keys = {"spread": "spread", "spreadOpen": "spread_open", "overUnder": "over_under", "overUnderOpen": "over_under_open"}
-    payload = [
-        {
-            "id": 401769070,
-            "lines": [{"provider": r["provider"], **{k: r[v] for k, v in keys.items()}} for r in lines.to_dicts()],
-        }
-    ]
-    assert {"DraftKings", "Draft Kings"} <= set(lines["provider"])
-    out = tidy_cfbd_lines(payload)
-    assert out["provider"].to_list().count("DraftKings") == 1
-    assert "Draft Kings" not in out["provider"].to_list()
+    pair = _payload(lines)
+    rows = {b["provider"]: b for b in pair[0]["lines"]}
+    kept, other = rows["DraftKings"], rows["Draft Kings"]
+
+    def book() -> dict:
+        return tidy_cfbd_lines(pair).filter(pl.col("provider") == "DraftKings").to_dicts()[0]
+
+    other["spreadOpen"], kept["spreadOpen"] = kept["spreadOpen"], None
+    assert book()["spread_open"] == "-10.0"
+    kept["spreadOpen"] = "TBD"
+    assert book()["spread_open"] == "-10.0"
+    total, other["overUnder"] = kept["overUnder"], None
+    assert total is not None and book()["over_under"] == str(total)
+    other["overUnder"] = "TBD"
+    assert book()["over_under"] == str(total)
 
 
 def test_other_books_keep_their_names() -> None:

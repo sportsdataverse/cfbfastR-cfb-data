@@ -317,28 +317,29 @@ def season_elo(
 
 
 # --------------------------------------------------------------------------- H
+def line_number(col: str) -> pl.Expr:
+    """A CFBD price as a number: a ``"pk"`` (pick) spread is 0, other text is null."""
+    s = pl.col(col).cast(pl.Utf8)
+    return (
+        pl.when(s.str.to_lowercase() == "pk")
+        .then(pl.lit("0"))
+        .otherwise(s)
+        .cast(pl.Float64, strict=False)
+    )
+
+
 def consensus_lines(lines: pl.DataFrame) -> pl.DataFrame:
     """Per game, the mean over providers of spread / spread_open / over_under / over_under_open.
 
     A ``"pk"`` (pick) spread is 0; anything non-numeric is null and ignored by
     the mean, as R's ``as.numeric`` + ``mean(na.rm = TRUE)`` do.
     """
-
-    def num(col: str) -> pl.Expr:
-        s = pl.col(col).cast(pl.Utf8)
-        return (
-            pl.when(s.str.to_lowercase() == "pk")
-            .then(pl.lit("0"))
-            .otherwise(s)
-            .cast(pl.Float64, strict=False)
-        )
-
     return (
         lines.with_columns(
-            spread=num("spread"),
-            spread_open=num("spread_open"),
-            over_under=num("over_under"),
-            over_under_open=num("over_under_open"),
+            spread=line_number("spread"),
+            spread_open=line_number("spread_open"),
+            over_under=line_number("over_under"),
+            over_under_open=line_number("over_under_open"),
         )
         .group_by("game_id", maintain_order=True)
         .agg(

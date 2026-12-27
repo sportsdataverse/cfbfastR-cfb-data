@@ -79,3 +79,20 @@ def test_training_metadata_and_schema_only_change(games, tmp_path):
     assert not seasons.unchanged(frame, seasons.PBP_TRAIN, season, tmp_path)
     frame.write_parquet(path)
     assert seasons.unchanged(frame, seasons.PBP_TRAIN, season, tmp_path)
+
+
+def test_existing_training_corpus_validated_before_json_encoding(games):
+    raw = pl.DataFrame(games["401628455"]["plays"])
+    teams = pl.col("teamParticipants")
+    with pytest.raises(TypeError, match="mediaId"):
+        seasons.json_cells(raw.with_columns(mediaId=teams))
+    for malformed in (
+        teams.list.first(),
+        teams.list.eval(pl.element().struct.field("id")),
+        teams.list.eval(pl.lit(None)),
+        teams.list.eval(pl.when(pl.element().struct.field("order") == 1).then(pl.element())),
+    ):
+        with pytest.raises(TypeError, match="teamParticipants"):
+            seasons.json_cells(raw.with_columns(teamParticipants=malformed))
+    empty = raw.with_columns(teamParticipants=teams.list.head(0).cast(pl.List(pl.Null)))
+    assert seasons.json_cells(empty)["teamParticipants"].to_list() == ["[]"]

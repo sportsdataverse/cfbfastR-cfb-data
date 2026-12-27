@@ -60,7 +60,20 @@ def json_cells(df: pl.DataFrame) -> pl.DataFrame:
     Polars fills a struct field a play lacks with null, so the text carries e.g. ``"timeout":null``
     where ``espn_cfb_pbp``'s copy omits the key; the values are the same.
     """
-    nested = [c for c, t in df.schema.items() if t.base_type() in (pl.List, pl.Struct, pl.Array)]
+    # A previously built stage-10 corpus bypasses the final.json reader. Validate
+    # its raw shapes here before JSON encoding could hide them as valid text.
+    schema = df.schema
+    if schema.get("mediaId", pl.Null) not in (pl.String, pl.Null):
+        raise TypeError("mediaId must be text or null in the training corpus")
+    teams = schema.get("teamParticipants", pl.Null)
+    if teams != pl.Null:
+        if (
+            not isinstance(teams, pl.List)
+            or (teams.inner != pl.Null and not isinstance(teams.inner, pl.Struct))
+            or df["teamParticipants"].list.eval(pl.element().is_null()).list.any().any()
+        ):
+            raise TypeError("teamParticipants must be a list of objects or null in the training corpus")
+    nested = [c for c, t in schema.items() if t.base_type() in (pl.List, pl.Struct, pl.Array)]
     return df.with_columns(
         pl.Series(
             c,

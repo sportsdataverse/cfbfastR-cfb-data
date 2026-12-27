@@ -35,7 +35,7 @@ import polars as pl
 
 from cfb_data_build.config import DatasetSpec
 from cfb_data_build.io import dataset_stem, gzip_csv, write_dataset
-from cfb_data_build.pbp import PLAY_METADATA, pin_play_metadata
+from cfb_data_ingest.play_metadata import PLAY_METADATA, pin_play_metadata
 
 TAG = "espn_cfb_model_pbp"
 MODEL_PBP = DatasetSpec("model_pbp", "model_pbp", TAG)

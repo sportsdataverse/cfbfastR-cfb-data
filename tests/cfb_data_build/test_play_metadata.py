@@ -15,6 +15,7 @@ import pytest
 from cfb_data_build.pbp import build_pbp_frame
 from cfb_data_build.reshape import bind_games
 from cfb_model_build.cfb_model_pbp import seasons
+from cfb_model_build.model_training.ingest import _read_final_plays
 
 
 @pytest.fixture
@@ -47,17 +48,24 @@ def test_partial_fields_and_legacy_omission(games):
 
 
 @pytest.mark.parametrize("column", ["mediaId", "teamParticipants"])
-def test_malformed_scalar_is_not_published_as_a_numeric_column(games, column):
+def test_mixed_scalar_types_rejected_before_inference(games, column, tmp_path):
     game = games["332990030"]
-    game["plays"][0][column] = int(game["plays"][0]["mediaId"])
+    play = game["plays"][0]
+    game["plays"].append({**play, column: int(play["mediaId"])})
     with pytest.raises(TypeError, match=column):
         build_pbp_frame(game)
+    final = tmp_path / "332990030.json"
+    final.write_text(json.dumps(game))
+    with pytest.raises(TypeError, match=column):
+        _read_final_plays([final], [game["season"]])
 
 
 def test_training_metadata_and_schema_only_change(games, tmp_path):
     game = games["401752671"]
     season = game["season"]
-    raw = pl.DataFrame(game["plays"]).with_columns(pl.lit(season).alias("season"))
+    final = tmp_path / "401752671.json"
+    final.write_text(json.dumps(game))
+    raw = _read_final_plays([final], [season])
     corpus = tmp_path / "sample.parquet"
     raw.write_parquet(corpus)
     frame = seasons.build_frames(

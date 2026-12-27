@@ -25,6 +25,7 @@ from typing import Any
 import polars as pl
 
 from cfb_data_build.reshape import flat_block_frame
+from cfb_data_ingest.play_metadata import pin_play_metadata, validate_play_metadata
 
 # .pbp_output_order (pbp_output_schema.R:11-149) -- canonical column order.
 # Known columns appear in this order; unknown columns are kept and trailed.
@@ -532,26 +533,6 @@ def apply_pbp_output_schema(df: pl.DataFrame, output: str = "default") -> pl.Dat
 
 #: The per-game odds provenance flags sdv-py writes on every play (True = a market line).
 PBP_ODDS_FLAGS: tuple[str, ...] = ("gameSpreadAvailable", "overUnderAvailable")
-PLAY_METADATA = ("mediaId", "teamParticipants")
-
-
-def pin_play_metadata(frame: pl.DataFrame) -> pl.DataFrame:
-    """Restore string types lost in final.json after nested cells have been encoded.
-
-    sdv-py #2166 supplies a nullable mediaId even in games without a media clip.
-    JSON nulls have no type, so a whole season can otherwise ship a Null column.
-    Preserve legacy omissions and never stringify a malformed scalar.
-    """
-    casts = []
-    for name in PLAY_METADATA:
-        if name not in frame:
-            continue
-        dtype = frame[name].dtype
-        if dtype == pl.Null:
-            casts.append(pl.col(name).cast(pl.String))
-        elif dtype != pl.String:
-            raise TypeError(f"{name} must be text or null after JSON encoding, got {dtype}")
-    return frame.with_columns(casts) if casts else frame
 
 
 def build_pbp_frame(game: dict[str, Any], output: str = "default") -> pl.DataFrame:
@@ -560,9 +541,9 @@ def build_pbp_frame(game: dict[str, Any], output: str = "default") -> pl.DataFra
     Port of ``conform_pbp(reshape_pbp(g))`` -- the generic flatten of the
     ``plays`` block followed by the canonical output schema.
     """
-    frame = apply_pbp_output_schema(
-        flat_block_frame(game.get("plays"), game), output=output
-    )
+    plays = game.get("plays") or []
+    validate_play_metadata(plays)
+    frame = apply_pbp_output_schema(flat_block_frame(plays, game), output=output)
     # one dtype at the boundary: a game whose flag is null on every play (a final.json from
     # before sdv-py resolved it) inferred a Null column, and the whole season published
     # overUnderAvailable as type null (ACC-2026-0112)

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import polars as pl
 
+from cfb_data_ingest.play_metadata import validate_play_metadata
+
 from .constants import FIRST_TRAIN_SEASON
 from .next_score import label_next_score_half
 
@@ -92,6 +94,7 @@ def _read_final_plays(final_dir, seasons) -> pl.DataFrame:
             continue
         plays = obj.get("plays") or []
         if plays:
+            validate_play_metadata(plays)
             frame = pl.DataFrame(plays, infer_schema_length=None)
             # Stamp the authoritative game-level season on every play row. Play
             # records don't carry it, and downstream consumers (per-season CV,

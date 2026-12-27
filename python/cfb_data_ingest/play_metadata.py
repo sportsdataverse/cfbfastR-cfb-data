@@ -7,17 +7,21 @@ import polars as pl
 PLAY_METADATA = ("mediaId", "teamParticipants")
 
 
+class PlayMetadataError(TypeError):
+    """A release containing these fields must not silently skip the affected game."""
+
+
 def validate_play_metadata(plays: list[dict[str, Any]]) -> None:
     """Reject unexpected shapes before inference can silently stringify mixed scalars."""
     for play in plays:
         media = play.get("mediaId")
         if media is not None and not isinstance(media, str):
-            raise TypeError(f"play {play.get('id')}: mediaId must be text or null")
+            raise PlayMetadataError(f"play {play.get('id')}: mediaId must be text or null")
         teams = play.get("teamParticipants")
         if teams is not None and (
             not isinstance(teams, list) or any(not isinstance(team, dict) for team in teams)
         ):
-            raise TypeError(f"play {play.get('id')}: teamParticipants must be a list of objects or null")
+            raise PlayMetadataError(f"play {play.get('id')}: teamParticipants must be a list of objects or null")
 
 
 def pin_play_metadata(frame: pl.DataFrame) -> pl.DataFrame:
@@ -35,5 +39,5 @@ def pin_play_metadata(frame: pl.DataFrame) -> pl.DataFrame:
         if dtype == pl.Null:
             casts.append(pl.col(name).cast(pl.String))
         elif dtype != pl.String:
-            raise TypeError(f"{name} must be text or null after JSON encoding, got {dtype}")
+            raise PlayMetadataError(f"{name} must be text or null after JSON encoding, got {dtype}")
     return frame.with_columns(casts) if casts else frame

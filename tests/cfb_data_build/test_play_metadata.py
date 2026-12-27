@@ -12,10 +12,11 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from cfb_data_build import build
 from cfb_data_build.pbp import build_pbp_frame
 from cfb_data_build.reshape import bind_games
 from cfb_model_build.cfb_model_pbp import seasons
-from cfb_model_build.model_training.ingest import _read_final_plays
+from cfb_model_build.model_training.ingest import _read_final_plays, build_training_frame
 
 
 @pytest.fixture
@@ -57,7 +58,22 @@ def test_mixed_scalar_types_rejected_before_inference(games, column, tmp_path):
     final = tmp_path / "332990030.json"
     final.write_text(json.dumps(game))
     with pytest.raises(TypeError, match=column):
-        _read_final_plays([final], [game["season"]])
+        build_training_frame([final], [game["season"]])
+    scoring = _read_final_plays([final], [game["season"]])
+    assert scoring["id"].to_list() == [play["id"], play["id"]]
+    assert column not in scoring
+
+
+def test_one_rejected_game_blocks_the_entire_pbp_write(games, tmp_path, monkeypatch):
+    bad = games["401628455"]
+    bad["plays"][0]["mediaId"] = bad["plays"][0]["teamParticipants"]
+    ids = [games["332990030"]["id"], bad["id"]]
+    for gid in ids:
+        (tmp_path / f"{gid}.json").write_text(json.dumps(games[str(gid)]))
+    monkeypatch.setattr(build, "season_game_ids", lambda *_: ids)
+    monkeypatch.setattr(build, "write_dataset", lambda *a, **kw: pytest.fail("partial write"))
+    with pytest.raises(TypeError, match="401628455.*mediaId"):
+        build.build_season(build.REGISTRY["pbp"], bad["season"], cache_dir=tmp_path, fetch=False, base=tmp_path)
 
 
 def test_training_metadata_and_schema_only_change(games, tmp_path):
@@ -65,7 +81,7 @@ def test_training_metadata_and_schema_only_change(games, tmp_path):
     season = game["season"]
     final = tmp_path / "401752671.json"
     final.write_text(json.dumps(game))
-    raw = _read_final_plays([final], [season])
+    raw = _read_final_plays([final], [season], release_metadata=True)
     corpus = tmp_path / "sample.parquet"
     raw.write_parquet(corpus)
     frame = seasons.build_frames(

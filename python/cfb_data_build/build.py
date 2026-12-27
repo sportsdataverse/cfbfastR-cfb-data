@@ -16,6 +16,7 @@ from typing import Any
 
 import polars as pl
 from cfb_data_ingest.fetch import fetch_final
+from cfb_data_ingest.play_metadata import PlayMetadataError
 from cfb_data_ingest.schedule import default_schedule, season_game_ids
 
 from cfb_data_build import reshapers
@@ -338,6 +339,9 @@ def build_season(
         try:
             game = json.loads(path.read_text(encoding="utf-8"))
             frames.append(build_dataset_frame(spec, game, output=output))
+        except PlayMetadataError as exc:
+            # Publishing the other games would silently remove this game from the release.
+            raise PlayMetadataError(f"{spec.dataset} {gid}: {exc}") from exc
         except Exception as exc:  # noqa: BLE001 — one bad game cannot abort the season
             print(f"{spec.dataset} {gid}: {exc}")
     df = bind_games(frames)

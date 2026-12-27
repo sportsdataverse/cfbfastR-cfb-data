@@ -28,7 +28,8 @@ from pathlib import Path
 
 import polars as pl
 
-from cfb_data_build.matchup_elo import matchup_scope
+from betting.books import one_row_per_book
+from cfb_data_build.matchup_elo import line_number, matchup_scope
 from cfb_data_build.matchup_features import (
     dedupe_plays,
     TEAM_FEATURE_COLUMNS,
@@ -119,7 +120,11 @@ def _text(value) -> str | None:
 
 
 def tidy_cfbd_lines(payload: list[dict]) -> pl.DataFrame:
-    """CFBD ``/lines`` objects -> one row per (game, provider) (pure)."""
+    """CFBD ``/lines`` objects -> one row per (game, provider) (pure).
+
+    A book CFBD lists under two spellings counts once: the consensus line averages these rows
+    (:func:`betting.books.one_row_per_book` says which price).
+    """
     rows = [
         {
             "game_id": g["id"],
@@ -132,7 +137,7 @@ def tidy_cfbd_lines(payload: list[dict]) -> pl.DataFrame:
         for g in payload
         for ln in (g.get("lines") or [])
     ]
-    return pl.DataFrame(
+    lines = pl.DataFrame(
         rows,
         schema={
             "game_id": pl.Int64,
@@ -143,6 +148,14 @@ def tidy_cfbd_lines(payload: list[dict]) -> pl.DataFrame:
             "over_under": pl.Utf8,
             "over_under_open": pl.Utf8,
         },
+    )
+    return one_row_per_book(
+        lines,
+        "provider",
+        ["game_id"],
+        opening=("spread_open", "over_under_open"),
+        closing=("spread", "over_under"),
+        is_price=lambda c: line_number(c).is_not_null(),
     )
 
 

@@ -28,7 +28,12 @@ from __future__ import annotations
 
 import polars as pl
 
-from cfb_data_build.matchup_elo import consensus_lines, is_playoff, season_elo
+from cfb_data_build.matchup_elo import (
+    UNNAMED_SEMIFINALS,
+    consensus_lines,
+    is_playoff,
+    season_elo,
+)
 from cfb_data_build.matchup_features import (
     TEAM_FEATURE_COLUMNS,
     _SIDE_FEATURES,
@@ -192,7 +197,9 @@ def game_type() -> pl.Expr:
             pl.col("season_type").is_null() | (pl.col("season_type") != "postseason")
         )
         .then(pl.lit("regular"))
-        .when(is_playoff(pl.col("notes")))
+        .when(
+            is_playoff(pl.col("notes")) | pl.col("game_id").is_in(UNNAMED_SEMIFINALS)
+        )
         .then(pl.lit("playoff"))
         .otherwise(pl.lit("bowl"))
     )

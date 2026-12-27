@@ -31,6 +31,7 @@ drive number>`.
 | `matchup_line_2025.csv` | 773 × 268 | the delivered matchup line, season 2025 (bowls excluded, CFP kept) | snapshot `output/cfb_data_2026_week_1.csv`, season 2025 slice |
 | `adv_team_gamelog_{2024,2025}.parquet` | 8 cols | the columns `matchup_epa` reads | release `espn_cfb_adv_team_gamelog`, downloaded 2026-12-24 |
 | `released_features_2025.parquet`, `released_line_2025.parquet` | 1,742 × 15, 773 × 41 | keys, the EPA columns while they were CFBD `ppa`, `plays_per_game`, `wepa` | releases `cfb_matchup_features` / `cfb_matchup_line`, downloaded 2026-12-24 |
+| `released_line_2025_semifinals.parquet` | 10 × 268 | every column of seven regular games (every 120th), both CFP semifinals and the title game | release `cfb_matchup_line`, downloaded 2026-12-26 |
 
 Full-season files (too large to commit) live in `python/.cache/matchup/` and drive the
 `integration`-marked tests: `cfbfastR_cfb_pbp_2025.parquet` (293,200 rows before dedupe),

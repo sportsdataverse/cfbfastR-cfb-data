@@ -18,7 +18,7 @@ The daily build writes the current season alone. Finished seasons are rebuilt fr
 files, without a CFBD call, and one difference outside these columns stops every upload:
 
     python -m cfb_data_build.matchup_epa build --released DIR --base OUT -s 2014 -e 2025
-    python -m cfb_data_build.matchup_epa publish --base OUT -s 2014 -e 2025
+    python -m cfb_data_build.matchup_epa publish --released DIR --base OUT -s 2014 -e 2025
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ import polars as pl
 
 from cfb_data_build.derived import SPECS
 from cfb_data_build.io import dataset_stem, write_dataset
-from cfb_data_build.publish import publish_dataset
+from cfb_data_build.publish import publish_dataset, require_same_release
 from cfb_data_build.summaries_republish import _moved
 
 EPA_COLS = tuple(
@@ -246,10 +246,12 @@ def problems(old: pl.DataFrame, new: pl.DataFrame, epa: list[str]) -> list[str]:
     return found
 
 
+def _path(tree: Path, dataset: str, stem: str, season: int) -> Path:
+    return tree / dataset / "parquet" / f"{dataset_stem(stem, season)}.parquet"
+
+
 def _read(tree: Path, dataset: str, stem: str, season: int) -> pl.DataFrame:
-    return pl.read_parquet(
-        tree / dataset / "parquet" / f"{dataset_stem(stem, season)}.parquet"
-    )
+    return pl.read_parquet(_path(tree, dataset, stem, season))
 
 
 def build_season(season: int, released: Path, base: Path) -> list[str]:
@@ -301,21 +303,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-s", "--start-year", type=int, required=True)
     ap.add_argument("-e", "--end-year", type=int, required=True)
     ap.add_argument("--base", type=Path, required=True, help="the rebuilt tree")
-    ap.add_argument("--released", type=Path, help="build: the released parquets")
+    ap.add_argument("--released", type=Path, help="the released parquets")
     ap.add_argument(
         "--dry-run", action="store_true", help="publish: name the uploads only"
     )
     args = ap.parse_args(argv)
     seasons = range(args.start_year, args.end_year + 1)
+    if args.released is None and not (args.action == "publish" and args.dry_run):
+        ap.error("--released is needed")
     if args.action == "build":
-        if args.released is None:
-            ap.error("build needs --released")
         bad = [p for s in seasons for p in build_season(s, args.released, args.base)]
         return 1 if bad else 0
     for season in seasons:
         for name in ("matchup_features", "matchup_line"):
             if name == "matchup_line" and season < LINE_FLOOR:
                 continue
+            spec = SPECS[name]
+            if not args.dry_run:
+                was = _path(args.released, spec.dataset, spec.stem, season)
+                require_same_release(spec, season, was, base=args.base)
             publish_dataset(SPECS[name], season, base=args.base, dry_run=args.dry_run)
     return 0
 

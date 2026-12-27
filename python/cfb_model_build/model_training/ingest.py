@@ -6,6 +6,8 @@ from pathlib import Path
 
 import polars as pl
 
+from cfb_data_ingest.play_metadata import PLAY_METADATA, validate_play_metadata
+
 from .constants import FIRST_TRAIN_SEASON
 from .next_score import label_next_score_half
 
@@ -76,12 +78,15 @@ def clean_plays(df: pl.DataFrame) -> pl.DataFrame:
     return df.filter(~pl.col("type.text").is_in(list(REMOVE_PLAYS)))
 
 
-def _read_final_plays(final_dir, seasons) -> pl.DataFrame:
+def _read_final_plays(final_dir, seasons, *, release_metadata: bool = False) -> pl.DataFrame:
     """Plays of every final in ``final_dir`` whose season is in ``seasons``.
 
     ``final_dir`` may also be a list of final paths: every file in a directory is parsed to read
     its season, so a caller that already knows one season's files (``cfb_model_pbp.seasons``)
     passes them instead of paying for a scan of the whole store.
+
+    Only the training corpus carries optional metadata into its release.
+    Scoring and fourth-down fitting do not use it, so omit it before inference.
     """
     frames = []
     paths = final_dir if isinstance(final_dir, (list, tuple)) else Path(final_dir).glob("*.json")
@@ -92,6 +97,12 @@ def _read_final_plays(final_dir, seasons) -> pl.DataFrame:
             continue
         plays = obj.get("plays") or []
         if plays:
+            if release_metadata:
+                validate_play_metadata(plays)
+            else:
+                for play in plays:
+                    for name in PLAY_METADATA:
+                        play.pop(name, None)
             frame = pl.DataFrame(plays, infer_schema_length=None)
             # Stamp the authoritative game-level season on every play row. Play
             # records don't carry it, and downstream consumers (per-season CV,
@@ -124,7 +135,7 @@ def build_training_frame(final_dir, seasons=None, *, odds_path=None) -> pl.DataF
     ``seasons=None`` means every season from ``FIRST_TRAIN_SEASON`` on (a final with no season is dropped);
     an explicit list is taken as given.
     """
-    df = _read_final_plays(final_dir, seasons)
+    df = _read_final_plays(final_dir, seasons, release_metadata=True)
     if df.is_empty():
         return df
     if seasons is None:

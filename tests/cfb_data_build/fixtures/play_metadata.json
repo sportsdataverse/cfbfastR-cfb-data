@@ -1,0 +1,122 @@
+{
+  "401628455": {
+    "id": 401628455,
+    "season": 2024,
+    "plays": [
+      {
+        "id": "401628455101854604",
+        "teamParticipants": [
+          {
+            "team": {
+              "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/college-football/seasons/2024/teams/194?lang=en&region=us"
+            },
+            "id": "194",
+            "order": 1,
+            "type": "offense",
+            "timeout": null
+          },
+          {
+            "team": {
+              "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/college-football/seasons/2024/teams/2006?lang=en&region=us"
+            },
+            "id": "2006",
+            "order": 2,
+            "type": "defense",
+            "timeout": null
+          }
+        ],
+        "mediaId": null
+      }
+    ]
+  },
+  "332990030": {
+    "id": 332990030,
+    "season": 2013,
+    "plays": [
+      {
+        "id": "332990030009",
+        "teamParticipants": [
+          {
+            "team": {
+              "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/college-football/seasons/2013/teams/254?lang=en&region=us"
+            },
+            "id": "254",
+            "order": 1,
+            "type": "offense",
+            "timeout": null
+          },
+          {
+            "team": {
+              "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/college-football/seasons/2013/teams/30?lang=en&region=us"
+            },
+            "id": "30",
+            "order": 2,
+            "type": "defense",
+            "timeout": null
+          }
+        ],
+        "mediaId": "9883110"
+      }
+    ]
+  },
+  "242972641": {
+    "id": 242972641,
+    "season": 2004,
+    "plays": [
+      {
+        "id": "2429726413802",
+        "teamParticipants": [
+          {
+            "team": {
+              "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/college-football/seasons/2004/teams/251?lang=en&region=us"
+            },
+            "id": "251",
+            "order": 1,
+            "type": null,
+            "timeout": null
+          },
+          {
+            "team": {
+              "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/college-football/seasons/2004/teams/2641?lang=en&region=us"
+            },
+            "id": "2641",
+            "order": 2,
+            "type": null,
+            "timeout": null
+          }
+        ],
+        "mediaId": null
+      }
+    ]
+  },
+  "401752671": {
+    "id": 401752671,
+    "season": 2025,
+    "plays": [
+      {
+        "id": "401752671101876801",
+        "teamParticipants": [
+          {
+            "team": {
+              "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/college-football/seasons/2025/teams/99?lang=en&region=us"
+            },
+            "id": "99",
+            "order": 1,
+            "type": "offense",
+            "timeout": true
+          },
+          {
+            "team": {
+              "$ref": "http://sports.core.api.espn.pvt/v2/sports/football/leagues/college-football/seasons/2025/teams/228?lang=en&region=us"
+            },
+            "id": "228",
+            "order": 2,
+            "type": "defense",
+            "timeout": null
+          }
+        ],
+        "mediaId": null
+      }
+    ]
+  }
+}

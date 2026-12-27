@@ -35,6 +35,7 @@ import polars as pl
 
 from cfb_data_build.config import DatasetSpec
 from cfb_data_build.io import dataset_stem, gzip_csv, write_dataset
+from cfb_data_build.pbp import PLAY_METADATA, pin_play_metadata
 
 TAG = "espn_cfb_model_pbp"
 MODEL_PBP = DatasetSpec("model_pbp", "model_pbp", TAG)
@@ -134,7 +135,7 @@ def build_frames(
         if corpus is None:
             raise ValueError("pbp_train needs --corpus (the stage-10 pbp_full.parquet): its weights are corpus-wide")
         df = pl.scan_parquet(corpus).filter(pl.col("season") == season).collect()
-        out["pbp_train"] = pin_play_keys(json_cells(df))
+        out["pbp_train"] = pin_play_keys(pin_play_metadata(json_cells(df)))
     return out
 
 
@@ -144,6 +145,9 @@ def unchanged(df: pl.DataFrame, spec: DatasetSpec, season: int, base) -> bool:
     if not old.exists():
         return False
     prev = pl.read_parquet(old)
+    # Polars equals() considers all-null String and Null columns equal.
+    if any(prev.schema.get(c) != df.schema.get(c) for c in PLAY_METADATA):
+        return False
     keep = [c for c in df.columns if c not in VOLATILE]
     return prev.columns == df.columns and prev.select(keep).equals(df.select(keep))
 

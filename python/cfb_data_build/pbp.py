@@ -532,6 +532,26 @@ def apply_pbp_output_schema(df: pl.DataFrame, output: str = "default") -> pl.Dat
 
 #: The per-game odds provenance flags sdv-py writes on every play (True = a market line).
 PBP_ODDS_FLAGS: tuple[str, ...] = ("gameSpreadAvailable", "overUnderAvailable")
+PLAY_METADATA = ("mediaId", "teamParticipants")
+
+
+def pin_play_metadata(frame: pl.DataFrame) -> pl.DataFrame:
+    """Restore string types lost in final.json after nested cells have been encoded.
+
+    sdv-py #2166 supplies a nullable mediaId even in games without a media clip.
+    JSON nulls have no type, so a whole season can otherwise ship a Null column.
+    Preserve legacy omissions and never stringify a malformed scalar.
+    """
+    casts = []
+    for name in PLAY_METADATA:
+        if name not in frame:
+            continue
+        dtype = frame[name].dtype
+        if dtype == pl.Null:
+            casts.append(pl.col(name).cast(pl.String))
+        elif dtype != pl.String:
+            raise TypeError(f"{name} must be text or null after JSON encoding, got {dtype}")
+    return frame.with_columns(casts) if casts else frame
 
 
 def build_pbp_frame(game: dict[str, Any], output: str = "default") -> pl.DataFrame:
@@ -547,4 +567,4 @@ def build_pbp_frame(game: dict[str, Any], output: str = "default") -> pl.DataFra
     # before sdv-py resolved it) inferred a Null column, and the whole season published
     # overUnderAvailable as type null (ACC-2026-0112)
     casts = [pl.col(c).cast(pl.Boolean) for c in PBP_ODDS_FLAGS if c in frame.columns]
-    return frame.with_columns(casts) if casts else frame
+    return pin_play_metadata(frame.with_columns(casts) if casts else frame)

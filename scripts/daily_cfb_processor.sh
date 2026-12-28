@@ -23,7 +23,7 @@
 #                   up side by side, its parquet after both. 1 = upload in the step, one file at
 #                   a time, as before. Either knob at 1 turns the pool off.
 #   CFB_DRY_RUN=1   build only: no --publish/--upload, plus everything CFB_NO_GIT does.
-#   CFB_NO_GIT=1    no git pull/config/commit/push (nor the pin check before the commit), no
+#   CFB_NO_GIT=1    no git config/commit/push (nor the season and commit pin checks), no
 #                   run_summary.R; publishing still happens (a test points gh at a stub).
 #   CFB_DATA_BASE   ABSOLUTE dataset root to build into instead of the repo's cfb/ (a test tree).
 #   CFB_LOG_DIR     where the season logs go (default logs/).
@@ -278,7 +278,10 @@ step_recruiting() {
 # the season. A failure marks the season red instead of passing quietly. Reads nothing this run builds.
 step_crosswalk() {
   local xw_ds="teams schedule" up=--upload
-  if [ "$(date -u +%u)" = 7 ] && [ "$i" = "$END_YEAR" ]; then xw_ds="teams schedule rosters"; fi
+  # The snapshot holds today's rosters, so only the season under way (August to July) fetches it: a
+  # past season rebuilt on a Sunday would fetch every ESPN roster again, once per season.
+  local season_now; season_now=$(($(date -u +%Y) - ($(date -u +%-m) < 8)))
+  if [ "$(date -u +%u)" = 7 ] && [ "$i" = "$season_now" ]; then xw_ds="teams schedule rosters"; fi
   [ "$DRY_RUN" = 1 ] && up=
   # shellcheck disable=SC2086  # $xw_ds is split on purpose; $up is empty or one flag
   "$PY" python/build_cfb_crosswalk.py -s "$i" -e "$i" --datasets $xw_ds --roster-workers 2 \
@@ -393,7 +396,9 @@ mkdir -p "$LOG_DIR"
 ANY_FAILED=0
 # per-run scratch for the verdicts the tee'd season block hands back (a shared /tmp name would
 # collide with a second build on the same box)
-RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cfbfastR_cfb_data_run.XXXXXX")
+RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cfbfastR_cfb_data_run.XXXXXX") || exit 1
+# A later season's pin check can stop the run with earlier upload queues still here.
+trap 'rm -rf -- "$RUN_TMP"' EXIT
 
 # Commit + push, surviving a remote that moved while the build was running.
 #
@@ -451,11 +456,19 @@ _sdv_commit_push() {
 }
 
 for i in $(seq "${START_YEAR}" "${END_YEAR}"); do
+  # cron_daily_cfb.sh pulls before syncing the interpreter. A second pull here
+  # can import new code with the old dependencies. Direct callers must also
+  # pull and sync before starting. Recheck after any prior season's push/rebase.
+  if [ "$NO_GIT" != 1 ]; then
+    (cd python && "$PY" -m cfb_data_build.pin_guard) || {
+      echo "::error ::cannot verify the processor pin before season $i, so it and later seasons were not built. Commit or restore any files the last season left, pull, sync, and rerun from $i."
+      exit 1
+    }
+  fi
   LOGFILE="$LOG_DIR/cfbfastR_cfb_data_logfile_${i}.log"
   TMPLOG=$(mktemp "${TMPDIR:-/tmp}/cfbfastR_cfb_data_${i}.XXXXXX.log")
   {
     if [ "$NO_GIT" != 1 ]; then
-      git pull >/dev/null
       # Only when unset: run by hand, this must not replace your own name in .git/config. A checkout
       # with none (an Actions runner) gets this one; the droplet's already has it stored.
       git config user.email >/dev/null || git config --local user.email "action@github.com"
@@ -553,12 +566,11 @@ done
   CAREERS_RC=0
   # shellcheck disable=SC2086  # $PUBLISH is empty or one flag
   (cd python && "$PY" -m cfb_data_build --dataset coach_careers --base "$BASE_PY" --cache-dir "$CFB_FINAL_CACHE" -s "$END_YEAR" -e "$END_YEAR" --no-fetch $PUBLISH) || CAREERS_RC=$?
-  sdv_commit_push "CFB Data Updated (coach careers through $END_YEAR)" cfb || CAREERS_RC=${CAREERS_RC:-1}
+  sdv_commit_push "CFB Data Updated (coach careers through $END_YEAR)" cfb || CAREERS_RC=1
   echo "CAREERS_RC=$CAREERS_RC" > "$RUN_TMP/rc_careers"
 } 2>&1 | tee -a "$LOG_DIR/cfbfastR_cfb_data_logfile_${END_YEAR}.log"
 # the tee pipeline ran the block in a subshell: read its verdict back
 CAREERS_RC=$(sed 's/CAREERS_RC=//' "$RUN_TMP/rc_careers" 2>/dev/null)
-rm -rf "$RUN_TMP"
 if [ "${CAREERS_RC:-1}" != "0" ]; then
   echo "::error ::coach_careers build/publish exited with code ${CAREERS_RC:-?}"
   ANY_FAILED=1

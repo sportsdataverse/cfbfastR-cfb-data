@@ -25,13 +25,13 @@ Fixtures (``fixtures/acc0340_*``), cut 2026-12-15 from the sportsdataverse-data 
 
 from __future__ import annotations
 
-import inspect
+import warnings
 from pathlib import Path
 
 import polars as pl
 import pytest
-from cfb_data_build import drive_points as vendored
-from cfb_data_build.drive_points import DRIVE_RESULT_POINTS, with_drive_points
+from cfb_data_build import summaries_input, team_summaries
+from sportsdataverse.football.drive_points import DRIVE_RESULT_POINTS, with_drive_points
 from cfb_data_build.summaries_input import prepare_plays_input
 from cfb_data_build.team_summaries import (
     _build_schools,
@@ -263,13 +263,15 @@ def test_a_flagged_kick_the_board_and_the_label_both_deny_scores_nothing(drive, 
 
 def test_the_summaries_input_reads_the_scoreboard(caplog):
     """The schedule join renames the home id; a blind check would let wrong play flags stand."""
-    assert "drive_pts" in _plays(2025).columns
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert "drive_pts" in _plays(2025).columns
     assert "play flags are not checked" not in caplog.text
     # nor is it cut to snaps before the drive points are read
     assert "no special-teams rows" not in caplog.text
+    assert all("no special-teams rows" not in str(w.message) for w in caught)
 
 
-def test_the_vendored_drive_points_match_the_package():
-    """Delete the vendored copy once the locked sportsdataverse ships the module."""
-    package = pytest.importorskip("sportsdataverse.football.drive_points")
-    assert inspect.getsource(vendored).endswith(inspect.getsource(package))
+def test_both_summary_paths_use_the_package_drive_rule():
+    assert summaries_input.with_drive_points is with_drive_points
+    assert team_summaries.with_drive_points is with_drive_points

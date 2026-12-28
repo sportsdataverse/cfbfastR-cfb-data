@@ -23,8 +23,7 @@ The bad-game exclusion list mirrors the R build (401635537: corrupt 2024 feed).
 from __future__ import annotations
 
 import polars as pl
-
-from cfb_data_build.drive_points import with_drive_points
+from sportsdataverse.football.drive_points import with_drive_points
 
 # Bad games excluded by the R build (espn_cfb_15_team_summaries_creation.R).
 _BAD_GAME_IDS = ("401635537",)

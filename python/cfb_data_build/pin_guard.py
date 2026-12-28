@@ -82,15 +82,18 @@ def remote_lock_text() -> str:
     for attempt in range(
         1, 4
     ):  # a network blip must not fail a publish that gh_retry would retry
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=60)
-        if proc.returncode == 0:
-            _cache["main"] = (now, proc.stdout)
-            return proc.stdout
+        try:
+            proc = subprocess.run(args, capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            error = "no answer in 60 seconds"
+        else:
+            if proc.returncode == 0:
+                _cache["main"] = (now, proc.stdout)
+                return proc.stdout
+            error = (proc.stderr or "").strip()[:300]
         if attempt < 3:
             time.sleep(5 * attempt)
-    raise StalePinError(
-        f"cannot read main's uv.lock via gh: {(proc.stderr or '').strip()[:300]}"
-    )
+    raise StalePinError(f"cannot read main's uv.lock via gh: {error}")
 
 
 def check(

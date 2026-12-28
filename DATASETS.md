@@ -2379,19 +2379,18 @@ _Release tag: `cfb_adjusted_breakdowns`_
 Special teams by phase: one row per (season, team) for every team on either side of a kept punt or kickoff, or with a
 rated FG attempt (stage 70, `python/cfb_data_build/special_teams_phase.py`). The phase values are sdv-py
 `sportsdataverse.cfb.cfb_special_teams_phase` over the released pbp of the season's FBS-vs-FBS games (both schedule
-divisions `fbs`, every play type, game 401635537 removed); this repo adds the `season` column, the Int64 casts and,
-until the pinned sdv-py does it, the make probability of field goals tried before fourth down (5 to 9% of a season's;
-files from before 2026-12-25 leave them out).
+divisions `fbs`, every play type, game 401635537 removed); this repo adds the `season` column and the Int64
+casts. Field goals tried before fourth down count (5 to 9% of a season's; files from before 2026-12-25 leave them out).
 Each phase is EPA per opportunity from the side of the team rated (the kicking team for punts and kickoffs, the
 returning team for punt and kick returns; kickoff rows carry the receiver as `pos_team`, so their EPA is negated for
 the kicking team), on plays outside garbage time by the score-margin rule, so every phase reads higher = better. The
 display value is shrunk toward the phase's league mean that season by `n / (n + k)`, `k` a frozen penalty in
-opportunities per phase fitted on 2014-2023 (punt 63.1, kickoff 160.2, punt return 215.6, kick return 119.5). No
+opportunities per phase fitted on 2014-2023 (punt 62.7, kickoff 155.4, punt return 216.7, kick return 123.5). No
 opponent adjustment. Descriptive and in-sample: each value uses the whole season.
 
 Reliability: every phase is low-reliability on one season (split-half reliability of the shrunk value .19-.41 on
 2014-2023). **Kick returns are labelled noisier**: theirs is the one phase whose shrunk value is less reliable than
-the raw value on 2014-2023 (.259 vs .267; it is higher on the 2024-2025 holdout, .188 vs .162), so shrinking does not
+the raw value on 2014-2023 (.251 vs .260; it is higher on the 2024-2025 holdout, .195 vs .173), so shrinking does not
 help it as it helps the other three. The phase is published; read a kick-return rank as a weak signal.
 
 | col_name | col_type | col_description |

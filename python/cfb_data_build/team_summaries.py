@@ -36,9 +36,9 @@ import numpy as np
 import polars as pl
 import sportsdataverse
 from sportsdataverse.cfb import cfb_adjusted_epa, load_cfb_team_group_seasons
+from sportsdataverse.football.drive_points import with_drive_points
 
 from .checks import assert_adjustment_is_real, assert_passer_epa_includes_sacks
-from .drive_points import with_drive_points
 from .league_averages import build_league_averages
 from .summaries_input import LUCK_INPUTS
 from .tendencies import ONE_SCORE_MARGIN

@@ -250,6 +250,7 @@ PYTHON_ONLY = {
         "sack_epa",
         "sacked_pct",
         "sacked_rank",
+        "yards_per_att",
         "yardsdropback_pct",
     }
     | _DISPERSION,
@@ -275,6 +276,7 @@ PYTHON_ONLY = {
         "passing_td_rank",
         "targets_pct",
         "targets_rank",
+        "yards_per_catch",
     }
     | _DISPERSION,
 }

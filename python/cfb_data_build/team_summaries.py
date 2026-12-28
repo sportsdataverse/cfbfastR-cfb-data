@@ -1088,6 +1088,10 @@ def summarize_receiver(df: pl.DataFrame, by: list[str]) -> pl.DataFrame:
         yardsplay=pl.col("yards") / pl.col("plays"),
         yardsgame=pl.col("yards") / pl.col("games"),
         catchpct=pl.col("comp") / pl.col("targets"),
+        # per catch, so E3's per-target blanking (_PER_TARGET_RECEIVING) leaves it alone
+        yards_per_catch=pl.when(pl.col("comp") > 0).then(
+            pl.col("yards") / pl.col("comp")
+        ),
     )
 
 
@@ -1862,6 +1866,11 @@ def build_team_summaries(
             comppct=pl.when((pl.col("att") + pl.col("pass_int")) > 0)
             .then(pl.col("comp") / (pl.col("att") + pl.col("pass_int")))
             .otherwise(None),
+            # over the box score's attempts (`comppct_n`); `yardsplay` divides by
+            # `plays`, which leaves interceptions out
+            yards_per_att=pl.when((pl.col("att") + pl.col("pass_int")) > 0).then(
+                pl.col("yards") / (pl.col("att") + pl.col("pass_int"))
+            ),
             sack_adj_yards=pl.col("yards") - pl.col("sack_yds").abs(),
         )
         .with_columns(

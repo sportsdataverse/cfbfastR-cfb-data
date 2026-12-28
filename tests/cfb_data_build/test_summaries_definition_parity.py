@@ -181,9 +181,9 @@ PLAYS = [
 ]
 
 
-def _plays() -> pl.DataFrame:
+def _plays(extra: list[dict] | None = None) -> pl.DataFrame:
     df = pl.DataFrame(
-        PLAYS,
+        PLAYS + (extra or []),
         schema_overrides={c: pl.Utf8 for c in _IDS},
         infer_schema_length=None,
     ).with_row_index("game_play_number", offset=1)
@@ -210,8 +210,7 @@ _GROUPS = pl.DataFrame(
 )
 
 
-@pytest.fixture(scope="module")
-def tables() -> dict[str, pl.DataFrame]:
+def _build(plays: pl.DataFrame) -> dict[str, pl.DataFrame]:
     # the ridge needs a season; one game is not one, and it is not under test here
     adjusted = pl.DataFrame(
         {
@@ -232,7 +231,12 @@ def tables() -> dict[str, pl.DataFrame]:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(team_summaries, "cfb_adjusted_epa", lambda _plays: adjusted)
         # through_week exempts the one-game "season" from the adjustment gate
-        return build_team_summaries(_plays(), 2025, through_week=1, groups=_GROUPS)
+        return build_team_summaries(plays, 2025, through_week=1, groups=_GROUPS)
+
+
+@pytest.fixture(scope="module")
+def tables() -> dict[str, pl.DataFrame]:
+    return _build(_plays())
 
 
 def _team(tables: dict[str, pl.DataFrame], team: str) -> dict:
@@ -380,3 +384,22 @@ def test_a_ladder_column_with_no_values_is_float_nulls():
     assert ladder.schema["run_stopped"] == pl.Float64
     assert ladder.schema["power_success"] == pl.Float64
     assert ladder["run_stopped"].null_count() == ladder.height == 99
+
+
+def test_yards_per_attempt_and_per_catch_match_the_site():
+    """Game on Paper's rates: yards / comppct_n (interceptions count) and yards / comp."""
+    sacked_only = _dropback(
+        "1", sack_vec=1.0, yds_sacked=-5, EPA=-1.0, sack_taken_player_id="1S"
+    )
+    no_catch = _incomplete("1") | {"target_player": "TE 1", "target_player_id": "1T"}
+    built = _build(_plays([sacked_only, no_catch]))
+    qb = {r["player_id"]: r for r in built["passing"].iter_rows(named=True)}
+    wr = {r["player_id"]: r for r in built["receiving"].iter_rows(named=True)}
+    # 8 yards over a completion, two incompletions and an interception
+    assert (qb["1Q"]["yards"], qb["1Q"]["comppct_n"]) == (8, 4)
+    assert qb["1Q"]["yards_per_att"] == pytest.approx(8 / 4)
+    assert qb["1Q"]["yardsplay"] == pytest.approx(8 / 3)  # leaves the pick out
+    assert wr["1W"]["yards_per_catch"] == pytest.approx(8.0)
+    # no attempt, no catch: null, never NaN
+    assert qb["1S"]["comppct_n"] == 0 and qb["1S"]["yards_per_att"] is None
+    assert wr["1T"]["targets"] == 1 and wr["1T"]["yards_per_catch"] is None

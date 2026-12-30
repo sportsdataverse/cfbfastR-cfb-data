@@ -3,7 +3,7 @@ name: Republish past season fixes
 # Rebuilds past seasons of a few datasets from their released files and uploads them again:
 # espn_cfb_adv_defensive_players (ACC-2026-0621), espn_cfb_rosters (ACC-2026-0620),
 # cfb_paper_index_games (ACC-2026-0624), espn_cfb_betting and cfb_schedules (ACC-2026-0338),
-# cfb_schedules again for games listed under two ids (ACC-2026-0121),
+# espn_cfb_schedules (ACC-2026-0338), cfb_schedules again for games listed under two ids (ACC-2026-0121),
 # cfb_special_teams_phase (NM-0770), espn_cfb_coach_tendencies (ACC-2026-0575).
 # The daily build writes the current season only, so a producer fix never reaches the older
 # ones by itself. betting also reads the banked odds of each game from cfbfastR-cfb-raw.
@@ -30,7 +30,7 @@ on:
         required: true
         type: string
       datasets:
-        description: 'Which ones, separated by spaces: adv_defensive_players cfb_rosters paper_index_games betting cfb_schedules special_teams_phase coach_tendencies'
+        description: 'Which ones, separated by spaces: adv_defensive_players cfb_rosters paper_index_games betting cfb_schedules schedules special_teams_phase coach_tendencies'
         required: true
         type: string
       publish:
@@ -71,7 +71,7 @@ jobs:
           (( ${#datasets[@]} )) || { echo "::error::name at least one dataset"; exit 1; }
           for d in "${datasets[@]}"; do
             case "$d" in
-              adv_defensive_players | cfb_rosters | paper_index_games | betting | cfb_schedules | special_teams_phase | coach_tendencies) ;;
+              adv_defensive_players | cfb_rosters | paper_index_games | betting | cfb_schedules | schedules | special_teams_phase | coach_tendencies) ;;
               *) echo "::error::unknown dataset"; exit 1 ;;
             esac
           done
@@ -113,6 +113,7 @@ jobs:
                 get espn_cfb_rosters cfb_rosters cfb_rosters "$(( END > 2025 ? END : 2025 ))" ;;
               betting) get espn_cfb_betting betting betting "$END" ;;
               cfb_schedules) get cfb_schedules cfb_schedules cfb_schedules "$END" ;;
+              schedules) get espn_cfb_schedules schedules cfb_schedule "$END" ;;
               special_teams_phase)
                 get espn_cfb_pbp pbp play_by_play "$END"
                 get cfb_schedules cfb_schedules cfb_schedules "$END"

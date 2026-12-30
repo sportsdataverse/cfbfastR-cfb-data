@@ -305,6 +305,9 @@ _DEFAULT_TOTALS = (55.5, 55.0)
 
 
 # --- schedules (R/espn_cfb_10) -------------------------------------------------
+CALLED_OFF = ("STATUS_CANCELED", "STATUS_POSTPONED")
+
+
 def reshape_schedules(game: dict[str, Any]) -> pl.DataFrame:
     """One game-meta row from ``g$header$competitions[[1]]`` + ``g$gameInfo``."""
     comps_list = _dig(game, "header", "competitions")
@@ -342,7 +345,12 @@ def reshape_schedules(game: dict[str, Any]) -> pl.DataFrame:
         "attendance": _int(_dig(game, "gameInfo", "attendance")),
         "status": _dig(comp, "status", "type", "name"),
     }
-    return pl.from_dicts([row], infer_schema_length=None)
+    # ESPN fills a game nobody played with 0-0; one called off at 7-0 keeps its points
+    if row["status"] in CALLED_OFF and row["home_score"] == row["away_score"] == 0:
+        row["home_score"] = row["away_score"] = None
+    return pl.from_dicts(
+        [row], schema_overrides={"home_score": pl.Int64, "away_score": pl.Int64}, infer_schema_length=None
+    )
 
 
 # --- linescores (R/espn_cfb_11) ------------------------------------------------

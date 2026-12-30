@@ -22,6 +22,7 @@ from sportsdataverse.cfb import cfb_special_teams_phase
 from cfb_data_build import paper_index
 from cfb_data_build import past_season_fixes as F
 from cfb_data_build.paper_index import FINAL_SCORES, paper_index_games_table
+from cfb_data_build.reshapers import reshape_schedules
 from cfb_data_build.schedules_unified import (
     without_repeated_games,
     without_unplayed_scores,
@@ -89,6 +90,7 @@ def trees(
     for d in ODDS:
         name = f"{d.removeprefix('cfb_')}_released.parquet"
         put(pl.read_parquet(FIX / "past_season_fixes" / name), d, d)
+    put(pl.read_parquet(FIX / "past_season_fixes" / "espn_schedules_released.parquet"), "schedules", "cfb_schedule")
     plays = pl.read_parquet(FIX / SPECIAL / "sec_2025_st_plays.parquet")
     schedule = pl.read_parquet(FIX / SPECIAL / "sec_2025_schedule.parquet")
     put(plays, "pbp", "play_by_play", 2025)
@@ -230,6 +232,28 @@ def test_only_a_game_nobody_played_loses_its_score(trees):
         assert [_row(new, g)[c] for c in points] == [None] * 4
     # called off in the first quarter, 7-0: the score stands
     assert [_row(new, 401013038)[c] for c in points] == [7, 0, False, False]
+
+
+def test_only_a_called_off_game_loses_its_espn_score(trees):
+    """Four canceled or postponed games of 2020, three finals, and Iowa State's 7-0 of 2018, called off in the storm."""
+    old, new = _tables(trees, "schedules")
+    empty = new.filter(pl.col("home_score").is_null() & pl.col("away_score").is_null())
+    assert empty.height == 4 and empty["status"].is_in(["STATUS_CANCELED", "STATUS_POSTPONED"]).all()
+    assert [_row(new, 401013038)[c] for c in ("home_score", "away_score")] == [7, 0]
+    assert F.espn_schedules_problems(old, old) == ["4 games are still 0-0"]
+    bare = new.with_columns(home_score=pl.lit(None, dtype=new.schema["home_score"]))
+    assert F.espn_schedules_problems(old, bare) == ["a game that was played moved"]
+    assert F.espn_schedules_problems(old, new.with_columns(week=pl.col("week") + 1)) == [
+        "a column other than the scores moved"
+    ]
+
+
+def test_the_espn_schedule_leaves_an_unplayed_score_empty():
+    games = json.loads((FIX / "past_season_fixes" / "espn_called_off.json").read_text(encoding="utf-8"))
+    rows = {g: reshape_schedules(game).row(0, named=True) for g, game in games.items()}
+    assert (rows["401235433"]["home_score"], rows["401235433"]["away_score"]) == (None, None)
+    assert {rows["401013038"]["home_score"], rows["401013038"]["away_score"]} == {7, 0}
+    assert reshape_schedules(games["401235433"]).schema["home_score"] == pl.Int64
 
 
 def test_a_real_score_may_not_be_dropped(trees):

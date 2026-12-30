@@ -18,6 +18,8 @@ files that are already released, plus the banked odds files for ``betting``.
   (:func:`cfb_data_build.schedules_unified.without_unplayed_scores`), and one row for a game
   listed under two ids (ACC-2026-0121,
   :func:`cfb_data_build.schedules_unified.without_repeated_games`).
+* ``schedules`` (ACC-2026-0338), ESPN's own schedule: no score for a game nobody played
+  (:func:`cfb_data_build.reshapers.reshape_schedules` leaves it empty from now on).
 * ``special_teams_phase`` (NM-0770): the field goals tried before fourth down count for
   the kickers (:func:`cfb_data_build.special_teams_phase.with_fg_make_prob`), rebuilt from
   the released pbp and schedule.
@@ -60,7 +62,7 @@ from cfb_data_build.derived import SPECS as DERIVED_SPECS
 from cfb_data_build.io import dataset_stem, gzip_csv, write_dataset
 from cfb_data_build.paper_index import FINAL_SCORES, build_paper_index_games
 from cfb_data_build.publish import publish_dataset
-from cfb_data_build.reshapers import reshape_betting
+from cfb_data_build.reshapers import CALLED_OFF, reshape_betting
 from cfb_data_build.rosters_espn import SPEC as ROSTERS_SPEC
 from cfb_data_build.rosters_espn import with_details_season
 from cfb_data_build.schedules_unified import SPEC as SCHEDULES_SPEC
@@ -81,6 +83,7 @@ SPECS: dict[str, DatasetSpec] = {
     "paper_index_games": DERIVED_SPECS["paper_index_games"],
     "betting": REGISTRY["betting"],
     "cfb_schedules": SCHEDULES_SPEC,
+    "schedules": REGISTRY["schedules"],
     "special_teams_phase": DERIVED_SPECS["special_teams_phase"],
     "coach_tendencies": REGISTRY["coach_tendencies"],
 }
@@ -274,6 +277,29 @@ def schedules_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
     return [f"{n} games are still 0-0"] if (n := left.item()) else []
 
 
+_ESPN_SCORES = ["home_score", "away_score"]
+
+
+def _never_played(games: pl.DataFrame) -> pl.Series:
+    """Games called off with no points on the board."""
+    return games.select(
+        (pl.col("status").is_in(CALLED_OFF) & (pl.col("home_score") == 0) & (pl.col("away_score") == 0)).fill_null(False)
+    ).to_series()
+
+
+def espn_schedules_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
+    """Anything but the 0-0 of a canceled or postponed game that went empty."""
+    if old.schema != new.schema:
+        return ["schema differs"]
+    if not _same(old.drop(_ESPN_SCORES), new.drop(_ESPN_SCORES)):
+        return ["a column other than the scores moved"]
+    unplayed = _never_played(old)
+    if not _same(old.filter(~unplayed), new.filter(~unplayed)):
+        return ["a game that was played moved"]
+    left = new.filter(unplayed).select(pl.any_horizontal(pl.col(_ESPN_SCORES).is_not_null()).sum()).item()
+    return [f"{left} games are still 0-0"] if left else []
+
+
 def special_teams_problems(
     old: pl.DataFrame, new: pl.DataFrame, plays: pl.DataFrame
 ) -> list[str]:
@@ -394,6 +420,13 @@ def _schedules(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
     return new, schedules_problems(old, new)
 
 
+def _espn_schedules(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
+    old = pl.read_parquet(_path(released, "schedules", "cfb_schedule", season))
+    unplayed = _never_played(old)
+    new = old.with_columns(pl.when(~unplayed).then(pl.col(c)).alias(c) for c in _ESPN_SCORES)
+    return new, espn_schedules_problems(old, new)
+
+
 def _special_teams(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
     def read(d: str, stem: str) -> pl.DataFrame:
         return pl.read_parquet(_path(released, d, stem, season))
@@ -445,6 +478,7 @@ REBUILDS: dict[str, Callable[[int, Path], tuple[pl.DataFrame, list[str]]]] = {
     "paper_index_games": _paper_index,
     "betting": _betting,
     "cfb_schedules": _schedules,
+    "schedules": _espn_schedules,
     "special_teams_phase": _special_teams,
     "coach_tendencies": _coaches,
 }

@@ -55,6 +55,8 @@ ARTIFACTS = (
 )
 #: first season of the ``cfbfastR_cfb_pbp`` release
 CFBFASTR_PBP_FLOOR = 2014
+#: first season of the ``espn_cfb_pbp`` release: its line has no prior season to read
+ESPN_PBP_FLOOR = 2004
 CFBD_LINES = "https://api.collegefootballdata.com/lines"
 
 #: the columns the CFBD games payload contributes (``cfbd_games_elo_*`` shape)
@@ -353,6 +355,29 @@ def build_matchup_features(season: int, *, base: str = "cfb") -> pl.DataFrame:
     ).sort(["start_date", "game_id", "team"])
 
 
+def prior_season(
+    season: int, games: pl.DataFrame
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """``season``'s full-season features and pace per team, for the next season's line.
+
+    Without plays (before :data:`ESPN_PBP_FLOOR`) both are empty, so the line's ``prev_*`` columns
+    and its openers are null.
+    """
+    if season < ESPN_PBP_FLOOR:
+        empty = pl.DataFrame(
+            schema={"team": pl.Utf8, **dict.fromkeys(TEAM_FEATURE_COLUMNS, pl.Float64)}
+        )
+        return empty, empty.select("team", *PACE_COLS)
+    pbp = load_pbp(season, games)
+    feats = with_gamelog_epa(
+        full_season_features(augmented_season(pbp), fbs_teams(games)),
+        to_display_names(games, "home_team", "away_team"),
+        season,
+        whole_season=True,
+    )
+    return feats, full_season_pace(pbp)
+
+
 def build_matchup_line_season(season: int, *, base: str = "cfb") -> pl.DataFrame:
     """Stage 42: the 268-column line for one season (reads the prior season too)."""
     games = tidy_cfbd_games(fetch_cfbd_games(season))
@@ -369,14 +394,7 @@ def build_matchup_line_season(season: int, *, base: str = "cfb") -> pl.DataFrame
     feats = with_gamelog_epa(
         feats, to_display_names(games, "home_team", "away_team"), season
     )
-    prev_pbp = load_pbp(season - 1, prev_games)
-    prev_plays = augmented_season(prev_pbp)
-    prev_feats = with_gamelog_epa(
-        full_season_features(prev_plays, fbs_teams(prev_games)),
-        to_display_names(prev_games, "home_team", "away_team"),
-        season - 1,
-        whole_season=True,
-    )
+    prev_feats, prev_pace = prior_season(season - 1, prev_games)
     side, weather = side_input_frames(season)
     return build_matchup_line(
         games,
@@ -384,7 +402,7 @@ def build_matchup_line_season(season: int, *, base: str = "cfb") -> pl.DataFrame
         feats,
         prev_feats,
         pace_history(pbp),
-        full_season_pace(prev_pbp),
+        prev_pace,
         lines,
         side_inputs=side,
         weather=weather,

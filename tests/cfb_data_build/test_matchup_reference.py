@@ -355,6 +355,22 @@ def test_a_partial_qb_refresh_is_refused() -> None:
         )
 
 
+def test_the_older_names_of_an_fbs_school_find_its_quarterback() -> None:
+    """ESPN's names of 2004 to 2016 for UConn, FIU and UTSA: their starters were left out."""
+    names = {
+        "Connecticut Huskies": "UConn",
+        "Florida Intl Golden Panthers": "Florida International",
+        "UT San Antonio Roadrunners": "UTSA",
+    }
+    teams = pl.read_parquet(FIX / "cfbd_teams_2025.parquet")
+    schools = (teams["team"] + " " + teams["mascot"]).to_list()
+    got, missing = resolve_names([*names], schools, aliases=MASCOT_ALIASES)
+    assert not missing
+    assert {k: v[0].rsplit(" ", 1)[0] for k, v in got.items()} == names
+    qbs = load_qb_starters()
+    assert set(names) <= set(qbs["team"])
+
+
 def test_unresolved_spellings_are_reported() -> None:
     """A name that matches no school must surface, not just left-join to null."""
     teams = pl.read_parquet(FIX / "cfbd_teams_2025.parquet")

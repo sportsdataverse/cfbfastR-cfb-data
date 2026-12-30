@@ -785,9 +785,10 @@ def _report_gaps(
 
 
 #: first season with plays for the matchup stages: ``cfbfastR_cfb_pbp`` from 2014 and
-#: ``espn_cfb_pbp`` before it. Stage 42 also reads the prior season, so its floor is one
-#: later. Below a floor the builder returns an empty frame and ``build_derived`` skips the
-#: season instead of failing it. Nothing before 2014 (the line: 2015) is published yet.
+#: ``espn_cfb_pbp`` before it. Stage 42 also reads the prior season, which the first season
+#: does without (its ``prev_*`` columns are null). Below the floor the builder returns an empty
+#: frame and ``build_derived`` skips the season instead of failing it. The features of 2004 to
+#: 2013 are not published.
 MATCHUP_PBP_FLOOR = 2004
 
 
@@ -800,7 +801,7 @@ def _build_matchup_features(season: int, *, base: str = "cfb") -> pl.DataFrame:
 
 
 def _build_matchup_line(season: int, *, base: str = "cfb") -> pl.DataFrame:
-    if season < MATCHUP_PBP_FLOOR + 1:
+    if season < MATCHUP_PBP_FLOOR:
         return pl.DataFrame()
     from cfb_data_build.matchup_build import build_matchup_line_season
 

@@ -212,11 +212,24 @@ def test_playoff_games_by_notes() -> None:
 def test_unnamed_semifinals_are_playoff_games() -> None:
     games = pl.DataFrame(
         {
-            # Orange 2015, Peach 2016 (null notes in cfb_schedules); Rose 2015; a week 1 game
-            "game_id": [400852733, 400876107, 400852737, 400763470],
-            "season_type": ["postseason"] * 3 + ["regular"],
-            "notes": [None, None, "ROSE BOWL GAME PRES. BY NORTHWESTERN MUTUAL", None],
+            # Orange 2015, Peach 2016 (null notes in cfb_schedules), Rose 2014; Rose 2015; a week 1 game
+            "game_id": [400852733, 400876107, 400610177, 400852737, 400763470],
+            "season": [2015, 2016, 2014, 2015, 2015],
+            "season_type": ["postseason"] * 4 + ["regular"],
+            "notes": [None, None, *["ROSE BOWL GAME PRES. BY NORTHWESTERN MUTUAL"] * 2, None],
         }
     )
     got = games.select(kind=game_type())["kind"].to_list()
-    assert got == ["playoff", "playoff", "bowl", "regular"]
+    assert got == ["playoff", "playoff", "playoff", "bowl", "regular"]
+
+
+def test_a_bcs_title_game_is_a_bowl() -> None:
+    games = pl.DataFrame(
+        {
+            "game_id": [340060052, 400610325],
+            "season": [2013, 2014],
+            "season_type": ["postseason"] * 2,
+            "notes": ["VIZIO BCS National Championship", "CFP National Championship"],
+        }
+    )
+    assert games.select(kind=game_type())["kind"].to_list() == ["bowl", "playoff"]

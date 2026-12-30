@@ -22,6 +22,8 @@
 #   CFB_UPLOAD_JOBS uploads at once (default 4): the pool's size, and a dataset's rds + csv go
 #                   up side by side, its parquet after both. 1 = upload in the step, one file at
 #                   a time, as before. Either knob at 1 turns the pool off.
+#   CFB_DROP_UPLOADED  1 (default) deletes a dataset's local rds and csv once the release has
+#                   them; the parquet stays. 0 = keep them.
 #   CFB_DRY_RUN=1   build only: no --publish/--upload, plus everything CFB_NO_GIT does.
 #   CFB_NO_GIT=1    no git config/commit/push (nor the season and commit pin checks), no
 #                   run_summary.R; publishing still happens (a test points gh at a stub).
@@ -61,6 +63,7 @@ UPLOAD_POOL=0
 if [ "$CFB_DATA_JOBS" != 1 ] && [ "$CFB_UPLOAD_JOBS" != 1 ] && [ "$DRY_RUN" != 1 ]; then UPLOAD_POOL=1; fi
 [ "$UPLOAD_POOL" = 1 ] || CFB_UPLOAD_JOBS=1
 export CFB_UPLOAD_JOBS
+export CFB_DROP_UPLOADED="${CFB_DROP_UPLOADED:-1}"
 # Steps that publish in-process even with the pool on: a later step of the same season reads
 # what they publish from the RELEASE, so it must be there before that step starts.
 #   pbp           -> summaries, adjustment_ledger, adjusted_breakdowns,

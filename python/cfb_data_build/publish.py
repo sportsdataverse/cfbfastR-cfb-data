@@ -459,6 +459,11 @@ QUEUE_ENV = "CFB_PUBLISH_QUEUE"
 UPLOAD_JOBS_ENV = "CFB_UPLOAD_JOBS"
 
 
+#: Set to 1 (scripts/daily_cfb_processor.sh does), a dataset's rds and csv are deleted once every
+#: repo has them. They are renditions of the parquet, git-ignored, and nothing reads the local copies.
+DROP_UPLOADED_ENV = "CFB_DROP_UPLOADED"
+
+
 def upload_jobs() -> int:
     """``CFB_UPLOAD_JOBS`` as a positive int (1 when unset or malformed)."""
     try:
@@ -584,6 +589,9 @@ def publish_dataset(
     dataset is checked (``assert_int64_ids``), written to that queue and left to
     :mod:`cfb_data_build.upload_pool`, which runs this function for it; the result then
     carries ``queued`` and empty ``uploaded`` / ``skipped``.
+
+    With ``CFB_DROP_UPLOADED=1`` the local rds and csv are deleted after the last repo has
+    them; a failed upload raises first, so it keeps its files.
     """
     target_repos = repos if repos is not None else PUBLISH_REPOS
     files = _dataset_files(spec, season, base)
@@ -618,6 +626,7 @@ def publish_dataset(
         )
     uploaded: dict[str, int] = {}
     skipped: dict[str, list[str]] = {}
+    renditions = {f: f.stat().st_mtime_ns for f in files if f.parent.name in ("rds", "csv")}
     for repo in target_repos:
         if dry_run:
             print(f"[dry-run] would ensure release {repo}:{spec.tag} exists")
@@ -645,6 +654,11 @@ def publish_dataset(
         if todo:
             _stamp(spec.tag, run, repo)
         uploaded[repo] = len(todo)
+    if not dry_run and os.environ.get(DROP_UPLOADED_ENV) == "1":
+        for f, written in renditions.items():
+            # a step that rebuilt the dataset during the upload still has to publish its own copy
+            if f.exists() and f.stat().st_mtime_ns == written:
+                f.unlink()
     return {
         "tag": spec.tag,
         "files": [str(f) for f in files],

@@ -2,9 +2,12 @@
 
 import hashlib
 import io
+import os
+import subprocess
 from pathlib import Path
 
 import polars as pl
+import pytest
 
 from cfb_data_build import publish
 from cfb_data_build.config import REGISTRY
@@ -205,3 +208,40 @@ def test_failed_upload_names_the_asset_clobber_deleted(tmp_path, caplog):
             SPEC, 2026, base=tmp_path, runner=runner, digests=lambda t, r: next(listings)
         )
     assert f"ASSET MISSING: {SPEC.tag}:{files['rds'].name}" in caplog.text
+
+
+def test_the_switch_drops_the_uploaded_rds_and_csv_and_keeps_the_parquet(tmp_path, monkeypatch):
+    kept = _write(tmp_path, 2025)
+    publish.publish_dataset(SPEC, 2025, base=tmp_path, runner=lambda c: None, digests=lambda t, r: {})
+    assert all(f.exists() for f in kept.values())  # off unless asked for
+
+    monkeypatch.setenv(publish.DROP_UPLOADED_ENV, "1")
+    files = _write(tmp_path)
+    calls: list[list[str]] = []
+    publish.publish_dataset(SPEC, 2026, base=tmp_path, runner=calls.append, digests=lambda t, r: {})
+
+    assert {f.name for f in files.values()} <= set(_uploads(calls))
+    assert files["parquet"].exists()
+    assert not files["rds"].exists() and not files["csv"].exists()
+    assert all(f.exists() for f in kept.values())  # another season's files are not its own
+
+
+def test_a_failed_upload_or_a_newer_build_keeps_its_files(tmp_path, monkeypatch):
+    monkeypatch.setenv(publish.DROP_UPLOADED_ENV, "1")
+    files = _write(tmp_path)
+
+    def fail(cmd):
+        if cmd[:2] == ["release", "upload"] and cmd[3].endswith(".csv"):
+            raise subprocess.CalledProcessError(1, cmd)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        publish.publish_dataset(SPEC, 2026, base=tmp_path, runner=fail, digests=lambda t, r: {})
+    assert all(f.exists() for f in files.values())
+
+    def rebuild(cmd):  # a later step rewrites the csv while the parquet is on its way
+        if cmd[:2] == ["release", "upload"] and cmd[3].endswith(".parquet"):
+            files["csv"].write_bytes(b"newer")
+            os.utime(files["csv"], ns=(1, 1))
+
+    publish.publish_dataset(SPEC, 2026, base=tmp_path, runner=rebuild, digests=lambda t, r: {})
+    assert files["csv"].read_bytes() == b"newer" and not files["rds"].exists()

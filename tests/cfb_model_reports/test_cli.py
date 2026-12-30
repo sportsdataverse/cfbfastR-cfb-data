@@ -1,6 +1,7 @@
 import json
 
 import polars as pl
+import pytest
 
 from cfb_model_build.cfb_model_reports.cli import build_parser, main
 
@@ -42,6 +43,19 @@ def test_main_writes_reports_and_index(tmp_path):
     # The card run_id reaches the report: under the title and at the head of Metrics.
     assert "_Live model run: `rb_test_run`._" in body
     assert "Scores for run `rb_test_run`." in body
+
+
+def test_main_refuses_two_retrains_of_one_model(tmp_path):
+    """Two retrains under one folder used to write the same page twice, the last one winning."""
+    for run in ("v1", "v2"):
+        d = tmp_path / "artifacts" / run
+        d.mkdir(parents=True)
+        (d / "xrepa_final.pkl").write_bytes(b"y")
+        (d / "xrepa_final.json").write_text(json.dumps({"run_id": run}))
+    out = tmp_path / "docs"
+    with pytest.raises(RuntimeError, match=r"v1.*and.*v2.*rb_eval\.md; point --artifacts"):
+        main(["--artifacts", str(tmp_path / "artifacts"), "--out", str(out), "--no-figures"])
+    assert not out.exists()  # refused before anything is written
 
 
 def test_no_figures_flag_parses():

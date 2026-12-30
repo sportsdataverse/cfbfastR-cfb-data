@@ -276,12 +276,30 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
     )
 
 
+def _refuse_two_retrains(models) -> None:
+    """Raise when two trained files would write one report.
+
+    A folder holding more than one retrain is searched in full, so the last copy in sort order used
+    to win, with the other's figures. The publisher refuses the same folder.
+    """
+    seen: dict[str, Path] = {}
+    for m in models:
+        stem = _safe_model_stem(m.model_type)
+        if stem in seen:
+            raise RuntimeError(
+                f"{seen[stem]} and {m.model_path} would both write {stem}.md; "
+                "point --artifacts at the folder of one retrain"
+            )
+        seen[stem] = m.model_path
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    found = discover_models(args.artifacts)
+    _refuse_two_retrains(found)
     out = Path(args.out)
     fig_dir = out / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
-    found = discover_models(args.artifacts)
     reports = []
     for m in found:
         r = _build_report(m, args, fig_dir, out)

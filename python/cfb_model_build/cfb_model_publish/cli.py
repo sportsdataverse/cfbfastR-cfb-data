@@ -56,7 +56,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("artifacts")
-    a.add_argument("--artifacts", required=True)
+    a.add_argument(
+        "--artifacts", required=True, help="the folder of one retrain; two copies of a model in it are refused"
+    )
     a.add_argument("--tag", default=BUNDLE_TAG)
     a.add_argument("--repo", default="sportsdataverse/sportsdataverse-data")
     a.add_argument("--dry-run", action="store_true")

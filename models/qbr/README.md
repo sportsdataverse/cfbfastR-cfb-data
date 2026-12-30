@@ -5,8 +5,8 @@
 | `espn_qbr_labels.parquet` | ESPN game-level QBR, the training target. One row per (game_id, athlete_id) |
 | `PREREG_xqbr_retrain.md` | the 2026-09-30 pre-registration (R1): data, frozen holdout, arms, gate, choice rule |
 | `PREREG_xqbr_regate_2026_r2.md` | the 2026-12-02 pre-registration (R2): one already-fit candidate gated on a fresh holdout, 2026 weeks 5-14 |
-| `qbr_r2.gate.json` | the gate record `regate-qbr` wrote under R2 |
-| `qbr.gate.json` | the gate record `train-qbr` wrote for the shipped model: every arm's holdout numbers, the input checksums, and the sha256 of the model that passed |
+| `qbr_r2.gate.json` | the gate record `regate-qbr` wrote under R2, the record of the live model (sha256 `1b91924b…`). The publisher finds it by that sha256 |
+| `qbr.gate.json` | the gate record `train-qbr` wrote for the model shipped from 2026-09-30 to 2026-12-02 (`0e8726fe…`): every arm's holdout numbers, the input checksums, and the sha256 of the model that passed |
 | `qbr_partition.parquet` | that fit's train/holdout partition (game_id, athlete_id, season, week, split), so its holdout can be reproduced exactly |
 
 ## `espn_qbr_labels.parquet` provenance

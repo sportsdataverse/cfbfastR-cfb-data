@@ -70,6 +70,40 @@ def test_plan_uploads_refuses_a_qbr_model_without_a_passing_gate(tmp_path):
         plan_uploads(other)
 
 
+def test_plan_uploads_refuses_two_retrains_in_one_folder(tmp_path):
+    """A stale copy at the root and a new one in v2/ would both ship as ep_model.ubj."""
+    _seed(tmp_path)
+    v2 = tmp_path / "v2"
+    v2.mkdir()
+    (v2 / "ep_model.ubj").write_bytes(b"new")
+    (v2 / "ep_model.json").write_text(json.dumps({"model_type": "ep", **_IN}))
+    with pytest.raises(RuntimeError, match=r"ep\.ubj and .*ep_model\.ubj would both publish as ep_model\.ubj"):
+        plan_uploads(tmp_path)
+    assert {p.name for p in plan_uploads(v2)} == {"ep_model.ubj", "ep_model.json"}
+
+
+def test_a_qbr_model_brings_its_committed_gate_record(tmp_path):
+    """The live model's record is in models/qbr; the publisher finds it by the model's sha256 alone."""
+    from cfb_model_build.cfb_model_publish import artifacts as A
+    from cfb_model_build.model_training import train_qbr as T
+
+    live = T.bundled_qbr_model()  # the exact bytes cfb_model_artifacts serves as qbr_model.ubj
+    record = A.QBR_RECORDS / "qbr_r2.gate.json"
+    assert json.loads(record.read_text())["candidate_sha256"] == T.sha256(live)
+    (tmp_path / "qbr.ubj").write_bytes(Path(live).read_bytes())
+    (tmp_path / "qbr.json").write_text(json.dumps({"model_type": "qbr", **_IN}))
+    assert {p.name for p in plan_uploads(tmp_path)} == {"qbr.ubj", "qbr.json", "qbr.gate.json"}
+    assert (tmp_path / "qbr.gate.json").read_bytes() == record.read_bytes()
+
+    # any other bytes have no committed record, and stay refused
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "qbr.ubj").write_bytes(b"ungated")
+    (other / "qbr.json").write_text(json.dumps({"model_type": "qbr", **_IN}))
+    with pytest.raises(RuntimeError, match="no gate record"):
+        plan_uploads(other)
+
+
 def _boom(*_a, **_k):
     raise AssertionError("should not be called")
 

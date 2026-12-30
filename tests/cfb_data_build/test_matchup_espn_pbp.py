@@ -59,9 +59,12 @@ def test_the_model_columns_are_the_same_models(scored_right, column):
     assert scored_right.select(pl.corr(column, f"{column}_ours")).item() > 0.98
 
 
-def test_ppa_marks_the_same_plays(both):
+def test_ppa_marks_the_same_plays(adapted):
     # the averages are over the plays CFBD gives a ppa, not over kicks, penalties and timeouts
-    assert (both["ppa"].is_null() == both["ppa_ours"].is_null()).mean() > 0.98
+    r = pl.read_parquet(FIX / "espn_as_cfbfastr_2015_r.parquet").unique(["game_id", "id_play"], keep="first")
+    every = r.join(adapted, on=["game_id", "id_play"], suffix="_ours")
+    assert every["ppa_ours"].null_count() > 60 and every["ppa_ours"].count() > 250
+    assert (every["ppa"].is_null() == every["ppa_ours"].is_null()).mean() > 0.98
 
 
 def test_a_kickoff_is_the_kicking_teams_play(adapted):

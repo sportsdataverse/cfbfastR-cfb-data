@@ -13,7 +13,9 @@ files that are already released, plus the banked odds files for ``betting``.
 * ``betting`` (ACC-2026-0338): the spreads and totals of 2012 to 2023 that
   cfbfastR-cfb-raw banked as text (``"[-7.5]"``) and an older reader took for null, plus the
   three columns the current season already has (:func:`cfb_data_build.reshapers.reshape_betting`
-  over ``cfb/betting/json``).
+  over ``cfb/betting/json``). From 2023 the line is also picked again from the banked books'
+  quotes in the same files (sdv-py issue 1612): the close, with its book and line type, and
+  no line where only an in-game one was banked (:func:`pregame_quote`).
 * ``cfb_schedules`` (ACC-2026-0338): no points and no winner for a game nobody played
   (:func:`cfb_data_build.schedules_unified.without_unplayed_scores`), and one row for a game
   listed under two ids (ACC-2026-0121,
@@ -52,6 +54,8 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
+
+from sportsdataverse.cfb.cfb_pbp import _pregame_line
 
 from cfb_data_build.build import _resolve_team_names
 from cfb_data_build.coach_games import game_coaches
@@ -177,6 +181,14 @@ def paper_index_problems(
     return problems
 
 
+#: ESPN's summary lists no odds from here on, so the line comes from its core odds endpoint.
+CLOSING_LINES_FROM = 2023
+#: What the pick does to 2023 to 2025 (December 30, 2026): at most 75 of 911 spreads move, by 7
+#: points at most, and at most 36 of 966 games lose an in-game line.
+MAX_LINE_MOVE = 7.0
+MAX_MOVED = 0.1
+
+
 def banked_odds(game_id: int) -> dict[str, Any]:
     """The odds cfbfastR-cfb-raw banked for a game. Raises when the file cannot be read."""
     from sportsdataverse.dl_utils import download  # pooled session + retry/backoff
@@ -187,6 +199,33 @@ def banked_odds(game_id: int) -> dict[str, Any]:
     return json.loads(resp.text)
 
 
+def pregame_quote(odds: dict[str, Any]) -> dict[str, Any]:
+    """The banked odds with the line sdv-py picks today: a named book's close, current or open.
+
+    Until December 2026 the processor took ESPN BET's current line, or whatever came first when
+    it was missing, which for 37 games is ESPN's in-game line. Those get no line at all.
+    """
+    full = odds.get("odds_full")
+    items = full.get("items") if isinstance(full, dict) else None
+    if odds.get("odds_source") != "core_odds_api" or odds.get("odds_provider") or not items:
+        return odds
+    line = _pregame_line(items)
+    if line is None:
+        none = dict.fromkeys(("game_spread", "home_team_spread", "over_under", "home_favorite"))
+        return odds | none | {"game_spread_available": False, "over_under_available": False}
+    spread, total, home_favorite, line_type, book = line
+    return odds | {
+        "game_spread": spread,
+        "home_team_spread": spread,
+        "over_under": total,
+        "over_under_available": total is not None,
+        "home_favorite": home_favorite,
+        "game_spread_available": True,
+        "odds_provider": book,
+        "odds_line_type": line_type,
+    }
+
+
 def rebuild_betting(
     old: pl.DataFrame, read: Callable[[int], dict[str, Any]] | None = None
 ) -> pl.DataFrame:
@@ -194,17 +233,29 @@ def rebuild_betting(
     with ThreadPoolExecutor(8) as pool:
         odds = list(pool.map(read or banked_odds, old["game_id"]))
     keys = old.select("game_id", "season", "week").rows()
-    return pl.concat(
-        reshape_betting({"id": g, "season": s, "week": w, "betting": b})
-        for (g, s, w), b in zip(keys, odds, strict=True)
+    new = pl.concat(
+        (
+            reshape_betting(
+                {
+                    "id": g,
+                    "season": s,
+                    "week": w,
+                    "betting": pregame_quote(b) if s >= CLOSING_LINES_FROM else b,
+                }
+            )
+            for (g, s, w), b in zip(keys, odds, strict=True)
+        ),
+        how="vertical_relaxed",  # a game without a line has untyped nulls
     )
+    return new.cast({c: t for c, t in old.schema.items() if c in new.columns})
 
 
 def betting_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
     """Anything but a null line that got its number, and the three newer columns.
 
     The favorite may move only with a spread that was null, and a total only from ESPN's 0 or
-    -1 to null.
+    -1 to null. From 2023 a released line may also move to a named book's quote, or go when no
+    book had one, by at most ``MAX_LINE_MOVE`` points and in at most ``MAX_MOVED`` of the games.
     """
     lines = ["game_spread", "over_under", "home_team_spread"]
     added = {"over_under_available", "odds_provider", "odds_line_type"}
@@ -213,8 +264,23 @@ def betting_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
     if old["game_id"].to_list() != new["game_id"].to_list():
         return ["games differ"]
     problems = []
+    late = new["season"] >= CLOSING_LINES_FROM
+    named = late & new["odds_provider"].is_not_null() & new["odds_line_type"].is_not_null()
+    dropped = (
+        late
+        & (new["odds_source"] == "core_odds_api")
+        & new["odds_provider"].is_null()
+        & new["game_spread"].is_null()
+        & new["over_under"].is_null()
+        & (new["game_spread_available"] == False)  # noqa: E712
+    )
+    picked = {*lines, "home_favorite", "game_spread_available", "over_under_available"}
     for c in old.columns:
         moved = pl.Series(~old[c].eq_missing(new[c]))
+        if c in picked:
+            moved &= ~(named | dropped)
+        if c in ("odds_provider", "odds_line_type"):  # a label may be added, never changed
+            moved &= old[c].is_not_null()
         if c in lines:
             moved &= old[c].is_not_null()
         if c == "home_favorite":
@@ -223,6 +289,13 @@ def betting_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
             moved &= ~((old[c] <= 0) & new[c].is_null()).fill_null(False)
         if n := int(moved.sum()):
             problems.append(f"{c}: {n} released values moved")
+    for c in ("game_spread", "over_under"):
+        if n := int(((old[c] - new[c]).abs() > MAX_LINE_MOVE).sum()):
+            problems.append(f"{c}: {n} lines moved by more than {MAX_LINE_MOVE} points")
+    if (n := int((old["game_spread"] != new["game_spread"]).sum())) > MAX_MOVED * new.height:
+        problems.append(f"game_spread: {n} lines moved, too many for a close beside a current line")
+    if int(dropped.sum()) > MAX_MOVED * new.height:
+        problems.append(f"{int(dropped.sum())} games lost their line")
     quoted = new.filter(pl.col("game_spread_available") == True)  # noqa: E712
     if n := quoted.filter(pl.any_horizontal(pl.col(lines[0], lines[2]).is_null())).height:
         problems.append(f"{n} games with a spread available still have none")

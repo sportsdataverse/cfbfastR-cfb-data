@@ -33,6 +33,7 @@ ROOT = Path(__file__).parents[2]
 FIX = ROOT / "tests" / "fixtures"
 WORKFLOW = ROOT / ".github" / "workflows" / "republish_past_seasons.yml"
 FLIPPED = 401643846
+PICKCENTER, DRAFTKINGS = 401523986, 401778302
 ODDS = ("betting", "cfb_schedules")
 SPECIAL = "special_teams_phase"  # its rows are from 2025, the others from 2024
 COACHES = "coach_tendencies"  # needs a whole season of plays: its check has tests of its own
@@ -221,6 +222,55 @@ def test_a_released_line_may_not_move(trees):
     gone = edited(400869446, game_spread=None)
     assert gone == ["1 games with a spread available still have none"]
     assert edited(401234566, home_favorite=False) == ["1 spreads disagree with the favorite"]
+
+
+@pytest.fixture
+def late_odds(monkeypatch) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Five games of 2023 to 2025 as released, and with their line picked from the banked books."""
+    monkeypatch.setattr(F, "MAX_MOVED", 0.5)  # five games are no season
+    fix = FIX / "past_season_fixes"
+    odds = json.loads((fix / "betting_json_late.json").read_text(encoding="utf-8"))
+    old = pl.read_parquet(fix / "betting_released_late.parquet")
+    return old, F.rebuild_betting(old, lambda game_id: odds[str(game_id)])
+
+
+def test_a_late_line_is_a_named_books_close(late_odds):
+    old, new = late_odds
+    assert F.betting_problems(old, new) == []
+    row = _row(new, 401520361)  # Army at Air Force: ESPN BET opened at -15.5 and closed at -18.5
+    assert (_row(old, 401520361)["game_spread"], row["game_spread"]) == (-17.5, -18.5)
+    assert row["game_spread"] == row["home_team_spread"] and row["home_favorite"] is True
+    assert (row["odds_provider"], row["odds_line_type"]) == ("ESPN BET", "close")
+    labels = {"odds_provider", "odds_line_type"}
+    kept = [c for c in old.columns if c not in labels]
+    for g in (401628455, DRAFTKINGS):  # the line was the close already
+        assert [_row(old, g)[c] for c in kept] == [_row(new, g)[c] for c in kept]
+        assert _row(new, g)["odds_line_type"] == "close"
+    assert _row(new, DRAFTKINGS)["odds_provider"] == "DraftKings"
+    # the summary's own line has no core quotes to pick from
+    assert _row(old, PICKCENTER) == _row(new, PICKCENTER)
+
+
+def test_an_in_game_line_is_no_line(late_odds):
+    old, new = late_odds
+    row = _row(new, 401628483)  # only "ESPN Bet - Live Odds" was banked: 31.5, opened at 14
+    assert _row(old, 401628483)["game_spread"] == 31.5
+    assert [row[c] for c in ("game_spread", "home_team_spread", "over_under", "home_favorite")] == [None] * 4
+    assert row["game_spread_available"] is False and row["over_under_available"] is False
+
+
+def test_a_late_line_may_not_move_far_or_often(late_odds, monkeypatch):
+    old, new = late_odds
+    here = pl.col("game_id") == 401520361
+    far = [pl.when(here).then(-30.0).otherwise(pl.col(c)).alias(c) for c in ("game_spread", "home_team_spread")]
+    assert F.betting_problems(old, new.with_columns(far)) == ["game_spread: 1 lines moved by more than 7.0 points"]
+    unnamed = new.with_columns(odds_provider=pl.when(~here).then("odds_provider"))
+    assert "game_spread: 1 released values moved" in F.betting_problems(old, unnamed)
+    monkeypatch.setattr(F, "MAX_MOVED", 0.1)
+    assert F.betting_problems(old, new) == [
+        "game_spread: 1 lines moved, too many for a close beside a current line",
+        "1 games lost their line",
+    ]
 
 
 def test_only_a_game_nobody_played_loses_its_score(trees):

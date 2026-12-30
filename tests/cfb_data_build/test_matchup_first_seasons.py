@@ -41,7 +41,7 @@ def test_a_season_like_the_released_ones_passes(new, like):
         (lambda d: d.with_columns(pl.col("week").cast(pl.Float64)), "types differ"),
         (lambda d: pl.concat([d, d.head(1)]), "listed twice"),
         (lambda d: d.with_columns(season=pl.lit(2011, pl.Int64)), "another season"),
-        (lambda d: d.with_columns(game_type=pl.lit("playoff")), "before there was"),
+        (lambda d: d.with_columns(game_type=pl.lit("playoff")), "playoff games"),
         (lambda d: d.with_columns(home_points=pl.lit(None, pl.Int64)), "without a score"),
         (lambda d: d.with_columns(away_off_epa=pl.lit(None, pl.Float64)), "0.0% of away"),
         (lambda d: d.with_columns(pl.col("home_off_success_rate") * 100), "averages"),
@@ -49,6 +49,18 @@ def test_a_season_like_the_released_ones_passes(new, like):
 )  # fmt: skip
 def test_what_stops_an_upload(new, like, change, why):
     assert any(why in p for p in F.problems(change(new), like, 2010))
+
+
+def test_2014_needs_both_semifinals(like):
+    # ten games of 2025, half of the playoff field among them: bring the ratings to a season's level
+    first = like.with_columns(
+        pl.col("home_pregame_elo") - 100, season=pl.lit(2014, pl.Int64)
+    )
+    assert first.filter(pl.col("game_type") == "playoff").height == 3
+    assert F.problems(first, like, 2014) == []
+    final = first.filter(pl.col("game_type") == "playoff").sort("start_date").tail(1)
+    alone = pl.concat([first.filter(pl.col("game_type") == "regular"), final])
+    assert F.problems(alone, like, 2014) == ["1 playoff games"]
 
 
 def test_a_missing_season_of_features_stops_the_build(new, monkeypatch, tmp_path, capsys):

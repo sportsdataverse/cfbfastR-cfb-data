@@ -22,6 +22,7 @@ import polars as pl
 
 from cfb_data_build.derived import SPECS
 from cfb_data_build.io import write_dataset
+from cfb_data_build.matchup_elo import CFP_FLOOR
 from cfb_data_build.matchup_semifinals import released_path
 from cfb_data_build.publish import (
     PUBLISH_REPOS,
@@ -58,8 +59,9 @@ def problems(new: pl.DataFrame, like: pl.DataFrame, season: int) -> list[str]:
         found.append("a game is listed twice")
     if set(new["season"]) != {season}:
         found.append("a row of another season")
-    if season < 2014 and new.filter(pl.col("game_type") != "regular").height:
-        found.append("a playoff game before there was a playoff")
+    playoff = new.filter(pl.col("game_type") != "regular").height
+    if playoff != (3 if season == CFP_FLOOR else 0):
+        found.append(f"{playoff} playoff games")
     if new["home_points"].null_count() + new["away_points"].null_count():
         found.append("a game without a score")
     later = new.filter(

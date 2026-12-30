@@ -151,8 +151,51 @@ def _gated_family(m) -> str | None:
     return by_type or by_stem
 
 
+def _refuse_two_retrains(models) -> None:
+    """Raise when two trained files would ship under one bundle name.
+
+    A folder that holds more than one retrain (``artifacts/ep.ubj`` beside ``artifacts/v2/ep_model.ubj``)
+    is searched in full, so the last copy in sort order used to win whichever one it was.
+    """
+    seen: dict[str, Path] = {}
+    for m in models:
+        name = bundle_name(m.model_path)
+        if name in seen:
+            raise RuntimeError(
+                f"{seen[name]} and {m.model_path} would both publish as {name}; "
+                "point --artifacts at the folder of one retrain"
+            )
+        seen[name] = m.model_path
+
+
+#: the QBR gate records this repository keeps, one per gated model
+QBR_RECORDS = Path(__file__).resolve().parents[3] / "models" / "qbr"
+
+
+def _bring_qbr_record(model_path: Path, records: Path | None = None) -> None:
+    """Put the committed gate record of exactly this QBR model beside it, when it has none there.
+
+    ``train-qbr`` and ``regate-qbr`` write the record to ``models/qbr/``, not to the retrain's folder.
+    Only a record that names this file's sha256 is taken, and ``check_gate`` still judges it.
+    """
+    import json
+    import shutil
+
+    beside = model_path.with_suffix(".gate.json")
+    if beside.exists():
+        return
+    sha = _sha256(model_path)
+    for record in sorted((records or QBR_RECORDS).glob("*.gate.json")):
+        if json.loads(record.read_text(encoding="utf-8")).get("candidate_sha256") == sha:
+            shutil.copyfile(record, beside)
+            print(f"{model_path.name}: gate record taken from {record}")
+            return
+
+
 def plan_uploads(artifacts_dir) -> list:
     """Every discovered model + card; QBR, two-point and FG models also need, and ship, their record.
+
+    ``artifacts_dir`` is the folder of ONE retrain: two copies of a model in it are refused.
 
     ``check_gate`` raises unless the record says the model beat the incumbent AND its
     sha256 is the gated candidate's, so a failed or swapped QBR or two-point model cannot
@@ -164,11 +207,14 @@ def plan_uploads(artifacts_dir) -> list:
     from cfb_model_build.model_training.train_qbr import bundled_qbr_model, check_gate
 
     files: list = []
-    for m in discover_models(artifacts_dir):
+    models = discover_models(artifacts_dir)
+    _refuse_two_retrains(models)
+    for m in models:
         files.append(m.model_path)
         files.append(m.card_path)
         family = _gated_family(m)
         if family == "qbr":
+            _bring_qbr_record(m.model_path)
             check_gate(m.model_path, bundled_qbr_model())
             files.append(m.model_path.with_suffix(".gate.json"))
         elif family == "two_pt":

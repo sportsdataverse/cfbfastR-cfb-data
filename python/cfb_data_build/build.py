@@ -20,7 +20,7 @@ from cfb_data_ingest.play_metadata import PlayMetadataError
 from cfb_data_ingest.schedule import default_schedule, season_game_ids
 
 from cfb_data_build import reshapers
-from cfb_data_build.coaches import team_coaches
+from cfb_data_build.coach_games import game_coaches
 from cfb_data_build.config import REGISTRY, DatasetSpec
 from cfb_data_build.io import conform_ids, dataset_stem, write_dataset
 from cfb_data_build.reshape import bind_games, flat_block_frame
@@ -353,10 +353,10 @@ def build_season(
         df = team_tendencies(df, _context_schedule(season, base))
     elif spec.tendencies == "coach":
         coaches = require_coaches(
-            team_coaches(season, schedule if schedule is not None else default_schedule()),
+            game_coaches(season, schedule if schedule is not None else default_schedule()),
             season,
         )
-        print(f"  coaches: {coaches.height} attributed team-seasons for {season}")
+        print(f"  coaches: {coaches.height} attributed team-games for {season}")
         df = coach_tendencies(df, coaches, _context_schedule(season, base))
     df = _resolve_team_names(df, season, schedule)
     if spec.dataset == "adv_defensive_players":

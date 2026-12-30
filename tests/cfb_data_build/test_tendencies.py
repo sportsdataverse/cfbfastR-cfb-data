@@ -10,6 +10,7 @@ import pytest
 from cfb_data_build import coaches as coaches_mod
 from cfb_data_build import tendencies as tend
 from cfb_data_build.build import build_careers, build_dataset_frame
+from cfb_data_build.coach_games import GAME_COACH_SCHEMA
 from cfb_data_build.config import PKG_FUNCTION, REGISTRY, TENDENCIES_ORDER
 from cfb_data_build.io import dataset_stem, write_dataset
 
@@ -58,10 +59,11 @@ def test_coach_attribution_and_careers(plays, tmp_path):
     coaches = pl.DataFrame(
         {
             "season": [2024, 2024],
+            "game_id": [GAME_A, GAME_A],
             "team_id": [194, 2006],
             "coach": ["Coach Home", "Coach Away"],
         },
-        schema=coaches_mod.TEAM_COACH_SCHEMA,
+        schema=GAME_COACH_SCHEMA,
     )
     c = tend.coach_tendencies(plays, coaches)
     assert (
@@ -789,11 +791,12 @@ def test_team_and_coach_tendencies_carry_game_context(three_games):
     )
     coaches = pl.DataFrame(
         {
-            "season": [2024, 2024],
-            "team_id": [194, 2006],
-            "coach": ["Coach Home", "Coach Away"],
+            "season": [2024] * 6,
+            "game_id": [g for g in (GAME_A, GAME_B, GAME_C) for _ in range(2)],
+            "team_id": [194, 2006] * 3,
+            "coach": ["Coach Home", "Coach Away"] * 3,
         },
-        schema=coaches_mod.TEAM_COACH_SCHEMA,
+        schema=GAME_COACH_SCHEMA,
     )
     c = tend.coach_tendencies(three_games, coaches, _schedule())
     home_c = c.filter(pl.col("coach") == "Coach Home").row(0, named=True)
@@ -805,6 +808,23 @@ def test_team_and_coach_tendencies_carry_game_context(three_games):
         "games_after_bye",
     ):
         assert home_c[k] == osu[k], k
+
+
+def test_a_season_that_changed_hands_has_a_row_per_coach(three_games):
+    """Each coach gets the games they coached, not the team's season."""
+    coaches = pl.DataFrame(
+        {
+            "season": [2024] * 3,
+            "game_id": [GAME_A, GAME_B, GAME_C],
+            "team_id": [194] * 3,
+            "coach": ["Fired Coach", "Fired Coach", "Interim Coach"],
+        },
+        schema=GAME_COACH_SCHEMA,
+    )
+    c = tend.coach_tendencies(three_games, coaches, _schedule())
+    team = tend.team_tendencies(three_games, _schedule()).filter(pl.col("pos_team") == 194)
+    assert dict(c.select("coach", "games").iter_rows()) == {"Fired Coach": 2, "Interim Coach": 1}
+    assert c["plays"].sum() == team["plays"].item() and c["def_plays"].sum() == team["def_plays"].item()
 
 
 def test_build_season_joins_the_season_schedule(tmp_path, monkeypatch):

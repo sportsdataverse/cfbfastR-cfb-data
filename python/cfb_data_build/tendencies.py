@@ -5,8 +5,9 @@
   third downs over expected, red-zone and scoring-opportunity efficiency,
   scripted vs non-scripted drives, fourth-down decisions against the bundled
   model, plus the ``def_*`` twin (what the defense allowed).
-* ``coach_tendencies`` -- the same row per (season, team, head coach), the
-  coach from :mod:`cfb_data_build.coaches` (team-season attribution).
+* ``coach_tendencies`` -- the same row per (season, team, head coach), each
+  coach from the games they coached (:mod:`cfb_data_build.coach_games`): a season
+  that changed hands has a row per coach.
 * ``coach_careers`` -- every written ``coach_tendencies`` season summed per
   coach with the rates recomputed (one season-less file).
 
@@ -175,12 +176,12 @@ def counted_plays(plays: pl.DataFrame) -> pl.DataFrame:
 
 
 def attach_coaches(plays: pl.DataFrame, coaches: pl.DataFrame) -> pl.DataFrame:
-    """``coach`` / ``def_coach`` on every play from ``(season, team_id, coach)`` rows.
+    """``coach`` / ``def_coach`` on every play from ``(season, game_id, team_id, coach)`` rows.
 
     A play is kept when EITHER side is attributed: an attributed offense keeps
     every snap it ran (also against an unattributed FCS opponent), and an
     attributed defense keeps every snap it faced, so a coach row equals the
-    team-season it was cut from. The other side's null key forms no row
+    team-games it was cut from. The other side's null key forms no row
     (:func:`coach_tendencies` drops it). Plays with neither side attributed go.
     """
     if plays.height == 0 or coaches.height == 0:
@@ -190,23 +191,28 @@ def attach_coaches(plays: pl.DataFrame, coaches: pl.DataFrame) -> pl.DataFrame:
             schema={**plays.schema, "coach": pl.Utf8, "def_coach": pl.Utf8}
         )
     lookup = coaches.select(
-        pl.col("season").cast(pl.Int64),
+        pl.col("game_id").cast(pl.Int64),
         pl.col("team_id").cast(pl.Int64),
         pl.col("coach").cast(pl.Utf8),
-    ).unique(subset=["season", "team_id"], keep="first")
+    )
     df = plays.with_columns(
-        pl.col("season").cast(pl.Int64),
+        pl.col("season", "game_id").cast(pl.Int64),
         pl.col("pos_team").cast(pl.Int64, strict=False),
         pl.col("def_pos_team").cast(pl.Int64, strict=False),
     )
-    assert df.schema["pos_team"] == lookup.schema["team_id"]
+    for side, key in (("pos_team", "team_id"), ("game_id", "game_id")):
+        assert df.schema[side] == lookup.schema[key], side
     df = df.join(
-        lookup.rename({"team_id": "pos_team"}), on=["season", "pos_team"], how="left"
+        lookup.rename({"team_id": "pos_team"}),
+        on=["game_id", "pos_team"],
+        how="left",
+        validate="m:1",
     )
     df = df.join(
         lookup.rename({"team_id": "def_pos_team", "coach": "def_coach"}),
-        on=["season", "def_pos_team"],
+        on=["game_id", "def_pos_team"],
         how="left",
+        validate="m:1",
     )
     return df.filter(pl.col("coach").is_not_null() | pl.col("def_coach").is_not_null())
 

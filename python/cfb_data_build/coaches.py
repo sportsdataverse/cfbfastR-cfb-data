@@ -1,7 +1,8 @@
 """Head coach per team-season for CFB: a vendored roster plus a CFBD refresh.
 
 No per-game coach source exists for college football the way the nflverse
-schedule provides one for the NFL, so attribution is per TEAM-SEASON:
+schedule provides one for the NFL, so CFBD's records are kept per TEAM-SEASON,
+and :mod:`cfb_data_build.coach_games` works out each game's coach from them:
 ``data/cfb_coach_seasons.csv`` (season, coach, school, conference, games,
 wins, losses, clean_attribution) names the head coach of each school-season;
 ``games`` is games coached (wins + losses, + ties where CFBD reports them) and

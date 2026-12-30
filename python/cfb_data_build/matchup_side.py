@@ -327,18 +327,18 @@ def team_side_inputs(
     Keyed by ``team`` in CFBD's spelling; the line builder maps it to the
     delivered spelling when it prefixes the columns per side.
     """
+    rated = talent.filter(pl.col("season") == season)
     out = (
-        teams.join(
-            talent.filter(pl.col("season") == season).select("team", "talent"),
-            on="team",
-            how="left",
-        )
+        teams.join(rated.select("team", "talent"), on="team", how="left")
         .join(head_coaches(coaches, season), on="team", how="left")
         # the service academies never appear in /talent; the source pinned them
-        # to 0 rather than leaving the only two FBS holes null
+        # to 0 rather than leaving the only two FBS holes null. Before 2015 /talent
+        # rates nobody, and a 0 would set them apart from everyone else
         .with_columns(
             talent=pl.when(
-                pl.col("talent").is_null() & pl.col("team").is_in(ACADEMIES_NO_TALENT)
+                pl.lit(rated.height > 0)
+                & pl.col("talent").is_null()
+                & pl.col("team").is_in(ACADEMIES_NO_TALENT)
             )
             .then(0.0)
             .otherwise(pl.col("talent"))

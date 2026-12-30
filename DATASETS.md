@@ -2036,7 +2036,10 @@ expected points model: `off_wepa` averages 2.26 to 2.53 in 2014 to 2025 and 2.94
 Per FBS-vs-FBS game (bowls dropped, CFP kept), the 268-column matchup line (stage 42). Files
 built before 2026-12-27 lack the 18 CFP semifinals of 2015 to 2023: CFBD's notes name them
 differently (2015 and 2016 not at all) and they were dropped as bowls. The
-column order is `cfb_data_build.matchup_line.LINE_COLUMNS`:
+column order is `cfb_data_build.matchup_line.LINE_COLUMNS`.
+
+The files start in 2004. SEASONS_NOTE
+
 
 | Column group | Columns |
 |---|---|

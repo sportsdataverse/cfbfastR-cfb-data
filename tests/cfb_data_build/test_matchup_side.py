@@ -171,6 +171,17 @@ def test_academies_score_zero_talent_when_absent(side: pl.DataFrame) -> None:
     assert side.filter(pl.col("team") == "Army")["talent"].item() > 0
 
 
+def test_nobody_has_talent_in_a_season_without_ratings() -> None:
+    """CFBD's /talent starts in 2015: the academies' 0 would read as the worst team of 2014."""
+    out = team_side_inputs(
+        2014,
+        talent=pl.read_parquet(FIX / "cfbd_talent_2025.parquet"),
+        teams=pl.read_parquet(FIX / "cfbd_teams_2025.parquet"),
+        coaches=pl.read_parquet(FIX / "cfbd_coaches_thru_2025.parquet"),
+    )
+    assert out.height > 100 and out["talent"].null_count() == out.height
+
+
 def test_weather_tidy_keeps_the_first_row_per_game_and_the_documented_dtypes() -> None:
     payload = [
         {"id": 1, "temperature": 70.5, "humidity": 40, "weatherCondition": "Clear"},

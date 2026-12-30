@@ -29,6 +29,7 @@ from __future__ import annotations
 import polars as pl
 
 from cfb_data_build.matchup_elo import (
+    CFP_FLOOR,
     UNNAMED_SEMIFINALS,
     consensus_lines,
     is_playoff,
@@ -191,14 +192,21 @@ def _column_dtype(col: str) -> pl.DataType:
 
 
 def game_type() -> pl.Expr:
-    """``regular`` / ``playoff`` (CFP by notes) / ``bowl`` over a CFBD games frame."""
+    """``regular`` / ``playoff`` (CFP by notes) / ``bowl`` over a CFBD games frame.
+
+    The BCS title games, "National Championship" in the notes too, are bowls.
+    """
     return (
         pl.when(
             pl.col("season_type").is_null() | (pl.col("season_type") != "postseason")
         )
         .then(pl.lit("regular"))
         .when(
-            is_playoff(pl.col("notes")) | pl.col("game_id").is_in(UNNAMED_SEMIFINALS)
+            (pl.col("season") >= CFP_FLOOR)
+            & (
+                is_playoff(pl.col("notes"))
+                | pl.col("game_id").is_in(UNNAMED_SEMIFINALS)
+            )
         )
         .then(pl.lit("playoff"))
         .otherwise(pl.lit("bowl"))

@@ -270,6 +270,8 @@ def is_playoff(notes: pl.Expr) -> pl.Expr:
     )
 
 
+#: first season with a playoff
+CFP_FLOOR = 2014
 #: the semifinals whose CFBD ``notes`` are null: Orange and Cotton 2015, Peach and Fiesta 2016
 UNNAMED_SEMIFINALS = (400852733, 400852732, 400876107, 400876108)
 

@@ -88,7 +88,8 @@ def build_season(season: int, like: pl.DataFrame, base: Path) -> list[str]:
     new = build_matchup_line_season(season)
     write_dataset(new, SPEC.dataset, season, SPEC.stem, base=base)
     means = {c: round(new[c].mean() or 0, 3) for c in RANGES}
-    print(f"{season}: {new.height} games, averages {means}")
+    kinds = dict(new["game_type"].value_counts(sort=True).iter_rows())
+    print(f"{season}: {new.height} games {kinds}, averages {means}")
     print(f"  share of games with a value: {coverage(new)}", flush=True)
     found = problems(new, like, season)
     for p in found:

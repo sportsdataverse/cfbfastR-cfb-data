@@ -73,7 +73,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
     # the sample stands in for both seasons; a duplicated slice proves the
     # load-time dedupe is on the production path
     monkeypatch.setattr(
-        matchup_build, "load_pbp", lambda season: pl.concat([sample, sample.head(50)])
+        matchup_build, "load_pbp", lambda season, games: pl.concat([sample, sample.head(50)])
     )
     monkeypatch.setattr(matchup_build, "side_input_frames", _side_frames)
     monkeypatch.setattr(
@@ -190,8 +190,8 @@ def test_fetch_cfbd_games_rejects_an_error_body(
 def test_builders_skip_seasons_below_the_pbp_floor(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The pbp release starts in 2014 and stage 42 reads the prior season: 2013 /
-    2014 must be skipped, not failed (they failed the 2014-and-earlier reprocess)."""
+    """The play-by-play starts in 2004 and stage 42 reads the prior season: 2003 /
+    2004 must be skipped, not failed."""
     from cfb_data_build.derived import build_derived
 
     def boom(*_a: object, **_k: object) -> pl.DataFrame:
@@ -199,10 +199,10 @@ def test_builders_skip_seasons_below_the_pbp_floor(
 
     monkeypatch.setattr(matchup_build, "build_matchup_features", boom)
     monkeypatch.setattr(matchup_build, "build_matchup_line_season", boom)
-    assert build_derived("matchup_features", 2013, 2013, dry_run=True) == []
-    assert build_derived("matchup_line", 2014, 2014, dry_run=True) == []
+    assert build_derived("matchup_features", 2003, 2003, dry_run=True) == []
+    assert build_derived("matchup_line", 2004, 2004, dry_run=True) == []
     out = capsys.readouterr().out
-    assert "cfb_matchup_features 2013: 0 rows, skipped" in out
-    assert "cfb_matchup_line 2014: 0 rows, skipped" in out
+    assert "cfb_matchup_features 2003: 0 rows, skipped" in out
+    assert "cfb_matchup_line 2004: 0 rows, skipped" in out
     # at the floor the real builder runs
     assert build_derived("matchup_line", 2015, 2015, dry_run=True) == [(2015, "AssertionError")]

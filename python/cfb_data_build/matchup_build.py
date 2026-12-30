@@ -8,7 +8,7 @@ first game has no current-season input and is null).
 matchup line (``build_matchup_line``).
 
 Inputs per season: the ``cfbfastR_cfb_pbp`` release (sdv-py
-``load_cfb_pbp_r``), CFBD ``/games`` for the season and the prior one
+``load_cfb_pbp_r``; ``espn_cfb_pbp`` before 2014, ``matchup_espn_pbp``), CFBD ``/games`` for the season and the prior one
 (pregame ELO, divisions, points -- ``schedules_unified.fetch_cfbd_games``),
 CFBD ``/lines``, and the stage-35 artifacts bundled at
 ``cfb_model_build/cfb_matchup/artifacts/``. The prior season's FULL-season
@@ -42,6 +42,7 @@ from cfb_data_build.matchup_features import (
     to_display_names,
 )
 from cfb_data_build.matchup_epa import with_gamelog_epa
+from cfb_data_build.matchup_espn_pbp import load_espn_plays
 from cfb_data_build.matchup_line import PACE_COLS, build_matchup_line
 from cfb_data_build.schedules_unified import fetch_cfbd_games
 from cfb_data_build.matchup_side import side_input_frames
@@ -52,6 +53,8 @@ ARTIFACTS = (
     / "cfb_matchup"
     / "artifacts"
 )
+#: first season of the ``cfbfastR_cfb_pbp`` release
+CFBFASTR_PBP_FLOOR = 2014
 CFBD_LINES = "https://api.collegefootballdata.com/lines"
 
 #: the columns the CFBD games payload contributes (``cfbd_games_elo_*`` shape)
@@ -183,13 +186,18 @@ def fetch_cfbd_lines(season: int, *, api_key: str | None = None) -> list[dict]:
     return payload
 
 
-def load_pbp(season: int) -> pl.DataFrame:
-    """The ``cfbfastR_cfb_pbp`` release for one season, deduped as the source dedupes it.
+def load_pbp(season: int, games: pl.DataFrame) -> pl.DataFrame:
+    """One season of plays in the ``cfbfastR_cfb_pbp`` release's columns, deduped as the source dedupes it.
+
+    That release starts in :data:`CFBFASTR_PBP_FLOOR`; before it the plays are this repo's own
+    (:mod:`cfb_data_build.matchup_espn_pbp`), named after ``games``, the season's CFBD schedule.
 
     The release carries ~10-20k duplicate play rows per season; every unit and
     every parity oracle sees the frame AFTER ``distinct(game_id, id_play,
     game_play_number)``, so the dedupe belongs at the load, not in each caller.
     """
+    if season < CFBFASTR_PBP_FLOOR:
+        return dedupe_plays(load_espn_plays(season, games))
     from sportsdataverse.cfb import load_cfb_pbp_r
 
     return dedupe_plays(load_cfb_pbp_r([season]))
@@ -305,7 +313,7 @@ def assert_schedule_names(
 def build_matchup_features(season: int, *, base: str = "cfb") -> pl.DataFrame:
     """Stage 41: one row per FBS team-game, features strictly prior to the game."""
     games = tidy_cfbd_games(fetch_cfbd_games(season))
-    plays = augmented_season(load_pbp(season))
+    plays = augmented_season(load_pbp(season, games))
     scoring = load_coefficients(ARTIFACTS / "scoring_opp_coef.json")
     teams = fbs_teams(games)
     feats = team_game_features(
@@ -350,7 +358,7 @@ def build_matchup_line_season(season: int, *, base: str = "cfb") -> pl.DataFrame
     games = tidy_cfbd_games(fetch_cfbd_games(season))
     prev_games = tidy_cfbd_games(fetch_cfbd_games(season - 1))
     lines = tidy_cfbd_lines(fetch_cfbd_lines(season))
-    pbp = load_pbp(season)
+    pbp = load_pbp(season, games)
     plays = augmented_season(pbp)
     scoring = load_coefficients(ARTIFACTS / "scoring_opp_coef.json")
     teams = fbs_teams(games)
@@ -361,7 +369,7 @@ def build_matchup_line_season(season: int, *, base: str = "cfb") -> pl.DataFrame
     feats = with_gamelog_epa(
         feats, to_display_names(games, "home_team", "away_team"), season
     )
-    prev_pbp = load_pbp(season - 1)
+    prev_pbp = load_pbp(season - 1, prev_games)
     prev_plays = augmented_season(prev_pbp)
     prev_feats = with_gamelog_epa(
         full_season_features(prev_plays, fbs_teams(prev_games)),

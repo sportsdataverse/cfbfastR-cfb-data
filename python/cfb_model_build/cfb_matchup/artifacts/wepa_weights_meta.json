@@ -11,5 +11,17 @@
   "adj_r2_holdout_2025": 0.20357194368131848,
   "sd_err_holdout_2025": 19.458418539718387,
   "holdout_n_games": 1459,
-  "scorer_parity": "adj_r2 / sd_err within 1e-6 of the source's evaluate_weights on 2025 for six weight vectors (tests/cfb_matchup/test_wepa_search.py)"
-}
+  "scorer_parity": "adj_r2 / sd_err within 1e-6 of the source's evaluate_weights on 2025 for six weight vectors (tests/cfb_matchup/test_wepa_search.py)",
+  "check_2005_2013": {
+    "date": "2026-12-30",
+    "plays": "espn_cfb_pbp through cfb_data_build.matchup_espn_pbp",
+    "n_games": 5774,
+    "fit": "four as-of means on home margin, each season scored on a fit of the other eight",
+    "rmse_wepa": 18.222,
+    "rmse_plain_epa": 18.092,
+    "squared_error_wepa_minus_epa": 4.72,
+    "season_clustered_se": 2.67,
+    "seasons_wepa_better": "2 of 9",
+    "reading": "the weights do not predict margins better than unweighted EPA on seasons they never saw"
+  }
+}

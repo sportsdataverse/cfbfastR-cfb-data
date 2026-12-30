@@ -21,6 +21,21 @@ Captured 2026-12-25.
 | 401013038 (2018) | called off at 7-0 |
 | 401207098 (2020), 401773541 (2025) | played; one side's points missing |
 
+## Closing lines, 2023 on (sportsdataverse-py issue 1612)
+
+Captured 2026-12-30.
+
+- `betting_released_late.parquet`: five rows of the released `betting_{season}.parquet`.
+- `betting_json_late.json`: the same games' banked odds, cut to the fields the line is picked from.
+
+| game | why |
+| --- | --- |
+| 401520361 (2023) | released at ESPN BET's current line, -17.5; it closed at -18.5 |
+| 401523986 (2023) | line from ESPN's summary, which stays as released |
+| 401628455 (2024) | ESPN BET's close beside its in-game line |
+| 401628483 (2024) | only ESPN's in-game line was banked |
+| 401778302 (2025) | DraftKings only |
+
 ## ESPN's own schedule (ACC-2026-0338)
 
 Captured 2026-12-30.

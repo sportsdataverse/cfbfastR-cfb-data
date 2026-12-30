@@ -151,7 +151,7 @@ The 2023 returner tables hold about half that season's returns. ESPN's 2023 play
 | [`cfb_team_portal`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/cfb_team_portal) | Transfers in and out between Division I teams, team per season | 2015 to current | — | `load_cfb_team_portal()` |
 | [`cfb_recruiting_proj`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/cfb_recruiting_proj) | Recruiting-based projections | 2016 to 2025 | `load_cfb_recruiting_proj()` | `load_cfb_recruiting_proj()` |
 | [`cfb_matchup_features`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/cfb_matchup_features) | Team per game, using only what was known before kickoff | 2014 to current | — | — |
-| [`cfb_matchup_line`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/cfb_matchup_line) | One row per FBS game for line modeling | 2015 to current | — | — |
+| [`cfb_matchup_line`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/cfb_matchup_line) | One row per FBS game for line modeling | 2004 to current | — | — |
 | [`cfb_crosswalk`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/cfb_crosswalk) | Team, schedule, player and roster ids matched across sources | 2004 to current | `load_cfb_schedule_crosswalk()`, `load_cfb_teams_crosswalk()`, `load_cfb_players_crosswalk()`, `load_cfb_rosters_crosswalk()` | `load_cfb_players_crosswalk()`, `load_cfb_rosters_crosswalk()`, `load_cfb_schedule_crosswalk()`, `load_cfb_teams_crosswalk()` |
 | [`cfb_model_artifacts`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/cfb_model_artifacts) | The fitted models and their manifest | all | — | — |
 

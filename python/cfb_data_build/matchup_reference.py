@@ -88,11 +88,14 @@ TEAM_ALIASES: dict[str, str] = {
 #: differs by more than punctuation (same source: the first build's report).
 MASCOT_ALIASES: dict[str, str] = {
     "appalachianstatemountaineers": "appstatemountaineers",
+    "connecticuthuskies": "uconnhuskies",
     "delawarefightinbluehens": "delawarebluehens",
     "floridainternationalgoldenpanthers": "floridainternationalpanthers",
+    "floridaintlgoldenpanthers": "floridainternationalpanthers",
     "louisianamonroewarhawks": "ulmonroewarhawks",
     "southernmississippigoldeneagles": "southernmissgoldeneagles",
     "umassminutemen": "massachusettsminutemen",
+    "utsanantonioroadrunners": "utsaroadrunners",
 }
 
 

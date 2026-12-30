@@ -5,9 +5,11 @@ Fetches games, play-by-play, and drives from the College Football Data API
 shape expected by calculate_box_score_from_frames().
 
 Environment:
-    CFB_DATA_API_KEY  — CFBD API bearer token (required for live fetch).
-                        Can be set in a .env file at the project root;
-                        uv run loads it automatically since uv 0.4.
+    CFBD_API_KEY  — CFBD API bearer token (required for live fetch), the name
+                    the workflows export. The older CFB_DATA_API_KEY and
+                    CFBD_DATA_API_KEY still work.
+                    Can be set in a .env file at the project root;
+                    uv run loads it automatically since uv 0.4.
 
 API notes:
     * The CFBD API returns camelCase field names (e.g. ``yardsGained``,
@@ -59,11 +61,15 @@ _DRIVE_KEY_MAP: dict[str, str] = {
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+#: ``CFBD_API_KEY`` is what CI and every other reader here use; the others are older names.
+_KEY_NAMES = ("CFBD_API_KEY", "CFB_DATA_API_KEY", "CFBD_DATA_API_KEY")
+
+
 def _api_key() -> str:
-    key = os.environ.get("CFB_DATA_API_KEY") or os.environ.get("CFBD_DATA_API_KEY")
+    key = next((os.environ[n] for n in _KEY_NAMES if os.environ.get(n)), None)
     if not key:
         raise EnvironmentError(
-            "CFB_DATA_API_KEY not set. "
+            "CFBD_API_KEY not set. "
             "Add it to your .env file or export it before running."
         )
     return key

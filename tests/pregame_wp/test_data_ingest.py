@@ -1,6 +1,6 @@
 """Tests for pregame_wp.data_ingest (Phase 6).
 
-Live tests are gated by CFB_DATA_API_KEY env var; they hit the real CFBD API
+Live tests are gated by the CFBD_API_KEY env var; they hit the real CFBD API
 and are skipped in offline CI.
 
 Notes on live test game:
@@ -19,8 +19,8 @@ import pytest
 
 pytestmark = pytest.mark.integration  # CFBD-network tests; deselected by default
 
-HAS_KEY = bool(os.environ.get("CFB_DATA_API_KEY"))
-skip_no_key = pytest.mark.skipif(not HAS_KEY, reason="CFB_DATA_API_KEY not set")
+HAS_KEY = bool(os.environ.get("CFBD_API_KEY") or os.environ.get("CFB_DATA_API_KEY"))
+skip_no_key = pytest.mark.skipif(not HAS_KEY, reason="CFBD_API_KEY not set")
 
 # Known game: 2019 CFP National Championship
 _LIVE_GAME_ID = "401135278"
@@ -179,7 +179,7 @@ def test_load_game_frames_missing_raises(tmp_path: pathlib.Path):
 
 
 # ---------------------------------------------------------------------------
-# Live integration tests (require CFB_DATA_API_KEY)
+# Live integration tests (require CFBD_API_KEY)
 # ---------------------------------------------------------------------------
 
 @skip_no_key

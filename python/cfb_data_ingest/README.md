@@ -38,9 +38,9 @@ needed for either request.
 `fetch_final()` is fail-soft per game — a missing or non-200 response is
 counted in the `missing` total and does not abort the batch.
 
-## `CFB_DATA_API_KEY` — not used by cfb_data_ingest
+## `CFBD_API_KEY` — not used by cfb_data_ingest
 
-`CFB_DATA_API_KEY` is **not** read by this module. The key is only required by
-`pregame_wp`'s separate CFBD ingest (`pregame_wp.data_ingest`), which hits
+`CFBD_API_KEY` is **not** read by this module. The key is for `cfb_data_build`'s
+CFBD readers and `pregame_wp`'s separate CFBD ingest (`pregame_wp.data_ingest`), which hits
 `api.collegefootballdata.com` directly for plays and drives data. Obtain a free
 token at <https://collegefootballdata.com/key> if you need that surface.

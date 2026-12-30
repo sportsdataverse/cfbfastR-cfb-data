@@ -294,7 +294,7 @@ def main(argv=None) -> int:
     elif args.cmd == "loso":
         import polars as pl
 
-        from .validate import loso_cv
+        from .validate import loso_cv, write_ep_oofs
 
         df = add_winner(pl.read_parquet(args.pbp))
         res = loso_cv(df, args.model, ep_feature_set=args.ep_features)
@@ -303,7 +303,10 @@ def main(argv=None) -> int:
             for k, v in res["pooled"].items()
         )
         print(f"LOSO {args.model} POOLED: {pooled}")
-        if args.oof_out and res["oof"].height:
+        if args.oof_out and args.model == "ep" and res["oof"].height:
+            for path in write_ep_oofs(res, args.oof_out):
+                print(f"wrote out-of-fold predictions -> {path}")
+        elif args.oof_out and res["oof"].height:
             Path(args.oof_out).parent.mkdir(parents=True, exist_ok=True)
             res["oof"].write_parquet(args.oof_out)
             print(f"wrote out-of-fold predictions -> {args.oof_out}")

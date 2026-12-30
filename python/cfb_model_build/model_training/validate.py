@@ -76,6 +76,8 @@ def loso_cv(df: pl.DataFrame, model_type: str, log=print, *, ep_feature_set: str
 
     Returns:
         ``{"model": str, "pooled": {...}, "per_season": [...], "oof": pl.DataFrame}``.
+        EP adds ``"class_oof"``: ``season``, ``y`` and the seven class probabilities
+        ``p0`` .. ``p6`` from the same folds, row for row with ``"oof"``.
         Pooled keys: EP ``mlogloss``/``accuracy``/``ep_cal_mae``; WP
         ``logloss``/``brier``/``auc``/``weighted_cal_err``.
     """
@@ -100,6 +102,7 @@ def loso_cv(df: pl.DataFrame, model_type: str, log=print, *, ep_feature_set: str
     seasons = sorted(df["season"].unique().to_list())
     per_season: list[dict] = []
     frames: list[pl.DataFrame] = []
+    class_frames: list[pl.DataFrame] = []
 
     for s in seasons:
         tr = df.filter(pl.col("season") != s)
@@ -119,6 +122,9 @@ def loso_cv(df: pl.DataFrame, model_type: str, log=print, *, ep_feature_set: str
             }
             frames.append(
                 pl.DataFrame({"season": np.full(len(y), s), "y": y, "ep_pred": ep_pred, "realized": scores[y]})
+            )
+            class_frames.append(
+                pl.DataFrame({"season": np.full(len(y), s), "y": y, **{f"p{k}": P[:, k] for k in range(7)}})
             )
         elif model_type == "wp":
             m = train_wp(tr, variant="spread", stage=2)
@@ -225,4 +231,33 @@ def loso_cv(df: pl.DataFrame, model_type: str, log=print, *, ep_feature_set: str
         y = oof[_y_col].to_numpy().astype(int)
         p = oof[_pred_col].to_numpy()
         pooled = {"logloss": _bin_logloss(y, p), "brier": float(np.mean((p - y) ** 2)), "auc": _auc(y, p)}
-    return {"model": model_type, "pooled": pooled, "per_season": per_season, "oof": oof}
+    res = {"model": model_type, "pooled": pooled, "per_season": per_season, "oof": oof}
+    if class_frames:
+        res["class_oof"] = pl.concat(class_frames)
+    return res
+
+
+def write_ep_oofs(res: dict, out) -> list:
+    """Write EP's two out-of-fold files from one :func:`loso_cv` result.
+
+    The report's calibration number reads ``ep_pred`` and its seven-class numbers read
+    ``p0`` .. ``p6``. Two runs used to write the two files, so the report could describe two
+    different fits.
+
+    Args:
+        res: what ``loso_cv(df, "ep")`` returned.
+        out: path of the scalar file, e.g. ``artifacts/loso_ep_oof.parquet``.
+
+    Returns:
+        The two paths: ``out``, then ``loso_ep_class_oof.parquet`` beside it (``_oof`` in the
+        name of ``out`` becomes ``_class_oof``).
+    """
+    from pathlib import Path
+
+    out = Path(out)
+    stem = out.stem.removesuffix("_oof")
+    class_out = out.with_name(f"{stem}_class_oof{out.suffix}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    res["oof"].write_parquet(out)
+    res["class_oof"].write_parquet(class_out)
+    return [out, class_out]

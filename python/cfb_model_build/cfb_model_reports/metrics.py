@@ -130,11 +130,12 @@ def ep_class_metrics(class_oof_parquet, ep_oof_parquet=None) -> dict:
         class_oof_parquet: parquet with ``y`` (next-score class 0-6) and the
             per-class probabilities ``p0`` .. ``p6``.
         ep_oof_parquet: optional ``loso_ep_oof.parquet``; when given, its ``season`` and
-            ``y`` rows must line up with the class OOF (same corpus, same order).
+            ``y`` rows must line up with the class OOF (same corpus, same order), and its
+            ``ep_pred`` must be the expected value of the class probabilities (same fit).
 
     Returns:
         Dict: ``mlogloss_pooled``, ``accuracy_pooled`` — or ``{}`` when a column is
-        missing or the rows do not line up with ``ep_oof_parquet``.
+        missing, the rows do not line up with ``ep_oof_parquet``, or it is another fit's.
     """
     import numpy as np
     import polars as pl
@@ -143,12 +144,19 @@ def ep_class_metrics(class_oof_parquet, ep_oof_parquet=None) -> dict:
     if any(c not in df.columns for c in ("season", "y", *(f"p{i}" for i in range(7)))):
         return {}
     if ep_oof_parquet is not None:
-        ep = pl.read_parquet(ep_oof_parquet, columns=["season", "y"])
+        ep = pl.read_parquet(ep_oof_parquet)
         for c in ("season", "y"):
             if not np.array_equal(ep[c].to_numpy().astype(int), df[c].to_numpy().astype(int)):
                 return {}
     y = df["y"].to_numpy().astype(int)
     prob = df.select([f"p{i}" for i in range(7)]).to_numpy().astype(float)
+    if ep_oof_parquet is not None and "ep_pred" in ep.columns:
+        from cfb_model_build.model_training.constants import EP_CLASS_TO_SCORE
+
+        ev = prob @ np.array([EP_CLASS_TO_SCORE[c] for c in range(7)], float)
+        # The tolerance is for the float32 probabilities; two fits differ by far more.
+        if np.abs(ev - ep["ep_pred"].to_numpy()).max(initial=0.0) > 1e-4:
+            return {}
     p_true = np.clip(prob[np.arange(len(y)), y], 1e-15, 1.0)
     return {
         "mlogloss_pooled": round(float(-np.mean(np.log(p_true))), 4),

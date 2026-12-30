@@ -19,6 +19,7 @@ from cfb_model_build.cfb_model_reports.metrics import (
     rb_eval_metrics,
     wp_loso_metrics,
 )
+from cfb_model_build.model_training.constants import EP_CLASS_TO_SCORE
 
 
 def test_provenance_from_card_tolerates_missing():
@@ -170,6 +171,20 @@ def test_ep_class_metrics_requires_aligned_rows_and_columns(tmp_path):
     assert ep_class_metrics(lp, ep) == {}  # labels differ
     _ep_class_frame().drop("p6").write_parquet(lp)
     assert ep_class_metrics(lp) == {}  # missing a class column
+
+
+def test_ep_class_metrics_refuses_another_fit(tmp_path):
+    """The class file must be the fit the EP file came from: ep_pred is its expected value."""
+    lp = tmp_path / "loso_ep_class_oof.parquet"
+    ep = tmp_path / "loso_ep_oof.parquet"
+    cls = _ep_class_frame()
+    cls.write_parquet(lp)
+    ev = sum(cls[f"p{c}"] * EP_CLASS_TO_SCORE[c] for c in range(7))
+    same = cls.select("season", "y").with_columns(ep_pred=ev)
+    same.write_parquet(ep)
+    assert ep_class_metrics(lp, ep) == ep_class_metrics(lp)
+    same.with_columns(pl.col("ep_pred") + 0.01).write_parquet(ep)
+    assert ep_class_metrics(lp, ep) == {}
 
 
 def test_pts_r2(tmp_path):

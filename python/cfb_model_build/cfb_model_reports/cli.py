@@ -11,6 +11,7 @@ from .metrics import (
     binary_loso_metrics,
     ep_class_metrics,
     ep_loso_metrics,
+    fd_gate_metrics,
     provenance_from_card,
     pts_r2,
     qbr_loso_metrics,
@@ -176,7 +177,13 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
             metrics["importance_top"] = ", ".join(f"{k}:{v}" for k, v in imp.items())
         except Exception as e:  # noqa: BLE001
             notes.append(f"feature importance unavailable: {e}")
-        metrics["first_down_cal_mae"] = 0.005
+        gate = fd_gate_metrics(m.model_path)
+        metrics.update(gate)
+        if not gate:
+            notes.append(
+                "No gate record (beside the model or in models/fourth_down/) names this booster's sha256, "
+                "so no held-out calibration number is reported for it."
+            )
         if make_figs:
             figs = figmod.build_fd_figures(
                 m.model_path, _art(args, "pbp_full.parquet"), fig_dir, out

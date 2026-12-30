@@ -1,6 +1,10 @@
 """Metric runners for model reports — provenance extraction, classification metrics, importance."""
 from __future__ import annotations
 
+import hashlib
+import json
+from pathlib import Path
+
 
 def provenance_from_card(card: dict) -> dict:
     """Extract provenance fields from a model card, tolerating missing keys.
@@ -358,3 +362,49 @@ def rb_eval_metrics(loso_parquet) -> dict:
         "weighted_cal_error": round(float(weighted_cal_error(tbl)), 4),
         "n": int(cv.height),
     }
+
+
+FD_RECORDS = Path(__file__).resolve().parents[3] / "models" / "fourth_down"
+
+
+def fd_gate_metrics(model_path, records: Path | str = FD_RECORDS) -> dict:
+    """Held-out numbers of the fourth-down gate record that scored exactly this booster.
+
+    A gate record names the booster it scored by sha256 (``candidate_sha256``). A booster no record
+    names gets no number: one gated on other plays, or never gated, must not borrow another's.
+
+    Args:
+        model_path: ``fd_model.ubj`` path.
+        records: Folder of ``*.gate.json`` records (the committed ``models/fourth_down/``), read
+            after the record beside the model.
+
+    Returns:
+        Dict: ``holdout_first_down_cal_err``, ``holdout_first_down_brier``, ``holdout_n_plays``,
+        ``holdout_n_games``, ``gate_record``; ``{}`` when the model is missing or no record names it.
+
+    Example:
+        Quick start::
+
+            fd_gate_metrics("artifacts/fd_model.ubj")
+    """
+    mp = Path(model_path)
+    if not mp.is_file():
+        return {}
+    sha = hashlib.sha256(mp.read_bytes()).hexdigest()
+    # rebuild_gate.py `gate` writes its record beside the candidate, as arm "candidate"; the
+    # committed refit records name the winning arm in "chosen".
+    for path in [mp.with_suffix(".gate.json"), *sorted(Path(records).glob("*.gate.json"))]:
+        if not path.is_file():
+            continue
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        arm = (rec.get("arms") or {}).get(rec.get("chosen") or "candidate")
+        if rec.get("candidate_sha256") != sha or not arm:
+            continue
+        return {
+            "holdout_first_down_cal_err": round(arm["cal_err"], 4),
+            "holdout_first_down_brier": round(arm["brier"], 4),
+            "holdout_n_plays": rec["n_plays"],
+            "holdout_n_games": rec["n_games"],
+            "gate_record": path.name,
+        }
+    return {}

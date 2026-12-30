@@ -1,13 +1,18 @@
 """Tests for cfb_model_reports.metrics — pure + hermetic."""
+import hashlib
+import json
+
 import numpy as np
 import polars as pl
 import pytest
 
 from cfb_model_build.cfb_model_reports.metrics import (
+    FD_RECORDS,
     binary_loso_metrics,
     compute_classification_metrics,
     ep_class_metrics,
     ep_loso_metrics,
+    fd_gate_metrics,
     provenance_from_card,
     pts_r2,
     qbr_loso_metrics,
@@ -220,3 +225,37 @@ def test_qbr_loso_metrics(tmp_path):
     assert m["rmse"] > 0 and m["mae"] > 0
     assert 0.9 < m["r2"] <= 1.0
     assert 0.9 < m["corr"] <= 1.0
+
+
+def _fd_record(folder, name, booster_bytes, **changes):
+    """The committed R3 record, re-pointed at ``booster_bytes``."""
+    rec = json.loads((FD_RECORDS / "fd_refit_r3.gate.json").read_text())
+    rec |= {"candidate_sha256": hashlib.sha256(booster_bytes).hexdigest(), **changes}
+    (folder / name).write_text(json.dumps(rec))
+    return rec
+
+
+def test_fd_gate_metrics_reads_only_the_record_that_scored_this_booster(tmp_path):
+    """The number belongs to the exact bytes: another booster gets none, not a fixed 0.005."""
+    model = tmp_path / "fd_model.ubj"
+    assert fd_gate_metrics(model) == {}  # no model
+    model.write_bytes(b"booster")
+    assert fd_gate_metrics(model) == {}  # the committed records name other boosters
+    records = tmp_path / "records"
+    records.mkdir()
+    rec = _fd_record(records, "fd_refit_r3.gate.json", b"booster")
+    m = fd_gate_metrics(model, records)
+    assert m["holdout_first_down_cal_err"] == round(rec["arms"]["R3"]["cal_err"], 4) == 0.0144
+    assert (m["holdout_n_plays"], m["holdout_n_games"]) == (25326, 824)
+    assert m["gate_record"] == "fd_refit_r3.gate.json"
+
+
+def test_fd_gate_metrics_prefers_the_publish_gate_record_beside_the_model(tmp_path):
+    """`rebuild_gate.py gate` writes <stem>.gate.json with a "candidate" arm; a refused one has no arms."""
+    model = tmp_path / "fd_model.ubj"
+    model.write_bytes(b"new")
+    arm = {"brier": 0.2, "cal_err": 0.01, "mean_p": 0.4}
+    _fd_record(tmp_path, "fd_model.gate.json", b"new", chosen=None, arms={"candidate": arm, "live": {}})
+    assert fd_gate_metrics(model)["holdout_first_down_cal_err"] == 0.01
+    _fd_record(tmp_path, "fd_model.gate.json", b"new", chosen=None, arms=None)
+    assert fd_gate_metrics(model) == {}

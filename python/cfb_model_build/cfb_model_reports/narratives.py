@@ -449,9 +449,10 @@ NARRATIVES: dict[str, ModelNarrative] = {
         discussion=(
             "Calibration is evaluated by collapsing the 76-class gain distribution into "
             "**P(first down)** (sum of class probabilities for gains &ge; distance-to-go) and "
-            "comparing to the empirical first-down rate. On the 2.2M-play corpus the "
-            "**first-down calibration MAE is 0.005** — the predicted conversion probabilities "
-            "are almost exactly right. The report renders two figures: the first-down "
+            "comparing to the empirical first-down rate. On 25,326 held-out third and fourth downs "
+            "from 824 games of the 2026 regular season, the booster in the bundle has a "
+            "**first-down calibration error of 0.0144** and a Brier score of 0.2055 "
+            "(`models/fourth_down/fd_refit_r3.gate.json`). The report renders two figures: the first-down "
             "calibration scatter and the feature-importance bar chart (where `era` ranks 4th)."
         ),
         limitations=(

@@ -357,6 +357,10 @@ def build_season(
             season,
         )
         print(f"  coaches: {coaches.height} attributed team-games for {season}")
+        if df.height:
+            unnamed = set(df["game_id"].cast(pl.Int64)) - set(coaches["game_id"])
+            if unnamed:
+                print(f"  coaches {season}: plays of {len(unnamed)} game(s) have no known coach: {sorted(unnamed)[:10]}")
         df = coach_tendencies(df, coaches, _context_schedule(season, base))
     df = _resolve_team_names(df, season, schedule)
     if spec.dataset == "adv_defensive_players":

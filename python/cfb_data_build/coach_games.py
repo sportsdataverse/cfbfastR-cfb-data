@@ -161,6 +161,8 @@ def assign_games(
     before and the season after.
     """
     n = len(results)
+    if n == 0:
+        return []
     records: list[Record | None] = [c["record"] for c in coaches]
     counted = sum(sum(r) for r in records if r is not None) + results.count("T")
     if len(coaches) == 1:
@@ -202,7 +204,10 @@ def game_coaches(
     roster: pl.DataFrame | None = None,
     runs: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
-    """``(season, game_id, team_id, coach)``: one row per team-game whose head coach is known."""
+    """``(season, game_id, team_id, coach)``: one row per team-game whose head coach is known.
+
+    Games not finished yet are in it, so a build during a game, or before the first, keeps its plays.
+    """
     season = int(season)
     roster = load_coach_seasons() if roster is None else roster
     runs = load_coach_runs() if runs is None else runs
@@ -236,20 +241,26 @@ def game_coaches(
             for p in people
         ]
         # ESPN lists some games under two ids (Wisconsin's 2012 title game): one day, one game
-        days = played.unique("date", keep="first", maintain_order=True)
-        who = assign_games(days["result"].to_list(), coaches, live=live or played.height < games.height)
-        names = [people[w]["coach"] if w is not None else None for w in who]
+        days = games.sort("date", ~pl.col("played")).unique("date", keep="first", maintain_order=True)
+        results_so_far = days.filter("played")["result"].to_list()
+        who = assign_games(results_so_far, coaches, live=live or played.height < games.height)
+        # a game not finished is the coach's CFBD has listed and not counted one for, else the last one's
+        new = [i for i, p in enumerate(people) if not p["games"] and i not in who]
+        upcoming = new[0] if len(new) == 1 else who[-1] if who else None
+        placed = iter(who)
+        turns = [next(placed) if done else upcoming for done in days["played"]]
+        names = [people[w]["coach"] if w is not None else None for w in turns]
         for r in runs.filter((pl.col("season") == season) & (pl.col("school") == school)).iter_rows(named=True):
             names = [
                 r["coach"] if r["first_date"] <= day <= r["last_date"] else name
                 for name, day in zip(names, days["date"], strict=True)
             ]
         on_day = dict(zip(days["date"], names, strict=True))
-        known = [on_day[day] for day in played["date"]]
+        known = [on_day[day] for day in games["date"]]
         unknown += known.count(None)
         rows += [
             (season, game, team_id, name)
-            for game, name in zip(played["game_id"], known, strict=True)
+            for game, name in zip(games["game_id"], known, strict=True)
             if name is not None
         ]
     if unknown:

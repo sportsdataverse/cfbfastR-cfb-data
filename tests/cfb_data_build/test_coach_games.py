@@ -101,6 +101,39 @@ def test_the_newest_season_is_read_as_still_being_played():
     assert cg.game_coaches(2026, SCHEDULE, later, NO_RUNS).height < 14
 
 
+def _until(tmp_path, last: str) -> Path:
+    """The schedule as it stood after ``last``: every later game is listed and not finished."""
+    path = tmp_path / "schedule.parquet"
+    done = pl.col("status_type_completed") & (pl.col("date").str.slice(0, 10) <= last)
+    pl.read_parquet(SCHEDULE).with_columns(
+        status_type_completed=done,
+        status_type_name=pl.when(done).then("status_type_name").otherwise(pl.lit("STATUS_SCHEDULED")),
+    ).write_parquet(path)
+    return path
+
+
+def test_games_not_finished_keep_the_coach_who_has_the_team(tmp_path):
+    sole = _roster(2026, ("UTSA", "Jeff Traylor", 0, 0))
+    pair = _roster(2026, ("UTSA", "Jeff Traylor", 0, 0), ("UTSA", "Jess Loepp", 0, 0))
+    before = _until(tmp_path, "2026-08-01")
+    named = cg.game_coaches(2026, before, sole, NO_RUNS)
+    assert named.height == 14 and named["coach"].unique().to_list() == ["Jeff Traylor"]
+    # two coaches and no result yet: nobody is guessed
+    assert cg.game_coaches(2026, before, pair, NO_RUNS).height == 0
+    # the bowl is under way: it is the interim's, listed with no game yet
+    during = _until(tmp_path, "2026-12-06")
+    order = cg.team_results(during, 2026).filter(pl.col("team_id") == 2636)
+    assert order["played"].to_list() == [True] * 13 + [False]
+    left = _roster(2026, ("UTSA", "Jeff Traylor", 11, 2), ("UTSA", "Jess Loepp", 0, 0))
+    # and so it is once he has a game: he coached the last finished one
+    began = _roster(2026, ("UTSA", "Jeff Traylor", 10, 2), ("UTSA", "Jess Loepp", 1, 0))
+    for roster, first in ((left, 13), (began, 12)):
+        held = pl.concat([_roster(2025, ("UTSA", "Jeff Traylor", 7, 6)), roster])
+        named = cg.game_coaches(2026, during, held, NO_RUNS)
+        who = order.join(named, on=["game_id", "team_id"], how="left", maintain_order="left")["coach"]
+        assert who.to_list() == ["Jeff Traylor"] * first + ["Jess Loepp"] * (14 - first)
+
+
 def test_a_new_coach_who_stays_keeps_a_season_one_game_past_the_record():
     # Iowa State 2009: 7-6 on the field, 7-5 at CFBD, and Paul Rhoads came back in 2010
     assert _coaches(2009, 66, NO_RUNS) == [("Paul Rhoads", 13)]

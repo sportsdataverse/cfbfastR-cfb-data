@@ -404,6 +404,13 @@ def _special_teams(season: int, released: Path) -> tuple[pl.DataFrame, list[str]
     return new, special_teams_problems(old, new, plays)
 
 
+def unlisted_games(plays: pl.DataFrame, master: pl.DataFrame) -> list[str]:
+    """Released games the schedule lacks: no coach can be given them, so their plays would leave the table."""
+    ids = plays.select(pl.col("game_id").cast(pl.Int64)).unique()
+    gone = ids.join(master.select(pl.col("game_id").cast(pl.Int64)), on="game_id", how="anti")["game_id"].sort().to_list()
+    return [f"{len(gone)} released games are not in the schedule master: {gone[:5]}"] if gone else []
+
+
 def _coaches(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
     def read(d: str, stem: str) -> pl.DataFrame:
         return pl.read_parquet(_path(released, d, stem, season))
@@ -428,7 +435,7 @@ def _coaches(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
     )
     old = read("coach_tendencies", "coach_tendencies")
     teams = read("team_tendencies", "team_tendencies")
-    return new, coach_problems(old, new, teams, named)
+    return new, [*unlisted_games(plays, pl.read_parquet(master, columns=["game_id"])), *coach_problems(old, new, teams, named)]
 
 
 #: dataset -> its rebuild: the new table and what the fix does not explain.

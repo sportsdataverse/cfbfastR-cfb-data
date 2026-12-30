@@ -1,7 +1,7 @@
 """The older plays in the R release's columns, on real games both releases have.
 
 ``fixtures/matchup/espn_as_cfbfastr_*``: two games of 2015 as ``espn_cfb_pbp`` and
-``cfbfastR_cfb_pbp`` have them, and one of 2010, which only the first has.
+``cfbfastR_cfb_pbp`` have them, one of 2010, which only the first has, and three drives of 2004 to 2011.
 """
 
 from __future__ import annotations
@@ -75,6 +75,16 @@ def test_an_older_drive_has_its_points(adapted):
     scored = dict(old.select("drive_result", "new_drive_pts").unique().iter_rows())
     assert scored["RUSHING TD"] == scored["PASSING TD"] == 7 and scored["FG GOOD"] == 3 and scored["PUNT"] == 0
     assert old.select(pl.col("pos_team_timeouts", "def_pos_team_timeouts").is_between(0, 3).all()).row(0) == (True, True)
+
+
+def test_a_score_counts_when_the_drives_label_misses_it():
+    """Three real drives: 2004's own word for a field goal, one that ended a half, and one with no result."""
+    drives = pl.read_parquet(FIX / "espn_as_cfbfastr_drives.parquet")
+    games = drives.select("game_id", home_id="homeTeamId", away_id="awayTeamId").unique().with_columns(
+        start_date=pl.lit("2004-09-04T23:00Z"), home_team=pl.lit("Home"), away_team=pl.lit("Away")
+    )
+    points = as_cfbfastr_plays(drives, games).group_by("drive_result").agg(pl.col("new_drive_pts").unique())
+    assert dict(points.iter_rows()) == {"MADE FG": [3], "END OF HALF": [3], "NOT PROVIDED": [7]}
 
 
 def test_the_season_picks_the_release(monkeypatch):

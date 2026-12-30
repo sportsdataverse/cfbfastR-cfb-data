@@ -426,3 +426,9 @@ def test_the_workflow_downloads_every_table_the_build_reads():
     tags = {s.tag for s in F.SPECS.values()}
     tags |= {"espn_cfb_player_box", "espn_cfb_adv_team", "espn_cfb_pbp", "espn_cfb_team_tendencies"}
     assert [t for t in sorted(tags) if t not in text] == []
+
+
+def test_a_released_game_the_schedule_lacks_stops_the_coach_rebuild():
+    plays = pl.DataFrame({"game_id": [1, 1, 2, 3]})
+    assert F.unlisted_games(plays, pl.DataFrame({"game_id": ["1", "2", "3", "4"]})) == []
+    assert F.unlisted_games(plays, pl.DataFrame({"game_id": [1, 3]})) == ["1 released games are not in the schedule master: [2]"]

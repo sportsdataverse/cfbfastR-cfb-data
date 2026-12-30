@@ -21,6 +21,15 @@ Captured 2026-12-25.
 | 401013038 (2018) | called off at 7-0 |
 | 401207098 (2020), 401773541 (2025) | played; one side's points missing |
 
+## ESPN's own schedule (ACC-2026-0338)
+
+Captured 2026-12-30.
+
+- `espn_schedules_released.parquet`: eight rows of the released `cfb_schedule_{season}.parquet` (tag
+  `espn_cfb_schedules`): two canceled and two postponed games of 2020, three finals, and 401013038 of 2018.
+- `espn_called_off.json`: the header and game info of 401235433 (canceled) and 401013038 (called off at 7-0)
+  from cfbfastR-cfb-raw `cfb/json/final`.
+
 ## Coach seasons (ACC-2026-0575)
 
 The first 80 columns of Alabama, Arizona and Toledo in 2011, captured 2026-12-30.

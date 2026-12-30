@@ -13,6 +13,10 @@ reshape_schedule_row <- function(g) {
     if (length(m)) m[[1]] else NULL
   }
   home <- side("home"); away <- side("away")
+  status <- comp$status$type$name %||% NA_character_
+  score <- function(team) suppressWarnings(as.integer(team$score %||% NA))
+  # ESPN fills a game nobody played with 0-0; one called off at 7-0 keeps its points
+  unplayed <- status %in% c("STATUS_CANCELED", "STATUS_POSTPONED") && isTRUE(score(home) == 0L) && isTRUE(score(away) == 0L)
   data.frame(
     game_id                = as.integer(g$id),
     season                 = as.integer(g$season),
@@ -27,13 +31,13 @@ reshape_schedule_row <- function(g) {
     away_team              = away$team$displayName %||% NA_character_,
     home_abbreviation      = home$team$abbreviation %||% NA_character_,
     away_abbreviation      = away$team$abbreviation %||% NA_character_,
-    home_score             = suppressWarnings(as.integer(home$score %||% NA)),
-    away_score             = suppressWarnings(as.integer(away$score %||% NA)),
+    home_score             = if (unplayed) NA_integer_ else score(home),
+    away_score             = if (unplayed) NA_integer_ else score(away),
     home_winner            = isTRUE(home$winner),
     away_winner            = isTRUE(away$winner),
     venue                  = g$gameInfo$venue$fullName %||% NA_character_,
     attendance             = suppressWarnings(as.integer(g$gameInfo$attendance %||% NA)),
-    status                 = comp$status$type$name %||% NA_character_,
+    status                 = status,
     stringsAsFactors = FALSE
   )
 }

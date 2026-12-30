@@ -11,6 +11,8 @@ from .metrics import (
     binary_loso_metrics,
     ep_class_metrics,
     ep_loso_metrics,
+    fd_gate_metrics,
+    panel_calibration_note,
     provenance_from_card,
     pts_r2,
     qbr_loso_metrics,
@@ -75,24 +77,27 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         if oof.exists():
             metrics.update(ep_loso_metrics(oof))
             class_oof = _art(args, "loso_ep_class_oof.parquet")
+            same_fit = False
             if class_oof.exists():
                 cm = ep_class_metrics(class_oof, oof)
+                same_fit = bool(cm)
                 if cm:
                     metrics.update(cm)
                 else:
                     notes.append(
-                        "loso_ep_class_oof.parquet lacks y/p0..p6 or its (season, y) rows do not "
-                        "line up with loso_ep_oof.parquet; pooled mlogloss/accuracy omitted."
+                        "loso_ep_class_oof.parquet lacks y/p0..p6 or is not from the same fit as "
+                        "loso_ep_oof.parquet; its pooled mlogloss, accuracy and calibration figure "
+                        "are left out. `model_training loso --model ep --oof-out` writes both files."
                     )
             if make_figs:
                 # The signature 7-class faceted calibration (cfbscrapR 02-EPA-Model.R)
                 # needs per-class softprob, persisted in loso_ep_class_oof.parquet.
-                if class_oof.exists():
+                if same_fit:
                     cal_figures += figmod.build_ep_class_calibration(class_oof, fig_dir, out)
-                else:
+                elif not class_oof.exists():
                     notes.append(
                         "7-class EP calibration figure requires loso_ep_class_oof.parquet "
-                        "(run `python -m cfb_model_build.model_training.loso_oof_extra --targets ep`)."
+                        "(`model_training loso --model ep --oof-out` writes it)."
                     )
                 # Scalar EP-vs-realized calibration (kept as a secondary view).
                 cal_figures += figmod.build_ep_calibration(oof, fig_dir, out)
@@ -176,7 +181,13 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
             metrics["importance_top"] = ", ".join(f"{k}:{v}" for k, v in imp.items())
         except Exception as e:  # noqa: BLE001
             notes.append(f"feature importance unavailable: {e}")
-        metrics["first_down_cal_mae"] = 0.005
+        gate = fd_gate_metrics(m.model_path)
+        metrics.update(gate)
+        if not gate:
+            notes.append(
+                "No gate record (beside the model or in models/fourth_down/) names this booster's sha256, "
+                "so no held-out calibration number is reported for it."
+            )
         if make_figs:
             figs = figmod.build_fd_figures(
                 m.model_path, _art(args, "pbp_full.parquet"), fig_dir, out
@@ -249,6 +260,11 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
 
     narr = NARRATIVES.get(mt)
     all_figs = figures + cal_figures + imp_figures
+    # EP's seven panels are seven outcomes of one play, so pooling them says nothing.
+    panel_note = ""
+    if mt in ("wp_spread", "wp_naive", "xpass") and cal_figures:
+        panel_note = panel_calibration_note((out / cal_figures[0]).with_suffix(".csv"))
+
     return ModelReport(
         model_type=mt,
         title=_TITLES.get(mt, mt),
@@ -264,17 +280,36 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         model=narr.model if narr else "",
         importance=narr.importance if narr else "",
         calibration_figures=cal_figures,
+        calibration_caption=panel_note,
         importance_figures=imp_figures,
         run_id=prov.get("run_id") or "",
     )
 
 
+def _refuse_two_retrains(models) -> None:
+    """Raise when two trained files would write one report.
+
+    A folder holding more than one retrain is searched in full, so the last copy in sort order used
+    to win, with the other's figures. The publisher refuses the same folder.
+    """
+    seen: dict[str, Path] = {}
+    for m in models:
+        stem = _safe_model_stem(m.model_type)
+        if stem in seen:
+            raise RuntimeError(
+                f"{seen[stem]} and {m.model_path} would both write {stem}.md; "
+                "point --artifacts at the folder of one retrain"
+            )
+        seen[stem] = m.model_path
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    found = discover_models(args.artifacts)
+    _refuse_two_retrains(found)
     out = Path(args.out)
     fig_dir = out / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
-    found = discover_models(args.artifacts)
     reports = []
     for m in found:
         r = _build_report(m, args, fig_dir, out)

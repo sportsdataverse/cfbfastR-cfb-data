@@ -76,6 +76,27 @@ def _registry_rows() -> list[str]:
 
 MODEL_PKG = "cfb_model_build"
 
+#: The model and table files on the ``cfb_model_artifacts`` release (its MANIFEST.json, read
+#: 2026-12-30), without the cards and gate records beside them. Add a new one here and give it a row.
+BUNDLE_FILES = (
+    "cfb_cp_model.ubj",
+    "cfb_cp_model_air_yards.ubj",
+    "cfb_field_position_ep.parquet",
+    "ep_model.ubj",
+    "fd_model.r1_baseline.ubj",
+    "fd_model.ubj",
+    "fg_model.ubj",
+    "pgwp_model.ubj",
+    "punt_distribution.parquet",
+    "qbr_model.ubj",
+    "two_pt_model.ubj",
+    "wp_naive.ubj",
+    "wp_ot_reach.ubj",
+    "wp_spread.ubj",
+    "xpass_model.ubj",
+    "xrepa_final.pkl",
+)
+
 
 def _packages_on_disk() -> set[str]:
     """Model packages, as the shims name them: ``cfb_model_build.<family>``.
@@ -137,6 +158,13 @@ def test_no_model_stage_absent_from_the_registry():
         f"model stages no registry row mentions: {orphans}\n"
         "Every published artifact needs a registry row."
     )
+
+
+def test_every_file_of_the_published_bundle_has_a_row():
+    """The package match above can't see a file sdv-py fits, so the files are checked by name."""
+    rows = "\n".join(_registry_rows())
+    missing = [f for f in BUNDLE_FILES if f"`{f}`" not in rows]
+    assert not missing, f"published model files with no registry row: {missing}"
 
 
 def test_non_publishing_exemptions_are_live():

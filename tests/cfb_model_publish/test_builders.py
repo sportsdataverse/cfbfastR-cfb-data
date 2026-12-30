@@ -368,15 +368,32 @@ def _rush(season: int, shift: float = 0.0) -> pl.DataFrame:
     rng = np.random.default_rng(season)
     yds = rng.normal(4.5, 6.0, 2000)
     epa = 0.15 * (yds - 4.5) + 0.03 + shift + rng.normal(0.0, 0.5, 2000)
-    return pl.DataFrame({"season": [season] * 2000, "yds_rushed": yds, "epa": epa})
+    return pl.DataFrame({
+        "season": [season] * 2000, "season_type": ["regular"] * 2000, "week": [1] * 2000,
+        "yds_rushed": yds, "epa": epa,
+        "rusher_player_name": ["A"] * 2000, "is_rush_opp": yds >= 4, "fo_success": yds >= 5,
+        "highlight_yards": np.maximum(yds - 4, 0.0),
+    })
+
+
+def _write_families(out: Path, plays: pl.DataFrame) -> None:
+    """The three rb_eval outputs of one build: ``rusher_seasons`` and ``xrepa_loso`` from ``plays``."""
+    from cfb_model_build.rb_eval.aggregate import build_model_data, build_rusher_seasons
+
+    seasons = build_rusher_seasons(plays)
+    loso = build_model_data(seasons).with_columns(exp_rb_epa=pl.lit(0.0))
+    for fam, df in (("rush_plays", plays), ("rusher_seasons", seasons), ("xrepa_loso", loso)):
+        df.write_parquet(out / f"{fam}.parquet")
 
 
 def test_cli_rb_eval_refuses_a_bad_leftover_shard(tmp_path):
     """No fresh blob re-ships the shards already in --out; the level gate must see them."""
     src, out = tmp_path / "src", tmp_path / "out"
     src.mkdir(), out.mkdir()
-    _rush(2015).write_parquet(out / "rb_eval_rush_plays_2015.parquet")
-    _rush(2016, shift=-0.22).write_parquet(out / "rb_eval_rush_plays_2016.parquet")
+    _write_families(src, pl.concat([_rush(2015), _rush(2016, shift=-0.22)]))
+    shard_rb_eval(src, out)
+    for blob in src.iterdir():
+        blob.unlink()
     with pytest.raises(ValueError, match=r"\[2016\]"):
         main(["rb-eval", "--src", str(src), "--out", str(out), "--build-only"])
 
@@ -384,8 +401,36 @@ def test_cli_rb_eval_refuses_a_bad_leftover_shard(tmp_path):
 def test_cli_rb_eval_passes_healthy_shards(tmp_path):
     src, out = tmp_path / "src", tmp_path / "out"
     src.mkdir()
-    pl.concat([_rush(2015), _rush(2016)]).write_parquet(src / "rush_plays.parquet")
+    _write_families(src, pl.concat([_rush(2015), _rush(2016)]))
     assert main(["rb-eval", "--src", str(src), "--out", str(out), "--build-only"]) == 0
+
+
+def test_cli_rb_eval_passes_the_published_families(tmp_path):
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "rb_eval"
+    assert main(["rb-eval", "--src", str(fixtures), "--out", str(tmp_path), "--build-only"]) == 0
+
+
+def test_cli_rb_eval_refuses_families_of_two_builds(tmp_path):
+    """New plays with the last build's rusher_seasons and xrepa_loso still in --out."""
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    plays = pl.concat([_rush(2015), _rush(2016)])
+    _write_families(src, plays)
+    shard_rb_eval(src, out)
+    for fam in ("rusher_seasons", "xrepa_loso"):
+        (src / f"{fam}.parquet").unlink()
+    plays.with_columns(epa=pl.col("epa") + 0.001).write_parquet(src / "rush_plays.parquet")
+    with pytest.raises(ValueError, match=r"rusher_seasons was not built .* seasons \[2015, 2016\]"):
+        main(["rb-eval", "--src", str(src), "--out", str(out), "--build-only"])
+
+
+def test_cli_rb_eval_refuses_a_missing_family(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    _write_families(src, pl.concat([_rush(2015), _rush(2016)]))
+    (src / "xrepa_loso.parquet").unlink()
+    with pytest.raises(ValueError, match="no xrepa_loso files"):
+        main(["rb-eval", "--src", str(src), "--out", str(tmp_path / "out"), "--build-only"])
 
 
 def test_cli_rb_eval_gates_the_blob_before_overwriting_shards(tmp_path):

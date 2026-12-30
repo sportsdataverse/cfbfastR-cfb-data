@@ -1,6 +1,10 @@
 """Metric runners for model reports — provenance extraction, classification metrics, importance."""
 from __future__ import annotations
 
+import hashlib
+import json
+from pathlib import Path
+
 
 def provenance_from_card(card: dict) -> dict:
     """Extract provenance fields from a model card, tolerating missing keys.
@@ -126,11 +130,12 @@ def ep_class_metrics(class_oof_parquet, ep_oof_parquet=None) -> dict:
         class_oof_parquet: parquet with ``y`` (next-score class 0-6) and the
             per-class probabilities ``p0`` .. ``p6``.
         ep_oof_parquet: optional ``loso_ep_oof.parquet``; when given, its ``season`` and
-            ``y`` rows must line up with the class OOF (same corpus, same order).
+            ``y`` rows must line up with the class OOF (same corpus, same order), and its
+            ``ep_pred`` must be the expected value of the class probabilities (same fit).
 
     Returns:
         Dict: ``mlogloss_pooled``, ``accuracy_pooled`` — or ``{}`` when a column is
-        missing or the rows do not line up with ``ep_oof_parquet``.
+        missing, the rows do not line up with ``ep_oof_parquet``, or it is another fit's.
     """
     import numpy as np
     import polars as pl
@@ -139,12 +144,19 @@ def ep_class_metrics(class_oof_parquet, ep_oof_parquet=None) -> dict:
     if any(c not in df.columns for c in ("season", "y", *(f"p{i}" for i in range(7)))):
         return {}
     if ep_oof_parquet is not None:
-        ep = pl.read_parquet(ep_oof_parquet, columns=["season", "y"])
+        ep = pl.read_parquet(ep_oof_parquet)
         for c in ("season", "y"):
             if not np.array_equal(ep[c].to_numpy().astype(int), df[c].to_numpy().astype(int)):
                 return {}
     y = df["y"].to_numpy().astype(int)
     prob = df.select([f"p{i}" for i in range(7)]).to_numpy().astype(float)
+    if ep_oof_parquet is not None and "ep_pred" in ep.columns:
+        from cfb_model_build.model_training.constants import EP_CLASS_TO_SCORE
+
+        ev = prob @ np.array([EP_CLASS_TO_SCORE[c] for c in range(7)], float)
+        # The tolerance is for the float32 probabilities; two fits differ by far more.
+        if np.abs(ev - ep["ep_pred"].to_numpy()).max(initial=0.0) > 1e-4:
+            return {}
     p_true = np.clip(prob[np.arange(len(y)), y], 1e-15, 1.0)
     return {
         "mlogloss_pooled": round(float(-np.mean(np.log(p_true))), 4),
@@ -358,3 +370,92 @@ def rb_eval_metrics(loso_parquet) -> dict:
         "weighted_cal_error": round(float(weighted_cal_error(tbl)), 4),
         "n": int(cv.height),
     }
+
+
+FD_RECORDS = Path(__file__).resolve().parents[3] / "models" / "fourth_down"
+
+
+def fd_gate_metrics(model_path, records: Path | str = FD_RECORDS) -> dict:
+    """Held-out numbers of the fourth-down gate record that scored exactly this booster.
+
+    A gate record names the booster it scored by sha256 (``candidate_sha256``). A booster no record
+    names gets no number: one gated on other plays, or never gated, must not borrow another's.
+
+    Args:
+        model_path: ``fd_model.ubj`` path.
+        records: Folder of ``*.gate.json`` records (the committed ``models/fourth_down/``), read
+            after the record beside the model.
+
+    Returns:
+        Dict: ``holdout_first_down_cal_err``, ``holdout_first_down_brier``, ``holdout_n_plays``,
+        ``holdout_n_games``, ``gate_record``; ``{}`` when the model is missing or no record names it.
+
+    Example:
+        Quick start::
+
+            fd_gate_metrics("artifacts/fd_model.ubj")
+    """
+    mp = Path(model_path)
+    if not mp.is_file():
+        return {}
+    sha = hashlib.sha256(mp.read_bytes()).hexdigest()
+    # rebuild_gate.py `gate` writes its record beside the candidate, as arm "candidate"; the
+    # committed refit records name the winning arm in "chosen".
+    for path in [mp.with_suffix(".gate.json"), *sorted(Path(records).glob("*.gate.json"))]:
+        if not path.is_file():
+            continue
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        arm = (rec.get("arms") or {}).get(rec.get("chosen") or "candidate")
+        if rec.get("candidate_sha256") != sha or not arm:
+            continue
+        return {
+            "holdout_first_down_cal_err": round(arm["cal_err"], 4),
+            "holdout_first_down_brier": round(arm["brier"], 4),
+            "holdout_n_plays": rec["n_plays"],
+            "holdout_n_games": rec["n_games"],
+            "gate_record": path.name,
+        }
+    return {}
+
+
+def panel_calibration_note(calibration_csv) -> str:
+    """One sentence for a report whose calibration figure has panels.
+
+    The figure's caption averages the panels' errors, and the text quotes the error of all plays
+    pooled. This names both, so the two numbers don't read as a contradiction.
+
+    Args:
+        calibration_csv: the figure's sidecar table (``by``, ``bin``, ``n_plays``, ``actual``).
+
+    Returns:
+        The sentence, or ``""`` for one panel, for equal numbers or without the table.
+    """
+    import polars as pl
+
+    path = Path(calibration_csv)
+    if not path.exists():
+        return ""
+    t = pl.read_csv(path)
+    if any(c not in t.columns for c in ("by", "bin", "n_plays", "actual")):
+        return ""
+    t = t.with_columns(n_pos=pl.col("actual") * pl.col("n_plays"))
+    panels = t["by"].n_unique()
+    averaged = _weighted_cal_error(t)
+    # Bins carry float noise, so the same bin of two panels must be rounded to meet.
+    pooled = _weighted_cal_error(
+        t.group_by(pl.col("bin").round(3), maintain_order=True)
+        .agg(pl.col("n_plays", "n_pos").sum())
+        .with_columns(by=pl.lit("all"), actual=pl.col("n_pos") / pl.col("n_plays"))
+    )
+    if panels < 2 or f"{averaged:.4f}" == f"{pooled:.4f}":
+        return ""
+    return (
+        f"The figure's caption averages the calibration error of its {panels} panels "
+        f"({averaged:.4f}). Over all plays pooled it is {pooled:.4f}."
+    )
+
+
+def _weighted_cal_error(table) -> float:
+    from cfb_model_build.model_training.validate import weighted_cal_error
+
+    return weighted_cal_error(table)

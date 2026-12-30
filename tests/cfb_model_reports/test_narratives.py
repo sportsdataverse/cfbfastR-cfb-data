@@ -100,3 +100,24 @@ def test_qbr_narrative_numbers_come_from_the_committed_gate_record():
     for w in want:
         assert w in text, w
     assert rec["chosen"] == "no_spread" and "without it" in text
+
+
+def test_fourth_down_narrative_numbers_come_from_the_committed_gate_record():
+    """The fourth-down prose quotes the shipped booster's own holdout record, not a typed-in 0.005."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "models" / "fourth_down"
+    rec = json.loads((root / "fd_refit_r3.gate.json").read_text())
+    arm = rec["arms"][rec["chosen"]]
+    text = NARRATIVES["fourth_down"].discussion
+    want = [
+        f"{rec['n_plays']:,} held-out third and fourth downs",
+        f"{rec['n_games']} games of the 2026 regular season",
+        f"calibration error of {arm['cal_err']:.4f}",
+        f"Brier score of {arm['brier']:.4f}",
+        "fd_refit_r3.gate.json",
+    ]
+    for w in want:
+        assert w in text, w
+    assert "0.005" not in text

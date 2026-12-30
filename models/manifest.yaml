@@ -129,3 +129,13 @@ models:
 # publication, not quality. The day it publishes a tag it needs BOTH a registry row
 # and an entry above, in the same commit — this lockstep test is what will say so.
 # Its measured numbers live in models/REGISTRY.md's dated notes meanwhile.
+  wp_ot_reach:
+    registry_model: "wp_ot_reach (chance a regulation snap reaches overtime)"
+    stage: "60"
+    artifact: wp_ot_reach.ubj
+    notes: fitted in sdv-py (tools/fit_cfb_wp_overtime.py); only the bundle publish (stage 60) touches it here
+  field_position_ep:
+    registry_model: "field-position EP (expected points of a drive start by own yard line)"
+    stage: "60"
+    artifact: cfb_field_position_ep.parquet
+    notes: fitted in sdv-py (tools/models/cfb_advanced/fit_field_position.py); only the bundle publish (stage 60) touches it here

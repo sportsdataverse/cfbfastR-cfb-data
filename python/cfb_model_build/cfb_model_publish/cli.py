@@ -10,6 +10,7 @@ from .builders import (
     MIN_SEASON,
     pbp_release_assets,
     player_war_files,
+    RB_EVAL_FAMILIES,
     shard_rb_eval,
     write_player_war_card,
     write_ratings_card,
@@ -266,19 +267,30 @@ def main(argv=None) -> int:
 
         import polars as pl
 
-        from cfb_model_build.rb_eval.validate import assert_rush_play_levels
+        from cfb_model_build.rb_eval.validate import (
+            FAMILY_COLUMNS,
+            LEVEL_COLUMNS,
+            assert_families_agree,
+            assert_rush_play_levels,
+        )
 
-        cols = ["season", "epa", "yds_rushed"]
         blob = Path(args.src) / "rush_plays.parquet"
         if blob.exists():  # before sharding overwrites the committed shards in --out
-            assert_rush_play_levels(pl.read_parquet(blob, columns=cols))
+            assert_rush_play_levels(pl.read_parquet(blob, columns=list(LEVEL_COLUMNS)))
         shards = shard_rb_eval(args.src, args.out)
         print(f"rb-eval: wrote {len(shards)} shards -> {args.out}")
         # A family with no fresh blob re-uploads the shards already in --out (how the
         # corrupted 2016 rush plays went out), so check the rush_plays shards about to ship.
-        # Only rush_plays carries play-level EPA: rusher_seasons/xrepa_loso are not checked.
-        rush = sorted(Path(args.out).glob("rb_eval_rush_plays_*.parquet"))
-        assert_rush_play_levels(pl.read_parquet(rush, columns=cols) if rush else pl.DataFrame())
+        # The other two carry no play EPA; rebuilding them from those plays checks them.
+        cols = {"rush_plays": sorted({*LEVEL_COLUMNS, *FAMILY_COLUMNS})}
+        frames = {}
+        for fam in RB_EVAL_FAMILIES:
+            paths = sorted(Path(args.out).glob(f"rb_eval_{fam}_*.parquet"))
+            if not paths:
+                raise ValueError(f"rb-eval: no {fam} files to ship; the three families go out together")
+            frames[fam] = pl.read_parquet(paths, columns=cols.get(fam))
+        assert_rush_play_levels(frames["rush_plays"])
+        assert_families_agree(frames["rush_plays"], frames["rusher_seasons"], frames["xrepa_loso"])
         if args.build_only:
             return 0
         # stamp=False: the tag's timestamp.txt dates model_pbp, not these assets

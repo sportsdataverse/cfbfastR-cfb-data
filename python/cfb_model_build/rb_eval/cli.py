@@ -7,6 +7,9 @@ Usage:
   uv run python -m cfb_model_build.rb_eval validate   --loso cfb/rb_eval/xrepa_loso.parquet --out cfb/rb_eval/
   uv run python -m cfb_model_build.rb_eval figures    --table cfb/rb_eval/calibration.parquet --out cfb/rb_eval/
 
+``train`` also reads the rush plays (``--plays``, default ``rush_plays.parquet`` beside
+``--seasons``) and refuses a ``rusher_seasons`` that was not aggregated from them.
+
 After features/aggregate/train, shard + publish the three outputs per season to
 the ``espn_cfb_model_pbp`` release (``rb_eval_<family>_<season>.parquet``):
   uv run python -m cfb_model_build.cfb_model_publish rb-eval
@@ -40,6 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
     t = sub.add_parser("train", help="Fit LinearGAM and run LOSO CV.")
     t.add_argument("--seasons", dest="seasons_parquet",
                    default="cfb/rb_eval/rusher_seasons.parquet")
+    t.add_argument("--plays", default=None,
+                   help="Rush plays the seasons were aggregated from "
+                        "(default: rush_plays.parquet beside --seasons).")
     t.add_argument("--out", default="cfb/rb_eval/")
 
     v = sub.add_parser("validate", help="Compute calibration table and metrics.")
@@ -93,7 +99,17 @@ def main(argv: list[str] | None = None) -> int:
         import polars as pl
         from cfb_model_build.rb_eval.aggregate import build_model_data
         from cfb_model_build.rb_eval.train import loso_cv, save_model, train_xrepa
+        from cfb_model_build.rb_eval.validate import assert_families_agree, assert_rush_play_levels
         seasons_df = pl.read_parquet(args.seasons_parquet)
+        plays = Path(args.plays or Path(args.seasons_parquet).with_name("rush_plays.parquet"))
+        if not plays.exists():
+            raise FileNotFoundError(f"train: {plays} not found; pass --plays the rush plays {args.seasons_parquet} "
+                                    "was aggregated from, so they can be checked before fitting")
+        # The seasons carry no play EPA, so check them through the plays: a file aggregated
+        # before the level gate, or from other plays, must not be fitted.
+        rush_df = pl.read_parquet(plays)
+        assert_rush_play_levels(rush_df)
+        assert_families_agree(rush_df, seasons_df)
         model_data = build_model_data(seasons_df)
         out_dir = Path(args.out)
         out_dir.mkdir(parents=True, exist_ok=True)

@@ -1,10 +1,12 @@
 import math
+from pathlib import Path
 
 import numpy as np
 import polars as pl
 import pytest
 
 from cfb_model_build.rb_eval.validate import (
+    assert_families_agree,
     assert_rush_play_levels,
     calibration_table,
     weighted_cal_error,
@@ -77,7 +79,10 @@ def _rush_plays(shift: dict[int, float] | None = None, noise: float = 0.5) -> pl
         yds = rng.normal(4.5, 6.0, 2000)
         epa = 0.15 * (yds - 4.5) + 0.03 + rng.normal(0.0, noise, 2000)
         epa = epa + (shift or {}).get(season, 0.0)
-        frames.append(pl.DataFrame({"season": [season] * 2000, "yds_rushed": yds, "epa": epa}))
+        frames.append(pl.DataFrame({
+            "season": [season] * 2000, "season_type": ["regular"] * 2000, "week": [1] * 2000,
+            "yds_rushed": yds, "epa": epa,
+        }))
     return pl.concat(frames)
 
 
@@ -173,3 +178,89 @@ def test_aggregate_cli_removes_a_stale_output_on_failure(tmp_path):
 def test_level_gate_names_missing_columns():
     with pytest.raises(ValueError, match=r"missing columns \['epa'\]"):
         assert_rush_play_levels(_rush_plays().drop("epa"))
+
+
+# ---- the same gate on each full week, and the three families against each other ----------
+# Real rows of the published espn_cfb_model_pbp files; see tests/fixtures/rb_eval/README.md.
+
+FIX = Path(__file__).resolve().parents[1] / "fixtures" / "rb_eval"
+FAMILIES = ("rush_plays", "rusher_seasons", "xrepa_loso")
+
+
+def _families() -> list[pl.DataFrame]:
+    return [pl.read_parquet(FIX / f"{fam}.parquet") for fam in FAMILIES]
+
+
+def _shift(df: pl.DataFrame, rows: pl.Expr, by: float) -> pl.DataFrame:
+    return df.with_columns(epa=pl.col("epa") + pl.when(rows).then(by).otherwise(0.0))
+
+
+def test_level_gate_names_one_shifted_week():
+    """2016's error (-0.225 a play) in one week of four leaves the season inside the band."""
+    plays = pl.read_parquet(FIX / "rush_plays_2016_weeks_2_5.parquet")
+    assert assert_rush_play_levels(plays)["season"].to_list() == [2016]
+    bad = _shift(plays, pl.col("week") == 4, -0.225)
+    assert -0.05 < bad["epa"].mean() < 0.12  # why the season check alone passes it
+    with pytest.raises(ValueError, match="for 2016 regular week 4 "):
+        assert_rush_play_levels(bad)
+
+
+def test_level_gate_leaves_a_small_week_to_the_season_check():
+    plays = pl.read_parquet(FIX / "rush_plays_2016_weeks_2_5.parquet")
+    small = plays.filter((pl.col("week") != 4) | (pl.int_range(pl.len()).over("week") < 1499))
+    assert_rush_play_levels(_shift(small, pl.col("week") == 4, -0.225))
+
+
+def test_published_families_agree():
+    assert_families_agree(*_families())
+
+
+def test_families_refuse_seasons_from_other_plays():
+    plays, seasons, loso = _families()
+    with pytest.raises(ValueError, match=r"rusher_seasons was not built from this rush_plays: seasons \[2015\]"):
+        assert_families_agree(_shift(plays, pl.col("season") == 2015, 0.001), seasons, loso)
+
+
+def test_families_refuse_a_missing_rusher_season():
+    plays, seasons, loso = _families()
+    with pytest.raises(ValueError, match=r"rusher_seasons was not built .* seasons \[2015\]"):
+        assert_families_agree(plays, seasons.head(seasons.height - 1), loso)
+
+
+def test_families_refuse_predictions_from_other_seasons():
+    plays, seasons, loso = _families()
+    with pytest.raises(ValueError, match=r"xrepa_loso was not built from this rusher_seasons: seasons \[2015\]"):
+        assert_families_agree(plays, seasons, loso.with_columns(target=pl.col("target") + 0.001))
+    with pytest.raises(ValueError, match="no exp_rb_epa predictions"):
+        assert_families_agree(plays, seasons, loso.drop("exp_rb_epa"))
+
+
+def test_train_cli_checks_the_seasons_before_fitting(tmp_path, monkeypatch):
+    import cfb_model_build.rb_eval.train as train
+    from cfb_model_build.rb_eval.cli import main
+
+    class Fitted(Exception):
+        pass
+
+    def fit(_model_data):
+        raise Fitted
+
+    monkeypatch.setattr(train, "loso_cv", fit)
+    plays, seasons, _ = _families()
+    path = tmp_path / "rusher_seasons.parquet"
+    seasons.write_parquet(path)
+    argv = ["train", "--seasons", str(path), "--out", str(tmp_path / "out")]
+
+    with pytest.raises(FileNotFoundError, match="--plays"):
+        main(argv)
+    plays.write_parquet(tmp_path / "rush_plays.parquet")
+    with pytest.raises(Fitted):  # a matching pair reaches the fit
+        main(argv)
+
+    other = tmp_path / "other.parquet"
+    _shift(plays, pl.col("season") == 2015, 0.001).write_parquet(other)
+    with pytest.raises(ValueError, match="rusher_seasons was not built"):
+        main([*argv, "--plays", str(other)])
+    _shift(plays, pl.lit(True), -0.3).write_parquet(other)
+    with pytest.raises(ValueError, match="level gate failed"):
+        main([*argv, "--plays", str(other)])

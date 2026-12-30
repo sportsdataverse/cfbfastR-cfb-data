@@ -8,8 +8,9 @@ nflfastR signature calibration figures need *more* per-play columns:
   ``next_score_type`` (the 7 score classes) and plots, **per class**, the binned
   predicted class probability against the empirical rate of that class. That
   needs the full 7-vector of softprob predictions per play, which the scalar
-  ``ep_pred`` collapses away. We re-run EP LOSO and persist ``p0..p6`` + the
-  actual class ``y`` + ``season``.
+  ``ep_pred`` collapses away. One EP LOSO run writes both files:
+  ``loso_ep_oof.parquet`` and ``loso_ep_class_oof.parquet`` (``p0..p6`` + the
+  actual class ``y`` + ``season``).
 * **WP (spread + naive)** — cfbscrapR ``03-WPA-Model.R`` facets by ``period``
   (quarter). We persist ``wp_pred`` + win label ``y`` + ``period`` per play so
   the figure can facet honestly out-of-sample (the naive variant previously had
@@ -36,9 +37,9 @@ import polars as pl
 import xgboost as xgb
 
 from . import constants as C
-from .features import ep_matrix, wp_matrix
-from .train_ep import train_ep
+from .features import wp_matrix
 from .train_wp import train_wp
+from .validate import loso_cv, write_ep_oofs
 
 
 def _period_array(te: pl.DataFrame) -> np.ndarray:
@@ -49,30 +50,14 @@ def _period_array(te: pl.DataFrame) -> np.ndarray:
     return te[col].to_numpy()
 
 
-def write_ep_class_oof(df: pl.DataFrame, out: Path, log=print) -> Path:
-    """LOSO EP with the full 7-class softprob vector persisted per play.
+def write_ep_class_oof(df: pl.DataFrame, out: Path, log=print) -> list[Path]:
+    """LOSO EP: the scalar file ``out`` and the seven-class file beside it, from one fit.
 
-    Output columns: ``season``, ``y`` (actual class 0..6), ``p0``..``p6``.
+    ``cli loso --model ep --oof-out`` writes the same pair.
     """
-    seasons = sorted(df["season"].unique().to_list())
-    frames: list[pl.DataFrame] = []
-    for s in seasons:
-        t0 = time.time()
-        tr = df.filter(pl.col("season") != s)
-        te = df.filter(pl.col("season") == s)
-        m = train_ep(tr)
-        X, y, _ = ep_matrix(te)
-        y = y.astype(int)
-        P = m.predict(xgb.DMatrix(X))  # (n, 7)
-        d = {"season": np.full(len(y), s, dtype=np.int32), "y": y}
-        for k in range(7):
-            d[f"p{k}"] = P[:, k]
-        frames.append(pl.DataFrame(d))
-        log(f"[ep-class] fold {s}: n={len(y)} ({time.time() - t0:.0f}s)")
-    oof = pl.concat(frames)
-    oof.write_parquet(out)
-    log(f"[ep-class] wrote {out} ({oof.height} rows)")
-    return out
+    paths = write_ep_oofs(loso_cv(df, "ep", log=log), out)
+    log(f"[ep] wrote {paths[0]} and {paths[1].name}")
+    return paths
 
 
 def write_wp_period_oof(df: pl.DataFrame, out: Path, *, variant: str, log=print) -> Path:
@@ -117,7 +102,7 @@ def main(argv=None) -> int:
     targets = {t.strip() for t in args.targets.split(",") if t.strip()}
     df = pl.read_parquet(art / "pbp_full.parquet")
     if "ep" in targets:
-        write_ep_class_oof(df, art / "loso_ep_class_oof.parquet")
+        write_ep_class_oof(df, art / "loso_ep_oof.parquet")
     if {"wp_spread", "wp_naive"} & targets:
         # The WP label is the game winner — add_winner() must run before train_wp /
         # wp_matrix (the EP path uses the pre-computed next_score label, so it

@@ -8,7 +8,8 @@ schedule is native (no fuzzy name match needed for the modern era).
 
 Pulls are chunked by (year, week, seasonType) -- small payloads, resumable, and
 gentle on the CFBD rate limiter -- and cached one JSON per chunk so a re-run only
-fetches missing chunks. Set ``CFB_DATA_API_KEY`` (or rely on the cfb-raw ``.env``).
+fetches missing chunks. Set ``CFBD_API_KEY`` (or rely on the cfb-raw ``.env``);
+the older ``CFB_DATA_API_KEY`` and ``CFBD_DATA_API_KEY`` still work.
 
 Usage::
 
@@ -38,17 +39,20 @@ _ENV_FALLBACK = raw_root() / ".env"
 _REGULAR_WEEKS = range(1, 17)
 _SEASON_TYPES = ("regular", "postseason")
 
+#: ``CFBD_API_KEY`` is what CI and every other reader here use; the others are older names.
+_KEY_NAMES = ("CFBD_API_KEY", "CFB_DATA_API_KEY", "CFBD_DATA_API_KEY")
+
 
 def _api_key() -> str:
-    key = os.environ.get("CFB_DATA_API_KEY") or os.environ.get("CFBD_DATA_API_KEY")
+    key = next((os.environ[n] for n in _KEY_NAMES if os.environ.get(n)), None)
     if not key and _ENV_FALLBACK.exists():
         for line in _ENV_FALLBACK.read_text().splitlines():
-            if line.startswith(("CFB_DATA_API_KEY", "CFBD_DATA_API_KEY")) and "=" in line:
+            if line.startswith(_KEY_NAMES) and "=" in line:
                 key = line.split("=", 1)[1].strip()
                 break
     if not key:
         raise SystemExit(
-            f"CFB_DATA_API_KEY not set and no fallback at {_ENV_FALLBACK} (set CFB_RAW_ROOT) -- "
+            f"CFBD_API_KEY not set and no fallback at {_ENV_FALLBACK} (set CFB_RAW_ROOT) -- "
             "export a CFBD bearer token before fetching."
         )
     return key

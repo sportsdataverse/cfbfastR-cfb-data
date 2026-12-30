@@ -1,19 +1,30 @@
 """Tests for cfb_model_reports.metrics — pure + hermetic."""
+import hashlib
+import json
+from pathlib import Path
+
 import numpy as np
 import polars as pl
 import pytest
 
 from cfb_model_build.cfb_model_reports.metrics import (
+    FD_RECORDS,
     binary_loso_metrics,
     compute_classification_metrics,
     ep_class_metrics,
     ep_loso_metrics,
+    fd_gate_metrics,
+    panel_calibration_note,
     provenance_from_card,
     pts_r2,
     qbr_loso_metrics,
     rb_eval_metrics,
     wp_loso_metrics,
 )
+from cfb_model_build.model_training.constants import EP_CLASS_TO_SCORE
+from cfb_model_build.model_training.validate import calibration_caption
+
+FIGURES = Path(__file__).resolve().parents[2] / "docs" / "models" / "figures"
 
 
 def test_provenance_from_card_tolerates_missing():
@@ -167,6 +178,20 @@ def test_ep_class_metrics_requires_aligned_rows_and_columns(tmp_path):
     assert ep_class_metrics(lp) == {}  # missing a class column
 
 
+def test_ep_class_metrics_refuses_another_fit(tmp_path):
+    """The class file must be the fit the EP file came from: ep_pred is its expected value."""
+    lp = tmp_path / "loso_ep_class_oof.parquet"
+    ep = tmp_path / "loso_ep_oof.parquet"
+    cls = _ep_class_frame()
+    cls.write_parquet(lp)
+    ev = sum(cls[f"p{c}"] * EP_CLASS_TO_SCORE[c] for c in range(7))
+    same = cls.select("season", "y").with_columns(ep_pred=ev)
+    same.write_parquet(ep)
+    assert ep_class_metrics(lp, ep) == ep_class_metrics(lp)
+    same.with_columns(pl.col("ep_pred") + 0.01).write_parquet(ep)
+    assert ep_class_metrics(lp, ep) == {}
+
+
 def test_pts_r2(tmp_path):
     """1 - SS_res/SS_tot of the predicted margin; a perfect fit is 1."""
     lp = tmp_path / "loso_pgwp_oof.parquet"
@@ -220,3 +245,65 @@ def test_qbr_loso_metrics(tmp_path):
     assert m["rmse"] > 0 and m["mae"] > 0
     assert 0.9 < m["r2"] <= 1.0
     assert 0.9 < m["corr"] <= 1.0
+
+
+def _fd_record(folder, name, booster_bytes, **changes):
+    """The committed R3 record, re-pointed at ``booster_bytes``."""
+    rec = json.loads((FD_RECORDS / "fd_refit_r3.gate.json").read_text())
+    rec |= {"candidate_sha256": hashlib.sha256(booster_bytes).hexdigest(), **changes}
+    (folder / name).write_text(json.dumps(rec))
+    return rec
+
+
+def test_fd_gate_metrics_reads_only_the_record_that_scored_this_booster(tmp_path):
+    """The number belongs to the exact bytes: another booster gets none, not a fixed 0.005."""
+    model = tmp_path / "fd_model.ubj"
+    assert fd_gate_metrics(model) == {}  # no model
+    model.write_bytes(b"booster")
+    assert fd_gate_metrics(model) == {}  # the committed records name other boosters
+    records = tmp_path / "records"
+    records.mkdir()
+    rec = _fd_record(records, "fd_refit_r3.gate.json", b"booster")
+    m = fd_gate_metrics(model, records)
+    assert m["holdout_first_down_cal_err"] == round(rec["arms"]["R3"]["cal_err"], 4) == 0.0144
+    assert (m["holdout_n_plays"], m["holdout_n_games"]) == (25326, 824)
+    assert m["gate_record"] == "fd_refit_r3.gate.json"
+
+
+def test_fd_gate_metrics_prefers_the_publish_gate_record_beside_the_model(tmp_path):
+    """`rebuild_gate.py gate` writes <stem>.gate.json with a "candidate" arm; a refused one has no arms."""
+    model = tmp_path / "fd_model.ubj"
+    model.write_bytes(b"new")
+    arm = {"brier": 0.2, "cal_err": 0.01, "mean_p": 0.4}
+    _fd_record(tmp_path, "fd_model.gate.json", b"new", chosen=None, arms={"candidate": arm, "live": {}})
+    assert fd_gate_metrics(model)["holdout_first_down_cal_err"] == 0.01
+    _fd_record(tmp_path, "fd_model.gate.json", b"new", chosen=None, arms=None)
+    assert fd_gate_metrics(model) == {}
+
+
+@pytest.mark.parametrize(
+    ("figure", "averaged", "pooled"),
+    [("xpass", 0.0084, 0.0072), ("wp_spread", 0.0046, 0.0036), ("wp_naive", 0.0057, 0.0038)],
+)
+def test_panel_calibration_note_names_both_errors(figure, averaged, pooled):
+    """On the published tables: the figure's caption prints the first number, the text the second."""
+    note = panel_calibration_note(FIGURES / f"{figure}_calibration.csv")
+    assert note == (
+        f"The figure's caption averages the calibration error of its 4 panels ({averaged:.4f}). "
+        f"Over all plays pooled it is {pooled:.4f}."
+    )
+
+
+def test_panel_calibration_note_is_silent_without_a_second_number(tmp_path):
+    for one_panel in ("fg", "two_pt", "pregame_wp"):
+        assert panel_calibration_note(FIGURES / f"{one_panel}_calibration.csv") == ""
+    assert panel_calibration_note(tmp_path / "absent.csv") == ""
+
+
+def test_calibration_caption_says_when_it_averages_panels():
+    xpass = pl.read_csv(FIGURES / "xpass_calibration.csv")
+    assert calibration_caption(xpass, 0.0084) == (
+        "Weighted calibration error, averaged over the 4 panels: 0.0084"
+    )
+    fg = pl.read_csv(FIGURES / "fg_calibration.csv")
+    assert calibration_caption(fg, 0.006) == "Weighted calibration error: 0.006"

@@ -139,6 +139,7 @@ jobs:
             ${{ runner.temp }}/before/paper_index_games
             ${{ runner.temp }}/before/betting
             ${{ runner.temp }}/before/cfb_schedules
+            ${{ runner.temp }}/before/schedules
             ${{ runner.temp }}/before/special_teams_phase
             ${{ runner.temp }}/before/coach_tendencies
           retention-days: 30

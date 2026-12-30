@@ -452,6 +452,12 @@ def test_the_workflow_downloads_every_table_the_build_reads():
     assert [t for t in sorted(tags) if t not in text] == []
 
 
+@pytest.mark.parametrize("dataset", F.REBUILDS)
+def test_the_workflow_keeps_a_copy_of_every_dataset_it_replaces(dataset):
+    # the step fails when it finds nothing, so a dataset missing here can't be rebuilt alone
+    assert f"${{{{ runner.temp }}}}/before/{dataset}\n" in WORKFLOW.read_text()
+
+
 def test_a_released_game_the_schedule_lacks_stops_the_coach_rebuild():
     plays = pl.DataFrame({"game_id": [1, 1, 2, 3]})
     assert F.unlisted_games(plays, pl.DataFrame({"game_id": ["1", "2", "3", "4"]})) == []

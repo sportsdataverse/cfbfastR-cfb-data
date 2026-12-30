@@ -1,6 +1,7 @@
 """Tests for cfb_model_reports.metrics — pure + hermetic."""
 import hashlib
 import json
+from pathlib import Path
 
 import numpy as np
 import polars as pl
@@ -13,6 +14,7 @@ from cfb_model_build.cfb_model_reports.metrics import (
     ep_class_metrics,
     ep_loso_metrics,
     fd_gate_metrics,
+    panel_calibration_note,
     provenance_from_card,
     pts_r2,
     qbr_loso_metrics,
@@ -20,6 +22,9 @@ from cfb_model_build.cfb_model_reports.metrics import (
     wp_loso_metrics,
 )
 from cfb_model_build.model_training.constants import EP_CLASS_TO_SCORE
+from cfb_model_build.model_training.validate import calibration_caption
+
+FIGURES = Path(__file__).resolve().parents[2] / "docs" / "models" / "figures"
 
 
 def test_provenance_from_card_tolerates_missing():
@@ -274,3 +279,31 @@ def test_fd_gate_metrics_prefers_the_publish_gate_record_beside_the_model(tmp_pa
     assert fd_gate_metrics(model)["holdout_first_down_cal_err"] == 0.01
     _fd_record(tmp_path, "fd_model.gate.json", b"new", chosen=None, arms=None)
     assert fd_gate_metrics(model) == {}
+
+
+@pytest.mark.parametrize(
+    ("figure", "averaged", "pooled"),
+    [("xpass", 0.0084, 0.0072), ("wp_spread", 0.0046, 0.0036), ("wp_naive", 0.0057, 0.0038)],
+)
+def test_panel_calibration_note_names_both_errors(figure, averaged, pooled):
+    """On the published tables: the figure's caption prints the first number, the text the second."""
+    note = panel_calibration_note(FIGURES / f"{figure}_calibration.csv")
+    assert note == (
+        f"The figure's caption averages the calibration error of its 4 panels ({averaged:.4f}). "
+        f"Over all plays pooled it is {pooled:.4f}."
+    )
+
+
+def test_panel_calibration_note_is_silent_without_a_second_number(tmp_path):
+    for one_panel in ("fg", "two_pt", "pregame_wp"):
+        assert panel_calibration_note(FIGURES / f"{one_panel}_calibration.csv") == ""
+    assert panel_calibration_note(tmp_path / "absent.csv") == ""
+
+
+def test_calibration_caption_says_when_it_averages_panels():
+    xpass = pl.read_csv(FIGURES / "xpass_calibration.csv")
+    assert calibration_caption(xpass, 0.0084) == (
+        "Weighted calibration error, averaged over the 4 panels: 0.0084"
+    )
+    fg = pl.read_csv(FIGURES / "fg_calibration.csv")
+    assert calibration_caption(fg, 0.006) == "Weighted calibration error: 0.006"

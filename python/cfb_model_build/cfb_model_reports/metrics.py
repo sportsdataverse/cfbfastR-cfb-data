@@ -416,3 +416,46 @@ def fd_gate_metrics(model_path, records: Path | str = FD_RECORDS) -> dict:
             "gate_record": path.name,
         }
     return {}
+
+
+def panel_calibration_note(calibration_csv) -> str:
+    """One sentence for a report whose calibration figure has panels.
+
+    The figure's caption averages the panels' errors, and the text quotes the error of all plays
+    pooled. This names both, so the two numbers don't read as a contradiction.
+
+    Args:
+        calibration_csv: the figure's sidecar table (``by``, ``bin``, ``n_plays``, ``actual``).
+
+    Returns:
+        The sentence, or ``""`` for one panel, for equal numbers or without the table.
+    """
+    import polars as pl
+
+    path = Path(calibration_csv)
+    if not path.exists():
+        return ""
+    t = pl.read_csv(path)
+    if any(c not in t.columns for c in ("by", "bin", "n_plays", "actual")):
+        return ""
+    t = t.with_columns(n_pos=pl.col("actual") * pl.col("n_plays"))
+    panels = t["by"].n_unique()
+    averaged = _weighted_cal_error(t)
+    # Bins carry float noise, so the same bin of two panels must be rounded to meet.
+    pooled = _weighted_cal_error(
+        t.group_by(pl.col("bin").round(3), maintain_order=True)
+        .agg(pl.col("n_plays", "n_pos").sum())
+        .with_columns(by=pl.lit("all"), actual=pl.col("n_pos") / pl.col("n_plays"))
+    )
+    if panels < 2 or f"{averaged:.4f}" == f"{pooled:.4f}":
+        return ""
+    return (
+        f"The figure's caption averages the calibration error of its {panels} panels "
+        f"({averaged:.4f}). Over all plays pooled it is {pooled:.4f}."
+    )
+
+
+def _weighted_cal_error(table) -> float:
+    from cfb_model_build.model_training.validate import weighted_cal_error
+
+    return weighted_cal_error(table)

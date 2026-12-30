@@ -26,6 +26,19 @@ def calibration_table(pred_prob, outcome, by, bin_size: float = 0.05) -> pl.Data
     )
 
 
+def calibration_caption(table: pl.DataFrame, cal_error: float) -> str:
+    """The caption of a calibration figure: what :func:`weighted_cal_error` averaged.
+
+    With several panels the number is each panel's own error, averaged. That is larger than
+    the error of all plays pooled, the one the reports' text quotes, because gaps that cancel
+    between panels stay in it. The caption used to call both "overall".
+    """
+    panels = table["by"].n_unique()
+    if panels > 1:
+        return f"Weighted calibration error, averaged over the {panels} panels: {cal_error}"
+    return f"Weighted calibration error: {cal_error}"
+
+
 def weighted_cal_error(table: pl.DataFrame) -> float:
     t = table.with_columns(diff=(pl.col("bin") - pl.col("actual")).abs())
     per = t.group_by("by").agg(

@@ -12,6 +12,7 @@ from .metrics import (
     ep_class_metrics,
     ep_loso_metrics,
     fd_gate_metrics,
+    panel_calibration_note,
     provenance_from_card,
     pts_r2,
     qbr_loso_metrics,
@@ -259,6 +260,11 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
 
     narr = NARRATIVES.get(mt)
     all_figs = figures + cal_figures + imp_figures
+    # EP's seven panels are seven outcomes of one play, so pooling them says nothing.
+    panel_note = ""
+    if mt in ("wp_spread", "wp_naive", "xpass") and cal_figures:
+        panel_note = panel_calibration_note((out / cal_figures[0]).with_suffix(".csv"))
+
     return ModelReport(
         model_type=mt,
         title=_TITLES.get(mt, mt),
@@ -274,6 +280,7 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
         model=narr.model if narr else "",
         importance=narr.importance if narr else "",
         calibration_figures=cal_figures,
+        calibration_caption=panel_note,
         importance_figures=imp_figures,
         run_id=prov.get("run_id") or "",
     )

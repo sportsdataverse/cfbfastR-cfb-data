@@ -27,6 +27,8 @@ from plotnine import (
     theme_bw,
 )
 
+from .validate import calibration_caption
+
 GARNET = "#500f1b"
 GREY95 = "#f2f2f2"  # equivalent to R's grey(0.95)
 GREY99 = "#fcfcfc"  # equivalent to R's grey(0.99)
@@ -61,8 +63,8 @@ def write_calibration(
             ``<stem>.csv``, and ``<stem>.parquet`` are written next to each other.
         title: Plot title string.
         subtitle: Plot subtitle string (e.g. ``"LOSO"``).
-        cal_error: Overall weighted calibration error scalar, shown in the figure
-            caption.
+        cal_error: ``weighted_cal_error(table)``, shown in the figure caption
+            (``validate.calibration_caption`` words it).
 
     Returns:
         A two-tuple ``(png_path, csv_path)`` of :class:`pathlib.Path` objects for
@@ -107,7 +109,7 @@ def write_calibration(
             + labs(
                 title=title,
                 subtitle=subtitle,
-                caption=f"Overall Weighted Calibration Error: {cal_error}",
+                caption=calibration_caption(table, cal_error),
                 x="Estimated probability",
                 y="Observed probability",
                 size="Number of plays",

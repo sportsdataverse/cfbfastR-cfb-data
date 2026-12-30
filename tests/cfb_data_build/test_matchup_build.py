@@ -19,7 +19,7 @@ import pytest
 from cfb_data_build import matchup_build, matchup_epa
 from cfb_data_build.matchup_build import _GAME_FIELDS
 from cfb_data_build.matchup_features import TEAM_FEATURE_COLUMNS
-from cfb_data_build.matchup_line import LINE_COLUMNS
+from cfb_data_build.matchup_line import FEATURE_COLS, LINE_COLUMNS
 
 FIX = Path(__file__).parent / "fixtures" / "matchup"
 
@@ -138,6 +138,31 @@ def test_build_matchup_line_offline(offline: None) -> None:
         assert got[f"prev_home_{c}"].to_list() == got[c].to_list()
 
 
+def test_the_first_season_does_without_a_prior_one(
+    offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2004 has no 2003 plays: only the prior-season columns and the openers go null."""
+    full = matchup_build.build_matchup_line_season(2025)
+    monkeypatch.setattr(matchup_build, "ESPN_PBP_FLOOR", 2025)
+    first = matchup_build.build_matchup_line_season(2025)
+    assert first.schema == full.schema
+    prev = [c for c in LINE_COLUMNS if c.startswith(("prev_home_", "prev_away_"))]
+    assert first.select(prev).null_count().row(0) == (first.height,) * len(prev)
+    block = [f"{s}_{c}" for s in ("home", "away") for c in TEAM_FEATURE_COLUMNS]
+    kept = [c for c in LINE_COLUMNS if c not in {*prev, *block}]
+    assert first.select(kept).equals(full.select(kept))
+    openers = first.filter((pl.col("week") == 1) & (pl.col("season_type") == "regular"))
+    assert openers.height > 20
+    assert openers["home_off_epa"].null_count() == openers.height
+    # a team with an earlier game reads the same in both
+    seen = first.filter(pl.col("home_off_plays_per_game").is_not_null())
+    home = ["game_id", *(f"home_{c}" for c in FEATURE_COLS)]
+    assert seen.height > 150
+    assert seen.select(home).equals(
+        full.join(seen, on="game_id", how="semi").select(home)
+    )
+
+
 @pytest.mark.parametrize(
     "builder", ["build_matchup_features", "build_matchup_line_season"]
 )
@@ -190,8 +215,7 @@ def test_fetch_cfbd_games_rejects_an_error_body(
 def test_builders_skip_seasons_below_the_pbp_floor(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The play-by-play starts in 2004 and stage 42 reads the prior season: 2003 /
-    2004 must be skipped, not failed."""
+    """The play-by-play starts in 2004: 2003 must be skipped, not failed."""
     from cfb_data_build.derived import build_derived
 
     def boom(*_a: object, **_k: object) -> pl.DataFrame:
@@ -200,9 +224,9 @@ def test_builders_skip_seasons_below_the_pbp_floor(
     monkeypatch.setattr(matchup_build, "build_matchup_features", boom)
     monkeypatch.setattr(matchup_build, "build_matchup_line_season", boom)
     assert build_derived("matchup_features", 2003, 2003, dry_run=True) == []
-    assert build_derived("matchup_line", 2004, 2004, dry_run=True) == []
+    assert build_derived("matchup_line", 2003, 2003, dry_run=True) == []
     out = capsys.readouterr().out
     assert "cfb_matchup_features 2003: 0 rows, skipped" in out
-    assert "cfb_matchup_line 2004: 0 rows, skipped" in out
+    assert "cfb_matchup_line 2003: 0 rows, skipped" in out
     # at the floor the real builder runs
-    assert build_derived("matchup_line", 2015, 2015, dry_run=True) == [(2015, "AssertionError")]
+    assert build_derived("matchup_line", 2004, 2004, dry_run=True) == [(2004, "AssertionError")]

@@ -232,3 +232,13 @@ def test_gh_retry_waits_out_a_limit_that_reads_as_release_not_found(monkeypatch)
     with pytest.raises(subprocess.CalledProcessError) as e:
         publish.gh_retry(upload)
     assert e.value.stderr == "release not found" and answers == []
+
+
+def test_a_gzipped_csv_left_over_beside_the_plain_one_is_not_shipped(tmp_path):
+    """December 28, 2026: the rebuild uploaded 36 old .csv.gz files the releases no longer had."""
+    files = _write(tmp_path)
+    old = files["csv"].with_name(files["csv"].name + ".gz")
+    old.write_bytes(b"an older build")
+    assert publish._dataset_files(SPEC, 2026, tmp_path) == [files["parquet"], files["rds"], files["csv"]]
+    files["csv"].unlink()  # gzip_csv() leaves only the .gz of a dataset that ships gzipped
+    assert publish._dataset_files(SPEC, 2026, tmp_path) == [files["parquet"], files["rds"], old]

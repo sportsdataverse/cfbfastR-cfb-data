@@ -65,6 +65,9 @@ def _dataset_files(
     plain and gzipped form and filtered on existence, so a builder that gzips its
     csv (``cfb_rosters``) ships ``.csv.gz`` — matching what the sibling ESPN tags
     already publish — while every other dataset keeps shipping plain ``.csv``.
+    ``gzip_csv`` removes the plain file, so a ``.csv.gz`` beside a plain ``.csv`` is
+    left over from an older build and is not shipped (the December 28, 2026 rebuild
+    put 36 deleted ones back on the releases that way).
     """
     root = Path(base) / spec.dataset
     name = dataset_stem(spec.stem, season)
@@ -77,7 +80,9 @@ def _dataset_files(
         # the espn_cfb_qa asset, not a build artefact
         root / "parquet" / f"{name}_summary.json",
     ]
-    return [f for f in candidates if f.exists()]
+    files = [f for f in candidates if f.exists()]
+    plain = root / "csv" / f"{name}.csv"
+    return [f for f in files if not (f.name == f"{name}.csv.gz" and plain in files)]
 
 
 #: Per-tag release notes. The weekly datasets carry a LEAKAGE WARNING because

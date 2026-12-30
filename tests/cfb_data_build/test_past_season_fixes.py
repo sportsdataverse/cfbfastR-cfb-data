@@ -1,10 +1,12 @@
-"""The guard in front of the past-season rebuild of six datasets, on real rows.
+"""The guard in front of the past-season rebuild of seven datasets, on real rows.
 
 The tables are the ones the fixes' own tests use: ``fixtures/defensive_box_fill`` (the 2024
 Toledo game), ``fixtures/paper_index`` (three games whose last play holds an old score),
 the built rosters under ``cfb/`` and ``fixtures/past_season_fixes`` (six games' released
 odds beside their banked ones, and six released schedule rows) and
-``fixtures/special_teams_phase`` (the 2025 games with an SEC team).
+``fixtures/special_teams_phase`` (the 2025 games with an SEC team). The coach tables have
+``fixtures/past_season_fixes/coach_*_2011.parquet``: three teams' rows as released on
+2026-12-28 and as rebuilt, Arizona and Toledo with two coaches and Alabama with one.
 """
 
 from __future__ import annotations
@@ -32,7 +34,9 @@ WORKFLOW = ROOT / ".github" / "workflows" / "republish_past_seasons.yml"
 FLIPPED = 401643846
 ODDS = ("betting", "cfb_schedules")
 SPECIAL = "special_teams_phase"  # its rows are from 2025, the others from 2024
-OTHERS = tuple(d for d in F.SPECS if d != SPECIAL)
+COACHES = "coach_tendencies"  # needs a whole season of plays: its check has tests of its own
+TREES = tuple(d for d in F.SPECS if d != COACHES)
+OTHERS = tuple(d for d in TREES if d != SPECIAL)
 BANKED_ODDS = F.banked_odds  # the `banked` fixture replaces it
 
 
@@ -112,14 +116,14 @@ def _tables(trees, dataset: str) -> tuple[pl.DataFrame, pl.DataFrame]:
 
 
 def test_the_real_rebuild_has_nothing_unexplained(trees):
-    assert trees[2] == {d: [] for d in F.SPECS}
-    for dataset in F.SPECS:
+    assert trees[2] == {d: [] for d in TREES}
+    for dataset in TREES:
         old, new = _tables(trees, dataset)
         assert not old.equals(new), f"{dataset}: the fix reached the file"
 
 
 def test_every_file_the_upload_needs_is_written(trees):
-    for dataset, spec in F.SPECS.items():
+    for dataset, spec in ((d, F.SPECS[d]) for d in TREES):
         csv = "csv.gz" if dataset in ("cfb_rosters", "cfb_schedules") else "csv"
         for sub, ext in (("parquet", "parquet"), ("rds", "rds"), ("csv", csv)):
             path = trees[1] / dataset / sub / f"{spec.stem}_{_season(dataset)}.{ext}"
@@ -389,8 +393,36 @@ def test_a_problem_fails_the_build(trees, tmp_path, monkeypatch):
     assert F.main(args) == 1
 
 
+def _coach_rows() -> list[pl.DataFrame]:
+    path = FIX / "past_season_fixes"
+    old, new, teams = (
+        pl.read_parquet(path / f"coach_{n}_2011.parquet") for n in ("released", "rebuilt", "teams")
+    )
+    return [old, new, teams, teams.select("pos_team_id", all_named=pl.lit(True))]
+
+
+def test_only_games_that_changed_coach_may_move():
+    old, new, teams, named = _coach_rows()
+    assert F.coach_problems(old, new, teams, named) == []
+    games = new.select("pos_team", "coach", "games").sort("pos_team", "coach").rows()
+    assert ("Toledo Rockets", "Matt Campbell", 1) in games and ("Toledo Rockets", "Tim Beckman", 12) in games
+    assert old.filter(pl.col("pos_team") == "Toledo Rockets").select("coach", "games").rows() == [("Matt Campbell", 13)]
+
+    saban = pl.col("coach") == "Nick Saban"
+    value = next(c for c, t in new.schema.items() if t == pl.Float64 and new.filter(saban)[c].item() is not None)
+    moved = new.with_columns(pl.when(saban).then(pl.col(value) + 1).otherwise(value).alias(value))
+    assert F.coach_problems(old, moved, teams, named) == ["a coach with the same games and plays has other values"]
+    # a play or a game too few, or handed out twice
+    for off in (-1, 1):
+        plays = (pl.col("plays") + pl.when(pl.col("coach") == "Tim Kish").then(off).otherwise(0)).cast(new.schema["plays"])
+        short = new.with_columns(plays=plays)
+        assert F.coach_problems(old, short, teams, named) == ["plays: 1 teams' coaches do not add up to the team"]
+    assert F.coach_problems(old, new.filter(~saban), teams, named)[0].startswith("teams lost")
+    assert F.coach_problems(old, pl.concat([new, new.filter(saban)]), teams, named) == ["a coach has two rows for one team"]
+
+
 def test_the_workflow_downloads_every_table_the_build_reads():
     text = WORKFLOW.read_text(encoding="utf-8")
     tags = {s.tag for s in F.SPECS.values()}
-    tags |= {"espn_cfb_player_box", "espn_cfb_adv_team", "espn_cfb_pbp"}
+    tags |= {"espn_cfb_player_box", "espn_cfb_adv_team", "espn_cfb_pbp", "espn_cfb_team_tendencies"}
     assert [t for t in sorted(tags) if t not in text] == []

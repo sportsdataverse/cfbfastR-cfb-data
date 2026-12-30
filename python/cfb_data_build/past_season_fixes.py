@@ -21,6 +21,9 @@ files that are already released, plus the banked odds files for ``betting``.
 * ``special_teams_phase`` (NM-0770): the field goals tried before fourth down count for
   the kickers (:func:`cfb_data_build.special_teams_phase.with_fg_make_prob`), rebuilt from
   the released pbp and schedule.
+* ``coach_tendencies`` (ACC-2026-0575): each head coach has the games they coached, not the
+  team's season (:mod:`cfb_data_build.coach_games`), rebuilt from the released pbp and
+  schedule. Commit the rebuilt parquets under ``cfb/`` too: ``coach_careers`` sums those.
 
 Every rebuilt table is held against the released one: a difference its fix does not explain
 is a problem, and one problem stops the upload of every season. ``release_tree`` lays the
@@ -48,6 +51,8 @@ from typing import Any
 
 import polars as pl
 
+from cfb_data_build.build import _resolve_team_names
+from cfb_data_build.coach_games import game_coaches
 from cfb_data_build.config import REGISTRY, DatasetSpec
 from cfb_data_build.defensive_box_fill import STATS, fill_from_box
 from cfb_data_build.derived import METADATA
@@ -67,6 +72,7 @@ from cfb_data_build.schedules_unified import (
 from cfb_data_build.special_teams_phase import OUTPUT_SCHEMA as SPECIAL_TEAMS_SCHEMA
 from cfb_data_build.special_teams_phase import fbs_plays, special_teams_table
 from cfb_data_build.summaries_republish import _moved
+from cfb_data_build.tendencies import coach_tendencies, counted_plays, require_coaches
 from cfb_data_ingest import RAW_BASE
 
 SPECS: dict[str, DatasetSpec] = {
@@ -76,6 +82,7 @@ SPECS: dict[str, DatasetSpec] = {
     "betting": REGISTRY["betting"],
     "cfb_schedules": SCHEDULES_SPEC,
     "special_teams_phase": DERIVED_SPECS["special_teams_phase"],
+    "coach_tendencies": REGISTRY["coach_tendencies"],
 }
 #: Datasets whose release carries ``.csv.gz`` and no plain ``.csv``.
 GZIPPED = ("cfb_rosters", "cfb_schedules")
@@ -304,6 +311,46 @@ def special_teams_problems(
     return problems
 
 
+def coach_problems(
+    old: pl.DataFrame, new: pl.DataFrame, teams: pl.DataFrame, named: pl.DataFrame
+) -> list[str]:
+    """Anything but games that moved from one head coach to another, or to one from none.
+
+    ``teams`` is the season's ``team_tendencies``: a team whose every game has a coach
+    (``named``: ``pos_team_id``, ``all_named``) splits its games and plays among them exactly,
+    and no team gives out more than it has.
+    """
+    if set(old.columns) != set(new.columns):
+        return [f"columns differ: {sorted(set(old.columns) ^ set(new.columns))[:5]}"]
+    new = new.select(old.columns)
+    if moved := [c for c in old.columns if old.schema[c] != new.schema[c]]:
+        return [f"types differ: {moved[:5]}"]
+    by = ["pos_team_id", "coach"]
+    if new.select(by).is_duplicated().any():
+        return ["a coach has two rows for one team"]
+    problems = []
+    if lost := sorted(set(old["pos_team_id"]) - set(new["pos_team_id"])):
+        problems.append(f"teams lost: {lost[:5]}")
+    # a coach who kept every game keeps the row
+    kept = new.join(old.select(*by, "games", "plays"), on=[*by, "games", "plays"], how="semi")
+    before = old.join(kept.select(by), on=by, how="semi").sort(by)
+    if not _same(before, kept.sort(by)):
+        problems.append("a coach with the same games and plays has other values")
+    count = ["games", "plays"]
+    split = (
+        new.group_by("pos_team_id")
+        .agg(pl.col(count).sum())
+        .join(teams.select("pos_team_id", *count), on="pos_team_id", how="left", suffix="_team")
+        .join(named, on="pos_team_id", how="left")
+    )
+    for c in count:
+        have, whole = pl.col(c), pl.col(f"{c}_team")
+        wrong = (have > whole) | ((have != whole) & pl.col("all_named"))
+        if n := split.filter(wrong.fill_null(True)).height:
+            problems.append(f"{c}: {n} teams' coaches do not add up to the team")
+    return problems
+
+
 def _path(tree: Path, dataset: str, stem: str, season: int) -> Path:
     return tree / dataset / "parquet" / f"{dataset_stem(stem, season)}.parquet"
 
@@ -357,6 +404,33 @@ def _special_teams(season: int, released: Path) -> tuple[pl.DataFrame, list[str]
     return new, special_teams_problems(old, new, plays)
 
 
+def _coaches(season: int, released: Path) -> tuple[pl.DataFrame, list[str]]:
+    def read(d: str, stem: str) -> pl.DataFrame:
+        return pl.read_parquet(_path(released, d, stem, season))
+
+    master = released / "cfb_schedule_master.parquet"  # cfbfastR-cfb-raw's, which has the scores
+    # the release names the teams; the build groups by their ids, as the game finals have them
+    pbp = read("pbp", "play_by_play")
+    plays = pbp.drop("pos_team", "def_pos_team").rename(
+        {"pos_team_id": "pos_team", "def_pos_team_id": "def_pos_team"}
+    )
+    coaches = require_coaches(game_coaches(season, master), season)
+    new = coach_tendencies(plays, coaches, read("cfb_schedules", "cfb_schedules"))
+    new = _resolve_team_names(new, season, master)
+    named = (
+        counted_plays(plays)
+        .select(pl.col("game_id").cast(pl.Int64), team_id=pl.col("pos_team").cast(pl.Int64))
+        .drop_nulls()
+        .unique()
+        .join(coaches, on=["game_id", "team_id"], how="left")
+        .group_by(pos_team_id="team_id")
+        .agg(all_named=pl.col("coach").is_not_null().all())
+    )
+    old = read("coach_tendencies", "coach_tendencies")
+    teams = read("team_tendencies", "team_tendencies")
+    return new, coach_problems(old, new, teams, named)
+
+
 #: dataset -> its rebuild: the new table and what the fix does not explain.
 REBUILDS: dict[str, Callable[[int, Path], tuple[pl.DataFrame, list[str]]]] = {
     "adv_defensive_players": _defenders,
@@ -365,6 +439,7 @@ REBUILDS: dict[str, Callable[[int, Path], tuple[pl.DataFrame, list[str]]]] = {
     "betting": _betting,
     "cfb_schedules": _schedules,
     "special_teams_phase": _special_teams,
+    "coach_tendencies": _coaches,
 }
 
 

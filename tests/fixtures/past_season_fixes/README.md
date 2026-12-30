@@ -20,3 +20,11 @@ Captured 2026-12-25.
 | 401421096 (2022) | completed with no score known, released as 0-0 |
 | 401013038 (2018) | called off at 7-0 |
 | 401207098 (2020), 401773541 (2025) | played; one side's points missing |
+
+## Coach seasons (ACC-2026-0575)
+
+The first 80 columns of Alabama, Arizona and Toledo in 2011, captured 2026-12-30.
+
+- `coach_released_2011.parquet`: from tag `espn_cfb_coach_tendencies`, uploaded 2026-12-28.
+- `coach_rebuilt_2011.parquet`: what `past_season_fixes` makes of the released plays.
+- `coach_teams_2011.parquet`: the teams' games and plays, from tag `espn_cfb_team_tendencies`.

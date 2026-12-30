@@ -44,7 +44,7 @@ Scores for run `retrain_20261201_v3`.
 
 ## Discussion
 
-Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions (the naive variant now gets its own LOSO pass, identical in protocol to the spread model). The naive WP **correlates ~0.93 with the spread WP** and, as expected, the two **diverge most in the first quarter** — when the pregame spread carries the most information and the game state carries the least. By the fourth quarter the mean absolute gap between naive and spread WP collapses (Q1 ~0.16 vs Q4 ~0.02), because `spread_time` has decayed away and both models are reading the same near-final game state. The calibration figure facets by quarter, the same cfbscrapR recipe as the spread model.
+Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions (the naive variant now gets its own LOSO pass, identical in protocol to the spread model). The naive WP **correlates ~0.93 with the spread WP** and, as expected, the two **diverge most in the first quarter** — when the pregame spread carries the most information and the game state carries the least. By the fourth quarter the mean absolute gap between naive and spread WP collapses (Q1 ~0.16 vs Q4 ~0.02), because `spread_time` has decayed away and both models are reading the same near-final game state. The calibration figure facets by quarter, the same cfbscrapR recipe as the spread model. The figure's caption averages the calibration error of its 4 panels (0.0057). Over all plays pooled it is 0.0038.
 
 
 ## Feature importance

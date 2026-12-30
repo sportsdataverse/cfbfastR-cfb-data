@@ -61,7 +61,7 @@ Scores for run `retrain_20261201_v3`.
 
 ## Discussion
 
-LOSO pooled: `logloss` 0.3463, Brier 0.1127, AUC 0.9233, pooled weighted calibration error 0.0036. The AUC near 0.92 and the sub-0.005 weighted calibration error mean the predicted win probabilities are both discriminating and well-calibrated across the whole probability range. The calibration figure facets by quarter so you can confirm calibration holds late in games (where WP is most actionable).
+LOSO pooled: `logloss` 0.3463, Brier 0.1127, AUC 0.9233, pooled weighted calibration error 0.0036. The AUC near 0.92 and the sub-0.005 weighted calibration error mean the predicted win probabilities are both discriminating and well-calibrated across the whole probability range. The calibration figure facets by quarter so you can confirm calibration holds late in games (where WP is most actionable). The figure's caption averages the calibration error of its 4 panels (0.0046). Over all plays pooled it is 0.0036.
 
 
 ## Feature importance

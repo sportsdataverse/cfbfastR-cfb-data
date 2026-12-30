@@ -39,7 +39,11 @@ A 6-feature XGBoost **multiclass softprob** over **76 classes** (integer gains -
 | metric | value |
 |---|---|
 | `importance_top` | yards_to_goal:16.0814, distance:13.1751, down:4.811, era:4.426, posteam_total:2.238, posteam_spread:2.1692 |
-| `first_down_cal_mae` | 0.005 |
+| `holdout_first_down_cal_err` | 0.0144 |
+| `holdout_first_down_brier` | 0.2055 |
+| `holdout_n_plays` | 25326 |
+| `holdout_n_games` | 824 |
+| `gate_record` | fd_refit_r3.gate.json |
 
 
 ## Calibration Results
@@ -49,7 +53,7 @@ A 6-feature XGBoost **multiclass softprob** over **76 classes** (integer gains -
 
 ## Discussion
 
-Calibration is evaluated by collapsing the 76-class gain distribution into **P(first down)** (sum of class probabilities for gains &ge; distance-to-go) and comparing to the empirical first-down rate. On the 2.2M-play corpus the **first-down calibration MAE is 0.005** — the predicted conversion probabilities are almost exactly right. The report renders two figures: the first-down calibration scatter and the feature-importance bar chart (where `era` ranks 4th).
+Calibration is evaluated by collapsing the 76-class gain distribution into **P(first down)** (sum of class probabilities for gains &ge; distance-to-go) and comparing to the empirical first-down rate. On 25,326 held-out third and fourth downs from 824 games of the 2026 regular season, the booster in the bundle has a **first-down calibration error of 0.0144** and a Brier score of 0.2055 (`models/fourth_down/fd_refit_r3.gate.json`). The report renders two figures: the first-down calibration scatter and the feature-importance bar chart (where `era` ranks 4th).
 
 
 ## Feature importance

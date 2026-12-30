@@ -57,7 +57,7 @@ Scores for run `retrain_20261201_v3`.
 
 ## Discussion
 
-Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over 2004-2026. The pooled **weighted calibration error is 0.0072** — predicted P(pass) tracks the empirical pass rate tightly across the probability range. The calibration figure **facets by down** (the xPass analogue of the WP quarter facets), so you can confirm calibration holds on each down — including the obvious-passing-down tails where tendency is most lopsided. `pass_oe` (pass minus xpass) is the actionable residual built on top of this surface.
+Metrics are pooled **leave-one-season-out (LOSO)** out-of-fold predictions over 2004-2026. The pooled **weighted calibration error is 0.0072** — predicted P(pass) tracks the empirical pass rate tightly across the probability range. The calibration figure **facets by down** (the xPass analogue of the WP quarter facets), so you can confirm calibration holds on each down — including the obvious-passing-down tails where tendency is most lopsided. `pass_oe` (pass minus xpass) is the actionable residual built on top of this surface. The figure's caption averages the calibration error of its 4 panels (0.0084). Over all plays pooled it is 0.0072.
 
 
 ## Feature importance

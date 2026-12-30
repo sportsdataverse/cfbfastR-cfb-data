@@ -172,11 +172,12 @@ def _refuse_two_retrains(models) -> None:
 QBR_RECORDS = Path(__file__).resolve().parents[3] / "models" / "qbr"
 
 
-def _bring_qbr_record(model_path: Path, records: Path | None = None) -> None:
+def _bring_qbr_record(model_path: Path) -> None:
     """Put the committed gate record of exactly this QBR model beside it, when it has none there.
 
-    ``train-qbr`` and ``regate-qbr`` write the record to ``models/qbr/``, not to the retrain's folder.
-    Only a record that names this file's sha256 is taken, and ``check_gate`` still judges it.
+    ``train-qbr`` writes its record beside the model; a model gated later (``regate-qbr``, the live one) has
+    its record in ``models/qbr/`` only. Only a record that names this file's sha256 is taken, and
+    ``check_gate`` still judges it.
     """
     import json
     import shutil
@@ -185,7 +186,7 @@ def _bring_qbr_record(model_path: Path, records: Path | None = None) -> None:
     if beside.exists():
         return
     sha = _sha256(model_path)
-    for record in sorted((records or QBR_RECORDS).glob("*.gate.json")):
+    for record in sorted(QBR_RECORDS.glob("*.gate.json")):
         if json.loads(record.read_text(encoding="utf-8")).get("candidate_sha256") == sha:
             shutil.copyfile(record, beside)
             print(f"{model_path.name}: gate record taken from {record}")

@@ -1,9 +1,11 @@
-"""Builder: ESPN CFB season tendencies per head coach (team-season attribution from data/cfb_coach_seasons.csv).
+"""Builder: ESPN CFB season tendencies per head coach (each has the games they coached).
 
 Thin entrypoint. The build lives in ``cfb_data_build``; this file exists so
 the directory listing is the pipeline and each dataset is runnable on its own.
-The head coach of each team-season comes from the vendored roster
-(``cfb_data_build.coaches``; refresh from CFBD with ``python -m cfb_data_build.coaches``).
+The head coach of each game comes from ``cfb_data_build.coach_games``, which lays the
+records in ``data/cfb_coach_seasons.csv`` (refresh from CFBD with ``python -m
+cfb_data_build.coaches``) over the season's results, then reads the games checked by
+hand in ``data/cfb_coach_runs.csv``.
 
 **No R twin yet.** The tendencies live in sdv-py's shared football layer; the R
 port is a tracked follow-up, and the dataset is declared in ``KNOWN_UNPAIRED``

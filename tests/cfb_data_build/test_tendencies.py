@@ -10,6 +10,7 @@ import pytest
 from cfb_data_build import coaches as coaches_mod
 from cfb_data_build import tendencies as tend
 from cfb_data_build.build import build_careers, build_dataset_frame
+from cfb_data_build.coach_games import GAME_COACH_SCHEMA
 from cfb_data_build.config import PKG_FUNCTION, REGISTRY, TENDENCIES_ORDER
 from cfb_data_build.io import dataset_stem, write_dataset
 
@@ -58,10 +59,11 @@ def test_coach_attribution_and_careers(plays, tmp_path):
     coaches = pl.DataFrame(
         {
             "season": [2024, 2024],
+            "game_id": [GAME_A, GAME_A],
             "team_id": [194, 2006],
             "coach": ["Coach Home", "Coach Away"],
         },
-        schema=coaches_mod.TEAM_COACH_SCHEMA,
+        schema=GAME_COACH_SCHEMA,
     )
     c = tend.coach_tendencies(plays, coaches)
     assert (
@@ -200,10 +202,16 @@ def test_vendored_roster_and_school_ids(tmp_path):
     sched.write_parquet(path)
     ids = coaches_mod.school_team_ids(path, 2024)
     assert ids.schema == {"team_id": pl.Int64, "school": pl.Utf8} and ids.height == 2
-    tc = coaches_mod.team_coaches(2024, path, roster)
-    assert tc.schema == coaches_mod.TEAM_COACH_SCHEMA
-    assert tc.filter(pl.col("team_id") == 194)["coach"].to_list() == ["Ryan Day"]
-    assert coaches_mod.team_coaches(1999, path, roster).height == 0
+    assert coaches_mod.school_team_ids(path, 1999).height == 0
+
+
+def _season_coaches(season: int) -> pl.DataFrame:
+    """``(team_id, coach)`` of each school the roster names with one clear coach."""
+    roster = coaches_mod.load_coach_seasons().filter(
+        (pl.col("season") == season) & pl.col("clean_attribution")
+    )
+    ids = coaches_mod.school_team_ids(NAMES_FIX, season)
+    return ids.join(roster, on="school").select("team_id", "coach")
 
 
 #: ESPN id, the roster's (CFBD) school name, the older schedule spelling and a season that used it
@@ -239,7 +247,7 @@ def test_a_renamed_school_keeps_its_coach(team_id, school, older, season):
     )
     clean = roster.filter(pl.col("clean_attribution"))["coach"].to_list()
     assert len(clean) == 1
-    got = coaches_mod.team_coaches(season, NAMES_FIX)
+    got = _season_coaches(season)
     assert got.filter(pl.col("team_id") == team_id)["coach"].to_list() == clean
 
 
@@ -264,7 +272,7 @@ def test_older_names_only_add_coaches_and_never_share_a_name():
             .select("team_id", "coach")
             .iter_rows()
         )
-        got = coaches_mod.team_coaches(season, NAMES_FIX)
+        got = _season_coaches(season)
         after = set(got.select("team_id", "coach").iter_rows())
         assert before <= after, season
         assert got["team_id"].is_unique().all(), season
@@ -280,7 +288,7 @@ def test_older_names_only_add_coaches_and_never_share_a_name():
 def test_a_coach_fired_after_four_games_does_not_own_the_season():
     # CFBD names no interim, so each reads as the school's only coach (4 of 12 games)
     for season, team_id in ((2013, 41), (2016, 2229)):
-        got = coaches_mod.team_coaches(season, NAMES_FIX)
+        got = _season_coaches(season)
         assert got.height > 100 and team_id not in got["team_id"].to_list()
     # the daily refresh rereads CFBD, which still lists the fired coach alone
     record = {"school": "UConn", "games": 4, "wins": 0, "losses": 4}
@@ -322,7 +330,7 @@ def test_careers_list_a_renamed_school_once(tmp_path):
     assert out["teams"].to_list() == ["UConn Huskies, Maryland Terrapins"]
 
 
-def test_a_school_name_never_matches_two_teams(tmp_path, capsys):
+def test_a_school_name_never_matches_two_teams(tmp_path):
     path = tmp_path / "sched.parquet"
     pl.DataFrame(
         {
@@ -345,30 +353,6 @@ def test_a_school_name_never_matches_two_teams(tmp_path, capsys):
         coaches_mod.school_team_ids(path, 2010).select("school", "team_id").iter_rows()
     )
     assert ids == {"Old A": 1, "New A": 1, "B": 2, "C": 3, "Taken": 4, "D": 4}
-    # a school the schedule never names is reported, not dropped in silence
-    unseen = (
-        coaches_mod.load_coach_seasons()
-        .head(1)
-        .with_columns(
-            season=pl.lit(2020, pl.Int64),
-            school=pl.lit("Unseen"),
-            clean_attribution=True,
-        )
-    )
-    assert coaches_mod.team_coaches(2020, path, unseen).height == 0
-    assert "Unseen" in capsys.readouterr().out
-    # a roster that names one team twice: the season's own name wins
-    roster = pl.DataFrame(
-        {
-            "season": [2020, 2020],
-            "coach": ["Older Name", "Season Name"],
-            "school": ["Old A", "New A"],
-            "clean_attribution": [True, True],
-        }
-    )
-    assert coaches_mod.team_coaches(2020, path, roster)["coach"].to_list() == [
-        "Season Name"
-    ]
 
 
 def test_cfbd_rows_and_refresh(tmp_path):
@@ -789,11 +773,12 @@ def test_team_and_coach_tendencies_carry_game_context(three_games):
     )
     coaches = pl.DataFrame(
         {
-            "season": [2024, 2024],
-            "team_id": [194, 2006],
-            "coach": ["Coach Home", "Coach Away"],
+            "season": [2024] * 6,
+            "game_id": [g for g in (GAME_A, GAME_B, GAME_C) for _ in range(2)],
+            "team_id": [194, 2006] * 3,
+            "coach": ["Coach Home", "Coach Away"] * 3,
         },
-        schema=coaches_mod.TEAM_COACH_SCHEMA,
+        schema=GAME_COACH_SCHEMA,
     )
     c = tend.coach_tendencies(three_games, coaches, _schedule())
     home_c = c.filter(pl.col("coach") == "Coach Home").row(0, named=True)
@@ -805,6 +790,23 @@ def test_team_and_coach_tendencies_carry_game_context(three_games):
         "games_after_bye",
     ):
         assert home_c[k] == osu[k], k
+
+
+def test_a_season_that_changed_hands_has_a_row_per_coach(three_games):
+    """Each coach gets the games they coached, not the team's season."""
+    coaches = pl.DataFrame(
+        {
+            "season": [2024] * 3,
+            "game_id": [GAME_A, GAME_B, GAME_C],
+            "team_id": [194] * 3,
+            "coach": ["Fired Coach", "Fired Coach", "Interim Coach"],
+        },
+        schema=GAME_COACH_SCHEMA,
+    )
+    c = tend.coach_tendencies(three_games, coaches, _schedule())
+    team = tend.team_tendencies(three_games, _schedule()).filter(pl.col("pos_team") == 194)
+    assert dict(c.select("coach", "games").iter_rows()) == {"Fired Coach": 2, "Interim Coach": 1}
+    assert c["plays"].sum() == team["plays"].item() and c["def_plays"].sum() == team["def_plays"].item()
 
 
 def test_build_season_joins_the_season_schedule(tmp_path, monkeypatch):

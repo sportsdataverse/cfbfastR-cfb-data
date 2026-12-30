@@ -337,8 +337,8 @@ USAGE_ADV_ORDER: list[str] = [f"adv_{k}" for _, k, _ in _USAGE_SECTIONS]
 USAGE_LEADERBOARD_ORDER: list[str] = [f"usage_{k}" for _, _, k in _USAGE_SECTIONS]
 
 # Team then coach seasons (shims 61-62), then careers (63), which reads the
-# written coach seasons. Coach attribution is per team-season from
-# ``data/cfb_coach_seasons.csv`` (cfb_data_build.coaches).
+# written coach seasons. A coach gets the games they coached
+# (cfb_data_build.coach_games).
 TENDENCIES_ORDER: list[str] = ["team_tendencies", "coach_tendencies", "coach_careers"]
 
 # The team-summaries family builds from the RELEASED espn_cfb_pbp (not

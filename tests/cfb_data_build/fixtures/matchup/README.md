@@ -71,3 +71,9 @@ home venue inline), `cfbd_coaches_thru_2025.parquet` (4,496 coach-school-seasons
 `/coaches?minYear=1990&maxYear=2025`). Oracle for all four = the side / meta / weather columns of
 `matchup_line_2025.csv`; bars and the source-version columns that are NOT compared (colours, logo
 CDN, corrected venue rows) are recorded in `tests/cfb_data_build/test_matchup_side.py`.
+
+
+`espn_as_cfbfastr_plays.parquet`, `_games.parquet` and `_2015_r.parquet` (captured 2026-12-30): games
+400763593 and 400787302 of 2015 from the `espn_cfb_pbp` and `cfbfastR_cfb_pbp` releases, and 302470333 of
+2010 from the first, with their schedule rows from cfbfastR-cfb-raw. Only the columns
+`matchup_espn_pbp` reads, and the ones it makes.

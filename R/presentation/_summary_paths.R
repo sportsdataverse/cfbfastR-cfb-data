@@ -1,6 +1,7 @@
 # Shared data readers for the presentation scripts (playoff / postweek /
-# previews / trends). They consume the season tables the team-summaries creator
-# (R/espn_cfb_15_team_summaries_creation.R) produces as gzipped CSV.
+# previews / trends). They consume the season tables the daily Python build
+# (python/cfb_data_build/) writes and publishes as plain CSV. Do not read a .csv.gz of
+# these tables: the build does not update them, and 2026 on has none.
 #
 # The repo's cfb/ tree is gitignored, so the canonical copy of each dataset lives
 # in the sportsdataverse-data GitHub release (tags espn_cfb_team_summaries /
@@ -15,7 +16,7 @@ suppressPackageStartupMessages({
 SDV_DATA_RELEASE_BASE <- "https://github.com/sportsdataverse/sportsdataverse-data/releases/download"
 
 summary_local_path <- function(dataset, stem, season) {
-    file.path("cfb", dataset, "csv", sprintf("%s_%d.csv.gz", stem, as.integer(season)))
+    file.path("cfb", dataset, "csv", sprintf("%s_%d.csv", stem, as.integer(season)))
 }
 
 read_summary_dataset <- function(dataset, stem, tag, season) {
@@ -24,8 +25,8 @@ read_summary_dataset <- function(dataset, stem, tag, season) {
     if (file.exists(local)) {
         return(readr::read_csv(local, show_col_types = FALSE))
     }
-    url <- sprintf("%s/%s/%s_%d.csv.gz", SDV_DATA_RELEASE_BASE, tag, stem, season)
-    tmp <- tempfile(fileext = ".csv.gz")
+    url <- sprintf("%s/%s/%s_%d.csv", SDV_DATA_RELEASE_BASE, tag, stem, season)
+    tmp <- tempfile(fileext = ".csv")
     utils::download.file(url, tmp, mode = "wb", quiet = TRUE)
     readr::read_csv(tmp, show_col_types = FALSE)
 }

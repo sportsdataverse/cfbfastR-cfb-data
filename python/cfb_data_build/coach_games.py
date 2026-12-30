@@ -13,9 +13,15 @@ the interim's own record. :func:`game_coaches` does that for a season.
 * CFBD leaves some interims out. The games one listed coach's record does not cover have
   no coach here, unless ``data/cfb_coach_runs.csv`` names one.
 * ``data/cfb_coach_runs.csv`` holds the runs of games checked by hand, by date: interims
-  CFBD leaves out, and bowls it credits to the coach who had already left. It wins.
+  CFBD leaves out, suspensions, and bowls it credits to the coach who had already left. It
+  wins. A run with no coach is one that two shared.
 * The newest season's records lag its games, so the games after them go to the coach whose
-  run is last.
+  run is last. An interim listed before the fired coach's last game is counted has that game
+  until it is.
+
+A game is the coach's whose official record holds it. Ryan Day has Ohio State's first three of
+2018 and Biff Poggi Michigan's third and fourth of 2025. Michigan's last three of the 2023
+regular season stay with the suspended Jim Harbaugh, because the NCAA credits them to him.
 
 A team-season with no usable record keeps no coach rather than a guess.
 """
@@ -44,7 +50,7 @@ GAME_COACH_SCHEMA: dict[str, type[pl.DataType]] = {
     "team_id": pl.Int64,
     "coach": pl.Utf8,
 }
-#: scheduled, never played
+#: scheduled, never played: a finished season with one of these is not still being played
 _NOT_PLAYED = ("STATUS_CANCELED", "STATUS_POSTPONED", "STATUS_FORFEIT")
 #: how far a season's records may be from its results in all and still place a cut
 MAX_MISS = 2
@@ -110,38 +116,35 @@ def team_results(schedule: str | Path, season: int) -> pl.DataFrame:
     )
 
 
-def _cuts(games: int, coaches: int) -> Iterator[tuple[int, Cut]]:
-    """Every cut of ``games``, with its number of runs: one run per coach, then a coach who came back."""
-    orders = [(coaches, order) for order in permutations(range(coaches))]
-    if coaches == 2:
-        orders += [(3, (0, 1, 0)), (3, (1, 0, 1))]
-    for runs, order in orders:
-        for at in combinations(range(1, games), runs - 1):
+def _cuts(games: int, coaches: int) -> Iterator[Cut]:
+    """Every cut of ``games`` with one run per coach. A coach who came back is a checked run."""
+    for order in permutations(range(coaches)):
+        for at in combinations(range(1, games), coaches - 1):
             edges = (0, *at, games)
-            yield runs, tuple((who, edges[i], edges[i + 1]) for i, who in enumerate(order))
+            yield tuple((who, edges[i], edges[i + 1]) for i, who in enumerate(order))
 
 
 def record_cuts(results: list[str], records: list[Record | None]) -> list[Cut]:
     """The cuts closest to each coach's own record; ``None`` is a coach whose record nobody lists.
 
-    An exact cut wins, with one run per coach before a coach who came back (a suspension:
-    Ohio State 2018). Failing that, one run each that misses by at most :data:`MAX_MISS` wins
-    and losses in all: a record can lack a game ESPN counts, or count one twice.
+    They may miss by :data:`MAX_MISS` wins and losses in all, because a record can lack a game
+    ESPN counts, or count one twice.
     """
 
     def miss(cut: Cut) -> int:
         off = 0
-        for who, record in enumerate(records):
+        for who, a, b in cut:
+            record = records[who]
             if record is not None:
-                mine = [r for w, a, b in cut if w == who for r in results[a:b]]
+                mine = results[a:b]
                 off += abs(mine.count("W") - record[0]) + abs(mine.count("L") - record[1])
         return off
 
-    found: dict[tuple[int, int], list[Cut]] = {}
-    for runs, cut in _cuts(len(results), len(records)):
+    found: dict[int, list[Cut]] = {}
+    for cut in _cuts(len(results), len(records)):
         off = miss(cut)
-        if off == 0 or (off <= MAX_MISS and runs == len(records)):
-            found.setdefault((off, runs), []).append(cut)
+        if off <= MAX_MISS:
+            found.setdefault(off, []).append(cut)
     return found[min(found)] if found else []
 
 
@@ -163,9 +166,8 @@ def assign_games(
     if len(coaches) == 1:
         wins, losses = records[0] or (n, n)
         short = (results.count("W") - wins, results.count("L") - losses)
-        # records lag while the season is played; a coach who had the job before and after kept it
-        if live or min(short) < 0 or sum(short) == 0 or (coaches[0]["before"] and coaches[0]["after"]):
-            return [0] * n
+        if live or min(short) < 0 or sum(short) == 0:
+            return [0] * n  # records lag while the season is played
         if sum(short) == 1 and coaches[0]["after"]:
             return [0] * n  # a game ESPN counts and the record does not
         records.append(None)

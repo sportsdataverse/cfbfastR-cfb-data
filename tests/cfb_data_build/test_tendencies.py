@@ -202,10 +202,16 @@ def test_vendored_roster_and_school_ids(tmp_path):
     sched.write_parquet(path)
     ids = coaches_mod.school_team_ids(path, 2024)
     assert ids.schema == {"team_id": pl.Int64, "school": pl.Utf8} and ids.height == 2
-    tc = coaches_mod.team_coaches(2024, path, roster)
-    assert tc.schema == coaches_mod.TEAM_COACH_SCHEMA
-    assert tc.filter(pl.col("team_id") == 194)["coach"].to_list() == ["Ryan Day"]
-    assert coaches_mod.team_coaches(1999, path, roster).height == 0
+    assert coaches_mod.school_team_ids(path, 1999).height == 0
+
+
+def _season_coaches(season: int) -> pl.DataFrame:
+    """``(team_id, coach)`` of each school the roster names with one clear coach."""
+    roster = coaches_mod.load_coach_seasons().filter(
+        (pl.col("season") == season) & pl.col("clean_attribution")
+    )
+    ids = coaches_mod.school_team_ids(NAMES_FIX, season)
+    return ids.join(roster, on="school").select("team_id", "coach")
 
 
 #: ESPN id, the roster's (CFBD) school name, the older schedule spelling and a season that used it
@@ -241,7 +247,7 @@ def test_a_renamed_school_keeps_its_coach(team_id, school, older, season):
     )
     clean = roster.filter(pl.col("clean_attribution"))["coach"].to_list()
     assert len(clean) == 1
-    got = coaches_mod.team_coaches(season, NAMES_FIX)
+    got = _season_coaches(season)
     assert got.filter(pl.col("team_id") == team_id)["coach"].to_list() == clean
 
 
@@ -266,7 +272,7 @@ def test_older_names_only_add_coaches_and_never_share_a_name():
             .select("team_id", "coach")
             .iter_rows()
         )
-        got = coaches_mod.team_coaches(season, NAMES_FIX)
+        got = _season_coaches(season)
         after = set(got.select("team_id", "coach").iter_rows())
         assert before <= after, season
         assert got["team_id"].is_unique().all(), season
@@ -282,7 +288,7 @@ def test_older_names_only_add_coaches_and_never_share_a_name():
 def test_a_coach_fired_after_four_games_does_not_own_the_season():
     # CFBD names no interim, so each reads as the school's only coach (4 of 12 games)
     for season, team_id in ((2013, 41), (2016, 2229)):
-        got = coaches_mod.team_coaches(season, NAMES_FIX)
+        got = _season_coaches(season)
         assert got.height > 100 and team_id not in got["team_id"].to_list()
     # the daily refresh rereads CFBD, which still lists the fired coach alone
     record = {"school": "UConn", "games": 4, "wins": 0, "losses": 4}
@@ -324,7 +330,7 @@ def test_careers_list_a_renamed_school_once(tmp_path):
     assert out["teams"].to_list() == ["UConn Huskies, Maryland Terrapins"]
 
 
-def test_a_school_name_never_matches_two_teams(tmp_path, capsys):
+def test_a_school_name_never_matches_two_teams(tmp_path):
     path = tmp_path / "sched.parquet"
     pl.DataFrame(
         {
@@ -347,30 +353,6 @@ def test_a_school_name_never_matches_two_teams(tmp_path, capsys):
         coaches_mod.school_team_ids(path, 2010).select("school", "team_id").iter_rows()
     )
     assert ids == {"Old A": 1, "New A": 1, "B": 2, "C": 3, "Taken": 4, "D": 4}
-    # a school the schedule never names is reported, not dropped in silence
-    unseen = (
-        coaches_mod.load_coach_seasons()
-        .head(1)
-        .with_columns(
-            season=pl.lit(2020, pl.Int64),
-            school=pl.lit("Unseen"),
-            clean_attribution=True,
-        )
-    )
-    assert coaches_mod.team_coaches(2020, path, unseen).height == 0
-    assert "Unseen" in capsys.readouterr().out
-    # a roster that names one team twice: the season's own name wins
-    roster = pl.DataFrame(
-        {
-            "season": [2020, 2020],
-            "coach": ["Older Name", "Season Name"],
-            "school": ["Old A", "New A"],
-            "clean_attribution": [True, True],
-        }
-    )
-    assert coaches_mod.team_coaches(2020, path, roster)["coach"].to_list() == [
-        "Season Name"
-    ]
 
 
 def test_cfbd_rows_and_refresh(tmp_path):

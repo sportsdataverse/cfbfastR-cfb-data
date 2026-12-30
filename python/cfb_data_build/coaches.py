@@ -7,12 +7,11 @@ and :mod:`cfb_data_build.coach_games` works out each game's coach from them:
 wins, losses, clean_attribution) names the head coach of each school-season;
 ``games`` is games coached (wins + losses, + ties where CFBD reports them) and
 :func:`load_coach_seasons` refuses a roster where it is smaller than the record.
-``clean_attribution`` marks the coach who owns the school-season: a school's
-only coach owns it outright (CFBD reports ``games: 0`` while a season is in
-progress, so no share could be computed); with two or more coaches the one
-who led at least 80% of the school's counted games owns it, and a split
-season with no clear majority is left unattributed rather than credited to
-either.
+``clean_attribution`` marks the coach who led nearly all of the school-season: a
+school's only coach (CFBD reports ``games: 0`` while a season is in progress, so
+no share could be computed), or the one of several who led at least 80% of its
+counted games. No build reads it: a coach gets the games they coached, never a
+whole season for leading most of it.
 
 ``school`` is the CFBD school name, which is the ESPN ``location`` the schedule
 master carries as ``home_location`` / ``away_location`` TODAY. CFBD uses it for
@@ -22,7 +21,7 @@ Antonio, Appalachian State), so :func:`school_team_ids` matches a school on any
 name its ESPN team id has carried in any season.
 
 CFBD can leave an interim coach out, which makes a coach fired in September the
-school's only one; :data:`PART_SEASON` names the seasons to leave unattributed.
+school's only one; :data:`PART_SEASON` names those the marker leaves out.
 
 Refresh (a new season, or a correction) reads the CFBD ``/coaches`` endpoint::
 
@@ -63,11 +62,6 @@ COACH_SCHEMA: dict[str, type[pl.DataType]] = {
     "wins": pl.Int64,
     "losses": pl.Int64,
     "clean_attribution": pl.Boolean,
-}
-TEAM_COACH_SCHEMA: dict[str, type[pl.DataType]] = {
-    "season": pl.Int64,
-    "team_id": pl.Int64,
-    "coach": pl.Utf8,
 }
 _UA = {"User-Agent": "Mozilla/5.0 (compatible; sportsdataverse/cfb-data)"}
 _RENVIRON = (Path.home() / ".Renviron", Path.home() / "Documents" / ".Renviron")
@@ -137,35 +131,6 @@ def school_team_ids(schedule: str | Path, season: int) -> pl.DataFrame:
     )
     now = now.filter(pl.len().over("school") == 1)
     return pl.concat([now.sort("team_id", "school"), other.sort("team_id", "school")])
-
-
-def team_coaches(
-    season: int, schedule: str | Path, roster: pl.DataFrame | None = None
-) -> pl.DataFrame:
-    """``(season, team_id, coach)`` for every cleanly attributed school-season.
-
-    A school with two coaches in the roster for the season (neither clean) is
-    absent, and so are schools the schedule never names, which are printed: a
-    team that did not play, or a spelling no season of the schedule carries.
-    """
-    roster = load_coach_seasons() if roster is None else roster
-    rows = roster.filter(
-        (pl.col("season") == int(season)) & (pl.col("clean_attribution") == True)
-    )
-    if rows.height == 0:
-        return pl.DataFrame(schema=TEAM_COACH_SCHEMA)
-    ids = school_team_ids(schedule, season)
-    assert rows.schema["school"] == ids.schema["school"]
-    missed = rows.join(ids, on="school", how="anti")["school"].sort().to_list()
-    if missed:
-        print(f"  coaches {season}: no team in the schedule for {missed}")
-    out = (
-        # ids order (the season's own name first) decides if a roster names a team twice
-        ids.join(rows, on="school", how="inner", maintain_order="left")
-        .select("season", "team_id", "coach")
-        .unique(subset=["season", "team_id"], keep="first", maintain_order=True)
-    )
-    return out.cast(TEAM_COACH_SCHEMA)  # type: ignore[arg-type]
 
 
 def coach_rows_from_cfbd(payload: list[dict[str, Any]], season: int) -> pl.DataFrame:

@@ -77,3 +77,7 @@ CDN, corrected venue rows) are recorded in `tests/cfb_data_build/test_matchup_si
 400763593 and 400787302 of 2015 from the `espn_cfb_pbp` and `cfbfastR_cfb_pbp` releases, and 302470333 of
 2010 from the first, with their schedule rows from cfbfastR-cfb-raw. Only the columns
 `matchup_espn_pbp` reads, and the ones it makes.
+
+`released_line_2015_quarterbacks.parquet` and `_2019_quarterbacks.parquet` (captured 2026-12-31): the
+`cfb_matchup_line` release's games of Connecticut, Florida International and UT San Antonio (2015) and
+of San José State (2019), all columns, before their quarterbacks were filled.

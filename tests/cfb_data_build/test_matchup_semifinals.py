@@ -146,7 +146,7 @@ def test_both_republishes_check_before_uploading(module, tmp_path, monkeypatch):
 
 def test_the_workflow_runs_every_fix_one_at_a_time():
     text = (WORKFLOWS / "republish_matchup_epa.yml").read_text(encoding="utf-8")
-    assert "options: [epa, semifinals, first_seasons]" in text
+    assert "options: [epa, semifinals, first_seasons, quarterbacks]" in text
     assert "group: republish-matchup-epa\n" in text
     build, publish_job = text.split("\n  publish:\n")
     assert '-m "cfb_data_build.matchup_$FIX" build' in build

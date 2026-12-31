@@ -93,6 +93,7 @@ MASCOT_ALIASES: dict[str, str] = {
     "floridainternationalgoldenpanthers": "floridainternationalpanthers",
     "floridaintlgoldenpanthers": "floridainternationalpanthers",
     "louisianamonroewarhawks": "ulmonroewarhawks",
+    "sanjosestspartans": "sanjosestatespartans",
     "southernmississippigoldeneagles": "southernmissgoldeneagles",
     "umassminutemen": "massachusettsminutemen",
     "utsanantonioroadrunners": "utsaroadrunners",

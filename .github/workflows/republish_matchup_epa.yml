@@ -1,12 +1,14 @@
 name: Republish past matchup files
 
-# Three fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
+# Four fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
 #   epa         replaces the EPA columns of cfb_matchup_features and cfb_matchup_line: CFBD's ppa
 #               out, this repo's own EPA from espn_cfb_adv_team_gamelog in (ACC-2026-0623)
 #   semifinals  adds the CFP semifinals of 2015 to 2023 to cfb_matchup_line; it rebuilds the
 #               season to get the rows, so its build step reads CFBD
 #   first_seasons  adds the seasons 2004 to 2014 to cfb_matchup_line, which started in 2015
 #               (ACC-2026-0213); new files only, so its build step reads CFBD too
+#   quarterbacks  fills the empty quarterback cells of cfb_matchup_line, 2004 to 2025, from the table
+#               in data/ (NM-1058); only the seasons it fills are uploaded
 #
 # Manual only, and it plans (builds and compares, uploads nothing) unless `publish` is
 # ticked. Every season is held against the released files: one change the fix does not explain
@@ -21,9 +23,9 @@ on:
         description: 'What to fix'
         required: true
         type: choice
-        options: [epa, semifinals, first_seasons]
+        options: [epa, semifinals, first_seasons, quarterbacks]
       start_year:
-        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023; first_seasons: 2004 to 2014)'
+        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023; first_seasons: 2004 to 2014; quarterbacks: 2004 to 2025)'
         required: true
         type: string
       end_year:
@@ -67,6 +69,10 @@ jobs:
             (( START >= 2004 && START <= END && END <= 2014 )) || { echo "::error::the first seasons are 2004 to 2014"; exit 1; }
             exit 0
           fi
+          if [[ "$FIX" == quarterbacks ]]; then
+            (( START >= 2004 && START <= END && END <= 2025 )) || { echo "::error::the quarterbacks are 2004 to 2025"; exit 1; }
+            exit 0
+          fi
           (( START >= 2014 && START <= END && END < current )) || { echo "::error::pick finished seasons, 2014 to $((current - 1))"; exit 1; }
           [[ "$FIX" == epa ]] || (( START >= 2015 && END <= 2023 )) || { echo "::error::the semifinals are missing from 2015 to 2023 only"; exit 1; }
 
@@ -95,7 +101,7 @@ jobs:
             END=2015 get cfb_matchup_line cfb_matchup_line cfb_matchup_line 2015  # the shape to match
             exit 0
           fi
-          if [[ "$FIX" == semifinals ]]; then
+          if [[ "$FIX" == semifinals || "$FIX" == quarterbacks ]]; then
             get cfb_matchup_line cfb_matchup_line cfb_matchup_line "$START"
             exit 0
           fi
@@ -114,7 +120,7 @@ jobs:
 
       - name: Rebuild and compare with the released files
         env:
-          CFBD_API_KEY: ${{ inputs.fix != 'epa' && secrets.CFBD_API_KEY || '' }}
+          CFBD_API_KEY: ${{ (inputs.fix == 'semifinals' || inputs.fix == 'first_seasons') && secrets.CFBD_API_KEY || '' }}
         run: |
           set -o pipefail
           uv run --no-sync python -m "cfb_data_build.matchup_$FIX" build \

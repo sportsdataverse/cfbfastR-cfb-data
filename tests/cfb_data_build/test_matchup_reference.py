@@ -356,11 +356,12 @@ def test_a_partial_qb_refresh_is_refused() -> None:
 
 
 def test_the_older_names_of_an_fbs_school_find_its_quarterback() -> None:
-    """ESPN's names of 2004 to 2016 for UConn, FIU and UTSA: their starters were left out."""
+    """ESPN's older names for UConn, FIU, UTSA and San José State: their starters were left out."""
     names = {
         "Connecticut Huskies": "UConn",
         "Florida Intl Golden Panthers": "Florida International",
         "UT San Antonio Roadrunners": "UTSA",
+        "San José St Spartans": "San José State",
     }
     teams = pl.read_parquet(FIX / "cfbd_teams_2025.parquet")
     schools = (teams["team"] + " " + teams["mascot"]).to_list()

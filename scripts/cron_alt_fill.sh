@@ -9,7 +9,7 @@
 # A season without any parsed alt season is skipped; a range without one exits 0. A rebuild that
 # would drop provider ids from the committed file is refused by the builder (exit 1).
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 echo "=== cron_alt_fill $(date -u +%FT%TZ)"
 LG=cfb PREFIX=CFB START="" END="" DRY=0
 ALT=${CFB_ALT_DATA_ROOT:-../cfbfastR-cfb-alt-data}
@@ -19,6 +19,8 @@ while getopts s:e:n flag; do
 done
 [[ "$START" =~ ^[0-9]{4}$ ]] || { echo "usage: $0 -s YYYY [-e YYYY] [-n]" >&2; exit 2; }
 END=${END:-$START}
+[[ "$START" =~ ^[0-9]{4}$ && "$END" =~ ^[0-9]{4}$ ]] || exit 2
+(( 10#$END >= 10#$START )) || exit 2
 # A failed build or publish must not leave tracked changes: cron_daily_cfb.sh refuses a dirty tree.
 # The release side heals itself: the next run re-uploads whatever still differs from it.
 restore() { [ "$DRY" = 1 ] || { git checkout -q -- "$XW" 8>&- 9>&-; git clean -qf -- "$XW/${LG}_players_crosswalk_*.parquet" 8>&- 9>&-; }; }
@@ -91,7 +93,8 @@ git commit -q -m "$PREFIX Data Updated (Start: $START End: $END)" 8>&- 9>&- || f
 rc=1
 for attempt in 1 2 3; do   # cron_daily_cfb.sh may push meanwhile; rebase --merge (parquet blobs)
   if git push -q origin HEAD 8>&- 9>&-; then rc=0; echo "pushed $PREFIX $START-$END players crosswalk"; break; fi
-  git fetch -q origin main 8>&- 9>&- && git rebase -q --merge origin/main 8>&- 9>&- \
+  git fetch -q origin main 8>&- 9>&- || { echo "::error ::could not fetch main"; break; }
+  git rebase -q --merge origin/main 8>&- 9>&- \
     || { git rebase --abort 8>&- 9>&- 2>/dev/null; echo "::error ::cannot rebase onto origin/main"; break; }
   [ "$attempt" = 3 ] && echo "::error ::push rejected 3 times"
 done

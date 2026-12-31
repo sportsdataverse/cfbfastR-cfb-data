@@ -38,3 +38,26 @@ def test_carry_forward_keeps_a_value_the_source_no_longer_serves(tmp_path):
     assert out["yahoo_global_game_id"].to_list() == ["new", "old-b", None]  # served value wins; only nulls fill
     no_col = built.drop("yahoo_global_game_id")
     assert bx.carry_forward(no_col, p)["yahoo_global_game_id"].to_list() == ["old-a", "old-b", None]
+
+
+def test_december_roster_uses_same_team_and_same_player_only():
+    from pathlib import Path
+    import pytest
+
+    root = Path(__file__).parent / "fixtures/roster_history"
+    before = root / "dec26.parquet"
+    latest = pl.read_parquet(root / "dec27.parquet").drop("season")
+    # Include only teams with continuing players in this slice.
+    out = bx.reconcile_rosters(latest, before, 2026)
+    assert out.height == latest.height
+    assert (
+        out.filter(pl.col("espn_athlete_id") == 5126513)["yahoo_athlete_id"].item()
+        == "ncaaf.p.457959"
+    )
+    assert (
+        out.filter(pl.col("fox_athlete_id") == "230358")["yahoo_athlete_id"].item()
+        == "ncaaf.p.465433"
+    )
+    assert bx.reconcile_rosters(out, before, 2026).equals(out)
+    with pytest.raises(ValueError):
+        bx.reconcile_rosters(latest, before, 2027)

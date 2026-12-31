@@ -144,6 +144,69 @@ def coverage_collapsed(new: pl.DataFrame, path: Path, col: str) -> bool:
     return old_n > 0 and new_n * 2 < old_n
 
 
+def reconcile_rosters(new: pl.DataFrame, previous: Path, season: int) -> pl.DataFrame:
+    """Keep same-season Yahoo links on unchanged, unambiguous identities.
+
+    Require the same ESPN team, Fox team, person key and at least one stable
+    athlete ID. A Yahoo-only departure has no such anchor. Never replay a
+    previous season's roster or move a link to a different team.
+    """
+    if not previous.exists():
+        return new
+    old = pl.read_parquet(previous)
+    if "season" not in old or set(old["season"].unique()) != {season}:
+        raise ValueError(f"invalid roster baseline for {season}")
+    keys = [
+        "espn_team_id",
+        "fox_team_id",
+        "person_key",
+        "espn_athlete_id",
+        "fox_athlete_id",
+    ]
+    yahoo = "yahoo_athlete_id"
+    anchored = (
+        pl.col("espn_athlete_id").is_not_null() | pl.col("fox_athlete_id").is_not_null()
+    )
+    if set(old["espn_team_id"].drop_nulls()) - set(new["espn_team_id"].drop_nulls()):
+        raise ValueError("roster lost a team, keeping the previous snapshot")
+    prior = (
+        old.filter(anchored & pl.col(yahoo).is_not_null())
+        .filter(pl.struct(keys).is_unique() & pl.col(yahoo).is_unique())
+        .select(
+            *keys,
+            pl.col(yahoo).alias("_id"),
+            pl.col("yahoo_position").alias("_pos"),
+            pl.col("matched_sources").alias("_sources"),
+        )
+    )
+    joined = new.join(
+        prior, on=keys, how="left", nulls_equal=True, maintain_order="left"
+    )
+    restore = (
+        pl.col(yahoo).is_null()
+        & pl.col("_id").is_not_null()
+        & pl.struct(keys).is_unique()
+        & ~pl.col("_id").is_in(new[yahoo].drop_nulls().implode())
+    )
+    result = joined.with_columns(
+        pl.when(restore).then(pl.col(src)).otherwise(pl.col(dst)).alias(dst)
+        for src, dst in [
+            ("_id", yahoo),
+            ("_pos", "yahoo_position"),
+            ("_sources", "matched_sources"),
+        ]
+    ).select(new.columns)
+    retained = prior.join(new.select(keys), on=keys, how="semi", nulls_equal=True)
+    if retained.join(
+        result.select(*keys, pl.col(yahoo).alias("_id")),
+        on=[*keys, "_id"],
+        how="anti",
+        nulls_equal=True,
+    ).height:
+        raise ValueError("Yahoo identity changed on a retained roster key")
+    return result
+
+
 def build_rosters(season: int, teams_xwalk: pl.DataFrame, workers: int) -> pl.DataFrame:
     """Fan the per-team roster crosswalk over every ESPN<->Fox team-id pair.
 
@@ -167,9 +230,9 @@ def build_rosters(season: int, teams_xwalk: pl.DataFrame, workers: int) -> pl.Da
         kw = {"providers": ("espn", "fox", "yahoo"), "yahoo_team_id": yahoo_id} if yahoo_id else {"providers": ("espn", "fox")}
         try:
             df = cfb_rosters_crosswalk(espn_id, fox_id, season=season, **kw)
-        except Exception as exc:  # noqa: BLE001 -- one team must not sink the season
+        except Exception as exc:
             logger.warning("season %s team espn=%s fox=%s: roster crosswalk failed: %s", season, espn_id, fox_id, exc)
-            return None
+            raise
         if df.height == 0:
             return None
         # Prepend the team-id provenance so a row can be traced back to its team.
@@ -341,6 +404,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             cur_teams = build_teams(current)
             rosters = build_rosters(current, cur_teams, args.roster_workers) if cur_teams.height else pl.DataFrame()
             if rosters.height:
+                ps = args.out_dir / f"cfb_rosters_crosswalk_{current}.parquet"
+                rosters = reconcile_rosters(rosters, ps, current)
                 p = args.out_dir / "cfb_rosters_crosswalk.parquet"
                 write_parquet(rosters, p)
                 produced.append(p)
@@ -348,13 +413,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                 # Also keep a per-season copy of the current snapshot, so history accumulates from 2026 on
                 # (the season-less file above is what load_cfb_rosters_crosswalk reads and is overwritten).
                 # Only the CURRENT season is ever written: a past season here would be today's roster relabeled.
-                ps = args.out_dir / f"cfb_rosters_crosswalk_{current}.parquet"
                 write_parquet(rosters.with_columns(pl.lit(current, dtype=pl.Int32).alias("season")), ps)
                 produced.append(ps)
             else:
-                logger.warning("rosters crosswalk empty; skipped")
+                raise ValueError("empty roster snapshot")
         except Exception as exc:  # noqa: BLE001
             logger.error("rosters crosswalk failed: %s", exc)
+            return 1
 
     if not produced:
         logger.error("no artifacts produced; nothing to write or upload")

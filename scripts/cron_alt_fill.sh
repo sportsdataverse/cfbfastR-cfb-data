@@ -38,6 +38,7 @@ done
 # git_pull sweep's lock is held only around the pull and the commit+push (the sweep skips a
 # checkout with tracked changes; a run-long hold starved the other droplet jobs). Children get
 # 8>&- 9>&- so a daemonized git gc / credential cache cannot keep either lock after this exits.
+if [ "$DRY" = 0 ]; then
 exec 8>/tmp/cfbfastR-cfb-data-build.lock
 flock -w 10800 8 || { echo "::error ::cfb build held its lock for 3h"; echo "EXIT=1"; exit 1; }
 exec 9>/tmp/git_pull_sdv.lock
@@ -49,14 +50,16 @@ if [ "$branch" != main ] || [ -n "$(git status --porcelain --untracked-files=no)
 fi
 [ "$DRY" = 1 ] || git pull -q --ff-only 8>&- 9>&- || fail "git pull --ff-only failed"
 flock -u 9
+fi
 
 source scripts/_venv.sh || fail "no interpreter"
 export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8
 out=$XW upload=--upload
 if [ "$DRY" = 1 ]; then
-  out=$(mktemp -d)
+  out=$(mktemp -d) || fail "cannot create dry run directory"
+  trap 'rm -rf -- "$out"' EXIT
   # Seed the committed files so the builder's never-drop-a-leg check runs against them.
-  cp "$XW"/${LG}_players_crosswalk_*.parquet "$out"/ 2>/dev/null
+  cp "$XW"/${LG}_players_crosswalk_*.parquet "$out"/ || fail "cannot seed dry run"
   upload=
 fi
 for season in "${seasons[@]}"; do

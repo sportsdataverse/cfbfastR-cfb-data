@@ -5,12 +5,14 @@ R calibration:
   bin_pred_epa   = round(exp_rb_epa / bin_size) * bin_size
   bin_actual_epa = mean(target) within each bin
   weighted cal error = weighted.mean(|bin_pred - bin_actual|, total_instances)
-  weighted R²    = cor(bin_actual, bin_pred, w=total_instances)^2  (boot::corr method)
+
+The R chart also prints a weighted R² of the bins. It is not reported here: averaging groups of
+rushers hides the differences between rushers, so giving every quarterback one number and every
+other rusher another scores 1.000 on it. ``player_scores`` scores single rusher-seasons instead.
 """
 
 from __future__ import annotations
 
-import numpy as np
 import polars as pl
 
 from cfb_model_build.rb_eval.constants import (
@@ -27,7 +29,8 @@ LEVEL_COLUMNS: tuple[str, ...] = ("season", "season_type", "week", "epa", "yds_r
 
 #: Columns of the rush plays ``assert_families_agree`` rebuilds the other two families from.
 FAMILY_COLUMNS: tuple[str, ...] = (
-    "season", "rusher_player_name", "epa", "is_rush_opp", "fo_success", "highlight_yards",
+    "season", "rusher_player_id", "rusher_player_name", "rusher_player_position", "kneel_down",
+    "epa", "is_rush_opp", "fo_success", "highlight_yards",
 )
 
 
@@ -113,16 +116,15 @@ def assert_rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
     return levels
 
 
-_ROW_KEY = ["rusher_player_name", "season"]
+_ROW_KEY = ["rusher_player_id", "season"]
 
 
 def _differing_seasons(expected: pl.DataFrame, actual: pl.DataFrame, tol: float = 1e-9) -> list:
     """Seasons where the two frames hold different rusher-seasons or different values."""
-    values = [c for c in expected.columns if c not in _ROW_KEY]
+    values = [c for c in expected.columns if c not in (*_ROW_KEY, "rusher_player_name")]
     frames = [
         df.select(
-            pl.col("rusher_player_name"),
-            pl.col("season").cast(pl.Int64),
+            *[pl.col(c).cast(pl.Int64) for c in _ROW_KEY],
             *[pl.col(c).cast(pl.Float64).fill_nan(None) for c in values],
             pl.lit(True).alias("_here"),
         )
@@ -205,21 +207,39 @@ def weighted_cal_error(table: pl.DataFrame) -> float:
     return float((t["cal_diff"] * t["total_instances"]).sum() / total)
 
 
-def weighted_r2(table: pl.DataFrame) -> float:
-    """Weighted R² of binned actual vs predicted EPA (boot::corr method from R source)."""
-    t = table.drop_nulls(["bin_pred_epa", "bin_actual_epa"])
-    if t.is_empty():
-        return float("nan")
-    y = t["bin_actual_epa"].to_numpy()
-    y_hat = t["bin_pred_epa"].to_numpy()
-    w = t["total_instances"].to_numpy().astype(float)
-    w_norm = w / w.sum()
-    mu_y = np.sum(w_norm * y)
-    mu_yhat = np.sum(w_norm * y_hat)
-    cov_yy = np.sum(w_norm * (y - mu_y) ** 2)
-    cov_yyhyh = np.sum(w_norm * (y_hat - mu_yhat) ** 2)
-    cov_yyh = np.sum(w_norm * (y - mu_y) * (y_hat - mu_yhat))
-    denom = np.sqrt(cov_yy * cov_yyhyh)
-    if denom < 1e-14:
-        return float("nan")
-    return float((cov_yyh / denom) ** 2)
+def player_scores(cv_results: pl.DataFrame) -> pl.DataFrame:
+    """Score the held-out predictions one rusher-season at a time, by position.
+
+    The yardstick is the position average: every quarterback gets the quarterbacks' mean of the other
+    seasons, every other rusher the rest's. A model of a rusher's own record has to beat it.
+
+    Args:
+        cv_results: Output of ``loso_cv`` (``season``, ``is_qb``, ``target``, ``exp_rb_epa``).
+
+    Returns:
+        Three rows, ``group`` = ``all``, ``qb`` and ``non_qb``, with ``n``; ``r2`` and ``rmse`` of the
+        predictions; and ``position_r2`` and ``position_rmse`` of the position average. Each group's
+        R² is against that group's own mean.
+    """
+    cv = cv_results.drop_nulls(["exp_rb_epa", "target", "is_qb"])
+    season = ["is_qb", "season"]
+    others_sum = pl.col("target").sum().over("is_qb") - pl.col("target").sum().over(season)
+    others_n = pl.len().over("is_qb") - pl.len().over(season).cast(pl.Int64)
+    cv = cv.with_columns(_position=pl.when(others_n > 0).then(others_sum / others_n))
+
+    def score(group: str, df: pl.DataFrame) -> dict:
+        row = {"group": group, "n": df.height}
+        y = df["target"]
+        spread = ((y - y.mean()) ** 2).sum() if df.height else 0.0
+        for name, col in (("", "exp_rb_epa"), ("position_", "_position")):
+            known = df.height > 0 and df[col].null_count() == 0
+            error = ((y - df[col]) ** 2).sum() if known else None
+            row[f"{name}r2"] = 1 - error / spread if known and spread else None
+            row[f"{name}rmse"] = (error / df.height) ** 0.5 if known else None
+        return row
+
+    floats = ("r2", "rmse", "position_r2", "position_rmse")
+    return pl.DataFrame(
+        [score("all", cv), score("qb", cv.filter(pl.col("is_qb"))), score("non_qb", cv.filter(~pl.col("is_qb")))],
+        schema={"group": pl.String, "n": pl.Int64, **dict.fromkeys(floats, pl.Float64)},
+    )

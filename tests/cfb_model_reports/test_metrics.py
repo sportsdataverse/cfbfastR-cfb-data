@@ -96,49 +96,24 @@ def test_compute_classification_metrics_empty():
     assert m == {"n": 0}
 
 
-def test_rb_eval_metrics_from_loso(tmp_path):
-    """rb_eval_metrics reads parquet and computes weighted_r2 + weighted_cal_error."""
-    lp = tmp_path / "xrepa_loso.parquet"
-    pl.DataFrame(
-        {
-            "exp_rb_epa": [0.1, 0.2, 0.3, 0.4],
-            "target": [0.12, 0.18, 0.31, 0.39],
-        }
-    ).write_parquet(lp)
-    m = rb_eval_metrics(lp)
-    assert "weighted_r2" in m
-    assert "weighted_cal_error" in m
-    assert "n" in m
-    assert m["n"] == 4
-    assert isinstance(m["weighted_r2"], float)
-    assert isinstance(m["weighted_cal_error"], float)
-
-
-def test_rb_eval_player_numbers_score_single_rushers():
-    """On real published rows: the player numbers equal the textbook R^2 and RMSE of the 12 rushers."""
+def test_rb_eval_metrics_score_single_rushers_by_position():
+    """On real rows: each group's numbers equal the textbook R^2 and RMSE of its rushers."""
     path = Path(__file__).resolve().parents[1] / "fixtures" / "rb_eval" / "xrepa_loso.parquet"
     cv = pl.read_parquet(path)
-    y, p = cv["target"].to_numpy(), cv["exp_rb_epa"].to_numpy()
     m = rb_eval_metrics(path)
-    assert m["n"] == m["n_players"] == 12
-    assert m["player_rmse"] == pytest.approx(np.sqrt(np.mean((y - p) ** 2)), abs=5e-5)
-    assert m["player_r2"] == pytest.approx(1 - np.sum((y - p) ** 2) / np.sum((y - y.mean()) ** 2), abs=5e-5)
+    for prefix, rows in (("", cv), ("qb_", cv.filter(pl.col("is_qb"))), ("non_qb_", cv.filter(~pl.col("is_qb")))):
+        y, p = rows["target"].to_numpy(), rows["exp_rb_epa"].to_numpy()
+        assert m[f"{prefix}n"] == len(y) > 0
+        assert m[f"{prefix}player_rmse"] == pytest.approx(np.sqrt(np.mean((y - p) ** 2)), abs=5e-5)
+        assert m[f"{prefix}player_r2"] == pytest.approx(1 - np.sum((y - p) ** 2) / np.sum((y - y.mean()) ** 2), abs=5e-5)
+    assert isinstance(m["weighted_cal_error"], float)
+    assert "weighted_r2" not in m  # an R^2 of group averages says nothing about one rusher
 
 
-def test_rb_eval_player_numbers_leave_team_rows_out(tmp_path):
-    """Team rows (the published 2017 to 2019 values) stay in the bins and out of the player numbers."""
-    path = Path(__file__).resolve().parents[1] / "fixtures" / "rb_eval" / "xrepa_loso.parquet"
-    cv = pl.read_parquet(path).select("rusher_player_name", "target", "exp_rb_epa")
-    team = pl.DataFrame({
-        "rusher_player_name": ["Team"] * 3,
-        "target": [-1.058698, -1.083664, -1.076443],
-        "exp_rb_epa": [-1.154504, -1.281061, -1.137461],
-    })
-    pl.concat([cv, team]).write_parquet(tmp_path / "loso.parquet")
-    with_team, without = rb_eval_metrics(tmp_path / "loso.parquet"), rb_eval_metrics(path)
-    assert (with_team["n"], with_team["n_players"]) == (15, 12)
-    assert with_team["player_r2"] == without["player_r2"]
-    assert with_team["weighted_r2"] > without["weighted_r2"]
+def test_rb_eval_metrics_refuse_a_model_without_position(tmp_path):
+    pl.DataFrame({"season": [2024], "exp_rb_epa": [0.1], "target": [0.1]}).write_parquet(tmp_path / "loso.parquet")
+    with pytest.raises(ValueError, match="no is_qb"):
+        rb_eval_metrics(tmp_path / "loso.parquet")
 
 
 def test_ep_loso_metrics(tmp_path):

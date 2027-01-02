@@ -371,7 +371,8 @@ def _rush(season: int, shift: float = 0.0) -> pl.DataFrame:
     return pl.DataFrame({
         "season": [season] * 2000, "season_type": ["regular"] * 2000, "week": [1] * 2000,
         "yds_rushed": yds, "epa": epa,
-        "rusher_player_name": ["A"] * 2000, "is_rush_opp": yds >= 4, "fo_success": yds >= 5,
+        "rusher_player_id": [1] * 2000, "rusher_player_name": ["A"] * 2000,
+        "rusher_player_position": ["RB"] * 2000, "kneel_down": [False] * 2000, "is_rush_opp": yds >= 4, "fo_success": yds >= 5,
         "highlight_yards": np.maximum(yds - 4, 0.0),
     })
 

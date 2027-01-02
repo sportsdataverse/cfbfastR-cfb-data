@@ -2,7 +2,6 @@
 
 Skipped when no backfill final.json is present on disk.
 """
-import math
 import os
 import pathlib
 
@@ -30,7 +29,7 @@ def test_full_pipeline_runs_without_error(tmp_path):
     from cfb_model_build.rb_eval.features import load_rush_plays
     from cfb_model_build.rb_eval.figures import write_xrepa_calibration
     from cfb_model_build.rb_eval.train import loso_cv
-    from cfb_model_build.rb_eval.validate import calibration_table, weighted_cal_error, weighted_r2
+    from cfb_model_build.rb_eval.validate import calibration_table, player_scores, weighted_cal_error
 
     rush_df = load_rush_plays(FINAL_DIR, seasons=None)
     assert rush_df.height > 0, "No rush plays loaded from backfill"
@@ -50,12 +49,9 @@ def test_full_pipeline_runs_without_error(tmp_path):
 
     table = calibration_table(cv)
     err = weighted_cal_error(table)
-    r2 = weighted_r2(table)
     assert err >= 0.0
-    assert math.isfinite(r2)
+    assert player_scores(cv)["n"][0] == cv.height
 
-    png, csv = write_xrepa_calibration(
-        table, tmp_path / "xrepa_calibration", cal_error=err, r2=r2
-    )
+    png, csv = write_xrepa_calibration(table, tmp_path / "xrepa_calibration", cal_error=err)
     assert png.exists()
     assert csv.exists()

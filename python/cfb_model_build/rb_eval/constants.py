@@ -1,11 +1,12 @@
 """Constants for the RB-Eval xREPA pipeline.
 
-These mirror the spec §5 design document and the DAKOTA R source.
+These mirror the spec §5 design document and the DAKOTA R source, except that the model also
+knows who is a quarterback (``is_qb``), which the R source does not.
 """
 from __future__ import annotations
 
-# Features fed to the LinearGAM (prior-season values, post-lag and rename)
-RB_EVAL_FEATURES: list[str] = ["epa_per_play", "success"]
+# Model inputs, all from the rusher's last earlier qualifying season (post-lag and rename)
+RB_EVAL_FEATURES: list[str] = ["epa_per_play", "success", "is_qb"]
 
 # Target column (current-season unadjusted/unclamped EPA per play)
 RB_EVAL_TARGET: str = "unadjusted_epa"

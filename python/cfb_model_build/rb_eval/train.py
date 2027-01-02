@@ -1,13 +1,20 @@
-"""Training for xREPA: a straight line on prior-season epa_per_play and success.
+"""Training for xREPA: a line on prior-season epa_per_play and success, plus a quarterback term.
 
 Port of rb_eval_model.R:
     dakota_model = mgcv::gam(target ~ s(epa_per_play) + s(success), data=train_data, weights=weight)
 
-The R model and this port until January 2027 fitted two splines. With about 900 rusher-seasons the
-splines bend at the edges: trained on earlier seasons only, they missed single rushers of 2020-2025
-by 0.121 EPA per play against 0.117 for the straight line fitted here (0.127 for the plain average).
-See ``docs/models/rb_eval.md``. The model is still a pygam LinearGAM, with linear terms, so the saved
-file and ``predict`` are unchanged. LOSO CV by season replicates the R cv_results loop.
+The R model and this port until January 2027 fitted two splines and did not know who is a quarterback.
+Two independent reviews of the published rush plays of 2014 to 2025 (January 2027) found:
+
+* Position is what was missing. Quarterbacks gain about 0.25 EPA a rush and everyone else about 0.04,
+  and a model without the term expects 0.12 too little of quarterbacks. With it the held-out R² of
+  single rusher-seasons rises from about 0.16 to 0.27.
+* The splines added nothing once position is known. Linear terms are simpler, and one unusual season
+  moves them less; they are not shown to be more accurate.
+
+The model is still a pygam LinearGAM, with linear terms, so the saved file keeps its form, but
+``predict`` now takes three columns (``RB_EVAL_FEATURES``). LOSO CV by season replicates the R
+cv_results loop. See ``docs/models/rb_eval.md``.
 """
 from __future__ import annotations
 
@@ -17,27 +24,33 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from cfb_model_build.rb_eval.constants import RB_EVAL_FEATURES
+
 # pygam (gam group) + joblib (dev group) are imported lazily inside the functions
 # that need them, so this module imports cleanly without the optional gam group
 # (and pytest can collect rb_eval tests without pygam installed).
 
-_GAM_FEATURES = ["epa_per_play", "success"]
+_NEEDED = [*RB_EVAL_FEATURES, "target", "weight"]
+
+
+def _inputs(df: pl.DataFrame) -> np.ndarray:
+    return df.select(pl.col(RB_EVAL_FEATURES).cast(pl.Float64)).to_numpy()
 
 
 def train_xrepa(model_data: pl.DataFrame) -> "LinearGAM":  # noqa: F821
-    """Weighted least squares of target on epa_per_play and success (linear terms, no penalty)."""
+    """Weighted least squares of target on ``RB_EVAL_FEATURES`` (linear terms, no penalty).
+
+    ``is_qb`` shifts the level for quarterbacks. The two slopes are shared by all rushers.
+    """
     try:
         from pygam import LinearGAM, l
     except ImportError as e:
         raise ImportError(
             "pygam is required for rb_eval training. Install with: uv sync --group gam"
         ) from e
-    df = model_data.drop_nulls(_GAM_FEATURES + ["target", "weight"])
-    X = df.select(_GAM_FEATURES).to_numpy()
-    y = df["target"].to_numpy()
-    w = df["weight"].to_numpy()
-    gam = LinearGAM(l(0, lam=0) + l(1, lam=0))
-    gam.fit(X, y, weights=w)
+    df = model_data.drop_nulls(_NEEDED)
+    gam = LinearGAM(l(0, lam=0) + l(1, lam=0) + l(2, lam=0))
+    gam.fit(_inputs(df), df["target"].to_numpy(), weights=df["weight"].to_numpy())
     return gam
 
 
@@ -50,17 +63,11 @@ def loso_cv(model_data: pl.DataFrame) -> pl.DataFrame:
     seasons = sorted(model_data["season"].drop_nulls().unique().to_list())
     parts: list[pl.DataFrame] = []
     for season in seasons:
-        train = model_data.filter(pl.col("season") != season).drop_nulls(
-            _GAM_FEATURES + ["target", "weight"]
-        )
-        test = model_data.filter(pl.col("season") == season).drop_nulls(
-            _GAM_FEATURES + ["target", "weight"]
-        )
+        train = model_data.filter(pl.col("season") != season).drop_nulls(_NEEDED)
+        test = model_data.filter(pl.col("season") == season).drop_nulls(_NEEDED)
         if train.is_empty() or test.is_empty():
             continue
-        gam = train_xrepa(train)
-        X_test = test.select(_GAM_FEATURES).to_numpy()
-        preds = gam.predict(X_test)
+        preds = train_xrepa(train).predict(_inputs(test))
         parts.append(test.with_columns(pl.Series("exp_rb_epa", preds, dtype=pl.Float64)))
     if not parts:
         return model_data.with_columns(pl.lit(None).cast(pl.Float64).alias("exp_rb_epa"))
@@ -90,8 +97,8 @@ def save_model(
         "season_range": list(season_range),
         "n_rushers": n_rushers,
         "trained_date": date.today().isoformat(),
-        "model_formula": "LinearGAM(l(0) + l(1))",
-        "features": list(_GAM_FEATURES),
+        "model_formula": "LinearGAM(l(0) + l(1) + l(2))",
+        "features": list(RB_EVAL_FEATURES),
         "target": "unadjusted_epa",
         "note": "xREPA analytical artifact — NOT bundled into sdv-py.",
     }

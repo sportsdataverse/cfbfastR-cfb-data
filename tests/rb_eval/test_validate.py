@@ -9,8 +9,8 @@ from cfb_model_build.rb_eval.validate import (
     assert_families_agree,
     assert_rush_play_levels,
     calibration_table,
+    player_scores,
     weighted_cal_error,
-    weighted_r2,
 )
 
 
@@ -52,11 +52,30 @@ def test_weighted_cal_error_is_zero_for_perfect_calibration():
     assert math.isclose(err, 0.0, abs_tol=1e-12)
 
 
-def test_weighted_r2_is_finite():
-    cv = _cv_frame(100)
-    table = calibration_table(cv)
-    r2 = weighted_r2(table)
-    assert math.isfinite(r2)
+def test_player_scores_against_the_position_average():
+    """Hand-worked: the position average of a season is that position's mean of the other seasons."""
+    cv = pl.DataFrame({
+        "season": [2015, 2015, 2016, 2016, 2016],
+        "is_qb": [True, False, True, False, False],
+        "target": [0.3, 0.0, 0.1, 0.1, 0.2],
+        "exp_rb_epa": [0.2, 0.1, 0.2, 0.1, 0.1],
+    })
+    everyone, qb, non_qb = player_scores(cv).to_dicts()
+    assert [r["n"] for r in (everyone, qb, non_qb)] == [5, 2, 3]
+    assert qb["rmse"] == pytest.approx(0.1)  # misses 0.1 twice
+    assert qb["position_rmse"] == pytest.approx(0.2)  # each season gets the other's number
+    assert qb["r2"] == pytest.approx(0.0) and qb["position_r2"] == pytest.approx(-3.0)
+    # non-quarterbacks: 2015 gets the mean of 0.1 and 0.2, 2016 gets 2015's 0.0
+    assert non_qb["position_rmse"] == pytest.approx(((0.15**2 + 0.1**2 + 0.2**2) / 3) ** 0.5)
+    assert everyone["rmse"] == pytest.approx((0.04 / 5) ** 0.5)
+
+
+def test_player_scores_without_another_season_has_no_position_average():
+    cv = pl.DataFrame({"season": [2015] * 3, "is_qb": [False] * 3, "target": [0.0, 0.1, 0.2],
+                       "exp_rb_epa": [0.1] * 3})
+    everyone, qb, _ = player_scores(cv).to_dicts()
+    assert everyone["rmse"] is not None and everyone["position_rmse"] is None
+    assert (qb["n"], qb["rmse"], qb["r2"]) == (0, None, None)
 
 
 def test_xrepa_calibration_figure_emits_png_and_csv(tmp_path):
@@ -64,7 +83,7 @@ def test_xrepa_calibration_figure_emits_png_and_csv(tmp_path):
     from cfb_model_build.rb_eval.figures import write_xrepa_calibration
     cv = _cv_frame(100)
     table = calibration_table(cv)
-    png, csv = write_xrepa_calibration(table, tmp_path / "xrepa", cal_error=0.01, r2=0.82)
+    png, csv = write_xrepa_calibration(table, tmp_path / "xrepa", cal_error=0.01)
     assert png.exists()
     assert csv.exists()
 
@@ -213,6 +232,13 @@ def test_level_gate_leaves_a_small_week_to_the_season_check():
 
 def test_published_families_agree():
     assert_families_agree(*_families())
+
+
+def test_families_refuse_another_position_label():
+    plays, seasons, loso = _families()
+    flipped = seasons.with_columns(is_qb=pl.col("is_qb") ^ (pl.int_range(pl.len()) == 0))
+    with pytest.raises(ValueError, match="rusher_seasons was not built"):
+        assert_families_agree(plays, flipped, loso)
 
 
 def test_families_refuse_seasons_from_other_plays():

@@ -20,14 +20,15 @@ def test_main_writes_reports_and_index(tmp_path):
         json.dumps(
             {
                 "target": "unadjusted_epa",
-                "features": ["epa_per_play", "success"],
+                "features": ["epa_per_play", "success", "is_qb"],
                 "trained_date": "2026-06-17",
                 "run_id": "rb_test_run",
             }
         )
     )
     pl.DataFrame(
-        {"exp_rb_epa": [0.1, 0.2, 0.3, 0.4], "target": [0.1, 0.2, 0.3, 0.4]}
+        {"season": [2023, 2023, 2024, 2024], "is_qb": [True, False] * 2,
+         "exp_rb_epa": [0.1, 0.2, 0.3, 0.4], "target": [0.1, 0.2, 0.3, 0.4]}
     ).write_parquet(art / "xrepa_loso.parquet")
     out = tmp_path / "docs" / "models"
     rc = main(["--artifacts", str(art), "--out", str(out), "--no-figures",
@@ -35,7 +36,7 @@ def test_main_writes_reports_and_index(tmp_path):
     assert rc == 0
     assert (out / "rb_eval.md").exists() and (out / "README.md").exists()
     body = (out / "rb_eval.md").read_text()
-    assert "weighted_r2" in body
+    assert "player_r2" in body and "position_average_r2" in body and "weighted_r2" not in body
     # Enriched prose sections injected from narratives for rb_eval.
     assert "## Overview" in body and "## Recipe & lineage" in body
     assert "## Discussion" in body and "## Limitations" in body

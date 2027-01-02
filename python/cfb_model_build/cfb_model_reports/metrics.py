@@ -344,45 +344,44 @@ def pts_r2(oof_parquet, *, pred_col: str = "pred_pts", actual_col: str = "actual
 
 
 def rb_eval_metrics(loso_parquet) -> dict:
-    """Compute RB evaluation metrics from LOSO cross-validation parquet.
+    """Score the RB evaluation's held-out predictions, one rusher-season at a time.
 
-    Reads a parquet file containing exp_rb_epa and target columns,
-    bins predictions, and computes weighted R² and calibration error.
-    The binned R² compares averages of groups, so it says little about one
-    rusher: ``player_r2`` is the share of the variance between single
-    rusher-seasons that the predictions explain. Rows named "Team" (kneel-downs
-    and other plays credited to no player) are left out of it.
+    The position average (every quarterback gets the quarterbacks' mean of the other seasons, every
+    other rusher the rest's) is reported beside the model, because a model of a rusher's own record
+    has to beat it.
 
     Args:
         loso_parquet: Path to xrepa_loso.parquet (str or Path).
 
     Returns:
-        Dict with keys: weighted_r2, weighted_cal_error, player_r2, player_rmse
-        (rounded to 4 decimals), n (sample count) and n_players (rows behind
-        the two player numbers).
+        Dict of numbers rounded to 4 decimals: ``n`` rusher-seasons, ``player_r2`` and ``player_rmse``
+        of the model, ``position_average_r2`` and ``position_average_rmse``; the same five for
+        quarterbacks (``qb_``) and for everyone else (``non_qb_``); and ``weighted_cal_error``, which
+        compares groups of rushers, not single ones.
+
+    Raises:
+        ValueError: If the file has no ``is_qb``: it is from a model without the quarterback term.
     """
     import polars as pl
     from cfb_model_build.rb_eval.validate import (
         calibration_table,
+        player_scores,
         weighted_cal_error,
-        weighted_r2,
     )
 
     cv = pl.read_parquet(loso_parquet)
-    tbl = calibration_table(cv)
-    players = cv.drop_nulls(["exp_rb_epa", "target"])
-    if "rusher_player_name" in players.columns:
-        players = players.filter(pl.col("rusher_player_name").str.to_lowercase() != "team")
-    error = (players["target"] - players["exp_rb_epa"]).pow(2).sum()
-    spread = (players["target"] - players["target"].mean()).pow(2).sum() if players.height else 0.0
-    return {
-        "weighted_r2": round(float(weighted_r2(tbl)), 4),
-        "weighted_cal_error": round(float(weighted_cal_error(tbl)), 4),
-        "player_r2": round(1 - error / spread, 4) if spread else float("nan"),
-        "player_rmse": round((error / players.height) ** 0.5, 4) if players.height else float("nan"),
-        "n": int(cv.height),
-        "n_players": int(players.height),
-    }
+    if "is_qb" not in cv.columns:
+        raise ValueError(f"{loso_parquet} has no is_qb: re-run `python -m cfb_model_build.rb_eval` from aggregate")
+    names = {"r2": "player_r2", "rmse": "player_rmse",
+             "position_r2": "position_average_r2", "position_rmse": "position_average_rmse"}
+    out: dict = {}
+    for row in player_scores(cv).to_dicts():
+        prefix = "" if row["group"] == "all" else f"{row['group']}_"
+        out[f"{prefix}n"] = row["n"]
+        for key, name in names.items():
+            out[prefix + name] = float("nan") if row[key] is None else round(row[key], 4)
+    out["weighted_cal_error"] = round(float(weighted_cal_error(calibration_table(cv))), 4)
+    return out
 
 
 FD_RECORDS = Path(__file__).resolve().parents[3] / "models" / "fourth_down"

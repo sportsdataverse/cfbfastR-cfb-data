@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--plays", default="cfb/rb_eval/rush_plays.parquet")
     a.add_argument("--out", default="cfb/rb_eval/rusher_seasons.parquet")
 
-    t = sub.add_parser("train", help="Fit the straight line and run LOSO CV.")
+    t = sub.add_parser("train", help="Fit the line (with a quarterback term) and run LOSO CV.")
     t.add_argument("--seasons", dest="seasons_parquet",
                    default="cfb/rb_eval/rusher_seasons.parquet")
     t.add_argument("--plays", default=None,
@@ -123,12 +123,12 @@ def main(argv: list[str] | None = None) -> int:
             season_range=(int(model_data["season"].min()), int(model_data["season"].max())),
             n_rushers=model_data.height,
         )
-        print(f"train: saved full-data GAM -> {out_dir / 'xrepa_final.pkl'}")
+        print(f"train: saved the model fitted on every season -> {out_dir / 'xrepa_final.pkl'}")
         print(f"train: model card -> {card}")
 
     elif args.cmd == "validate":
         import polars as pl
-        from cfb_model_build.rb_eval.validate import calibration_table, weighted_cal_error, weighted_r2
+        from cfb_model_build.rb_eval.validate import calibration_table, player_scores, weighted_cal_error
         cv = pl.read_parquet(args.loso)
         table = calibration_table(cv)
         out_dir = Path(args.out)
@@ -136,21 +136,20 @@ def main(argv: list[str] | None = None) -> int:
         table.write_parquet(out_dir / "calibration.parquet")
         table.write_csv(out_dir / "calibration.csv")
         err = weighted_cal_error(table)
-        r2 = weighted_r2(table)
-        print(f"validate: weighted cal error = {err:.6f}, weighted R² = {r2:.4f}")
+        scores = player_scores(cv)
+        scores.write_csv(out_dir / "player_scores.csv")
+        print(f"validate: weighted cal error = {err:.6f}; single rusher-seasons against the position average:")
+        print(scores)
         print(f"validate: calibration table -> {out_dir / 'calibration.parquet'}")
 
     elif args.cmd == "figures":
         import polars as pl
         from cfb_model_build.rb_eval.figures import write_xrepa_calibration
-        from cfb_model_build.rb_eval.validate import weighted_cal_error, weighted_r2
+        from cfb_model_build.rb_eval.validate import weighted_cal_error
         table = pl.read_parquet(args.table)
         out_dir = Path(args.out)
         err = weighted_cal_error(table)
-        r2 = weighted_r2(table)
-        png, csv = write_xrepa_calibration(
-            table, out_dir / "xrepa_calibration", cal_error=err, r2=r2
-        )
+        png, csv = write_xrepa_calibration(table, out_dir / "xrepa_calibration", cal_error=err)
         print(f"figures: wrote {png}, {csv}")
 
     return 0

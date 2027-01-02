@@ -249,6 +249,33 @@ def test_the_republish_allows_only_new_ratings():
         assert any(what in p for p in republish.problems(OURS, broken)), what
 
 
+def test_a_second_republish_may_only_change_recruits_without_an_id():
+    """The released class has the new columns already; what is left is the id of a school, and its ratings."""
+    new = republish.conform_ids(
+        _whole(signing.with_signing_ratings(OURS, CFBD, ["1", "4"]))
+    )
+    late = pl.col("recruit_id") == "1"
+    old = new.with_columns(
+        team_id=pl.when(~late).then("team_id"),
+        rating_source=pl.when(late)
+        .then(pl.lit("247_moved"))
+        .otherwise("rating_source"),
+    )
+    assert new.filter(late)["team_id"].null_count() == 0
+    assert republish.school_problems(old, new) == []
+    for broken, what in (
+        (new.with_columns(grade=pl.when(~late).then(1.0).otherwise("grade")), "had a"),
+        (new.with_columns(team_id=pl.lit(1, pl.Int64)), "had a"),
+        (
+            new.with_columns(later_class=pl.when(late).then(pl.lit(2030, pl.Int64))),
+            "more than",
+        ),
+        (new.drop("rating_source"), "the columns"),
+        (new.head(3), "number of recruits"),
+    ):
+        assert any(what in p for p in republish.school_problems(old, broken)), what
+
+
 def test_build_holds_every_class_against_the_released_one(
     tmp_path, monkeypatch, capsys
 ):

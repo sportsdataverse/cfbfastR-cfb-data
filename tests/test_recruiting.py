@@ -20,6 +20,7 @@ from cfb_data_build.recruiting import (
     build_recruiting,
     build_recruits,
     load_year,
+    with_school_ids,
 )
 
 
@@ -114,6 +115,32 @@ def test_load_year_reads_the_raw_store_offline(tmp_path) -> None:
     # schools do not exist, so it stays null. That is the correct outcome: an
     # unresolvable team must not silently inherit 247's key.
     assert df["team_id"].null_count() == df.height
+
+
+def test_a_school_the_season_table_lacks_gets_its_id_and_no_other_changes() -> None:
+    """Hawai'i goes by another name there, UConn sat 2020 out; West Texas A&M is not listed anywhere."""
+    teams = {
+        "Hawaii Rainbow Warriors": (None, "62"),
+        "UConn Huskies": (None, "41"),
+        "Michigan Wolverines": ("130", "130"),
+        "West Texas A&M Buffaloes": (None, None),
+        "UAB Blazers": ("5", "5"),
+    }
+    df = pl.DataFrame(
+        {"team": list(teams), "team_id": [was for was, _ in teams.values()]}
+    )
+    out = with_school_ids(df)
+    assert out.columns == df.columns and out.schema == df.schema
+    assert out["team"].to_list() == list(teams)
+    assert out["team_id"].to_list() == [now for _, now in teams.values()]
+
+
+def test_the_school_list_names_each_school_once() -> None:
+    from cfb_data_build.recruiting import SCHOOL_IDS_CSV
+
+    ids = pl.read_csv(SCHOOL_IDS_CSV)
+    assert ids.schema == {"team": pl.Utf8, "team_id": pl.Int64}
+    assert ids["team"].is_unique().all() and ids["team_id"].is_unique().all()
 
 
 def test_build_recruits_raises_when_nothing_is_available(tmp_path) -> None:

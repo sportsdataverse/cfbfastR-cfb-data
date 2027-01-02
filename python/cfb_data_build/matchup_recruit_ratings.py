@@ -6,8 +6,9 @@ rows, the earlier one marked with ``later_class``, and counts once in team talen
 against the released one and stops on a change the fix does not explain: a class has the same recruits
 in the same order, and a rating that did not come from CollegeFootballData is the released one. The
 released classes of 2002 and 2003 have ``team_id`` as text, unlike the others; it becomes a number.
-A blank ``team_id`` that the school list has learned since may be filled, and is counted in the log (one
-FIU recruit of 2002); an id that was there may not change.
+A blank ``team_id`` that the school list has learned since may be filled, and is counted in the log (Hawai'i
+in every class: ``with_school_ids``); an id that was there may not change.
+A class that was released with these ratings may change only where it had no ``team_id``: ``school_problems``.
 ``publish`` uploads what ``build`` wrote, the classes first.
 
 It prints counts, never a recruit.
@@ -57,6 +58,26 @@ def problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
         found.append("stars outside 1 to 5")
     if not (new["later_class"] > new["season"]).all():
         found.append("a later class that is not later")
+    return found
+
+
+def school_problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
+    """``problems`` of a class released with its signing ratings: only recruits who had no ``team_id`` changed.
+
+    With the id a recruit can also be found in CollegeFootballData, so the rating may change with it."""
+    if new.schema != old.schema or new.height != old.height:
+        return ["the columns, types or number of recruits changed"]
+    found = []
+    had = old["team_id"].is_not_null()
+    if not new.filter(had).equals(old.filter(had)):
+        found.append("a recruit who had a team_id changed")
+    rest = [
+        c
+        for c in old.columns
+        if c not in ("team_id", "stars", "grade", "rating_source")
+    ]
+    if not new.select(rest).equals(old.select(rest)):
+        found.append("more than the id and the rating changed")
     return found
 
 
@@ -136,13 +157,15 @@ def build(classes: range, released: Path, base: Path) -> int:
             print(
                 f"  class {s}: the released team_id is text; it becomes a whole number"
             )
+        again = set(NEW) <= set(ids.columns)
+        wrong = school_problems(ids, new) if again else []
         if ids.height == new.height:
             filled = ids.with_columns(team_id=ids["team_id"].fill_null(new["team_id"]))
             learned = ids["team_id"].null_count() - filled["team_id"].null_count()
             if learned:
                 print(f"  class {s}: {learned} blank team_id filled")
             ids = filled
-        wrong = problems(ids, new)
+        wrong = wrong or problems(ids.drop(NEW, strict=False), new)
         found += [f"class {s}: {p}" for p in wrong]
         if not wrong:
             table.append(counts(ids, new))

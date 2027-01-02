@@ -6,6 +6,7 @@ import json
 
 import polars as pl
 import pytest
+from cfb_data_build import checks, recruiting
 from cfb_data_build import matchup_recruit_ratings as republish
 from cfb_data_build import recruit_signing as signing
 
@@ -37,9 +38,10 @@ def _recruits(*rows: tuple, season: int = 2022) -> pl.DataFrame:
     )
 
 
-def _cfbd(*rows: tuple, season: int = 2022) -> pl.DataFrame:
+def _cfbd(*rows: tuple, season: int = 2022, kind: str = "HighSchool") -> pl.DataFrame:
     keys = ("name", "committedTo", "stars", "rating")
-    return signing.cfbd_class([dict(zip(keys, r)) for r in rows], TEAMS, season)
+    rows = [dict(zip(keys, r)) | {"recruitType": kind} for r in rows]
+    return signing.cfbd_class(rows, TEAMS, season)
 
 
 OURS = _recruits(
@@ -104,19 +106,99 @@ def test_who_moved(tmp_path):
     assert signing.moved(tmp_path, 2022) == ["1"]
 
 
-def test_classes_before_2018_ask_nobody(tmp_path, monkeypatch):
-    def refuse(season):
-        raise AssertionError(f"asked CFBD for {season}")
+def _listed(*frames: pl.DataFrame) -> pl.DataFrame:
+    return pl.concat(f.select("season", "recruit_id") for f in frames)
 
-    monkeypatch.setattr(signing, "fetch_class", refuse)
-    old = _recruits(
-        ("2", "Sam Stay", 130, 3, 86.0), ("3", "B", 61, None, None), season=2017
+
+#: 247 has one page for a player in two classes: one rating, and the school of the second signing.
+FIRST = _recruits(
+    ("8", "Jay Juco", 130, 3, 88.0),
+    ("9", "Pat Prep", 61, 3, 85.0),
+    ("10", "Al Absent", 61, 3, 84.0),
+    ("2", "Sam Stay", 130, 3, 86.0),
+    ("3", "Ben Blank", 61, None, None),
+    season=2015,
+)
+SECOND = _recruits(
+    ("8", "Jay Juco", 130, 3, 88.0),
+    ("9", "Pat Prep", 61, 3, 85.0),
+    ("10", "Al Absent", 61, 3, 84.0),
+    season=2017,
+)
+
+
+def test_a_player_in_two_classes_has_the_rating_of_each(tmp_path, monkeypatch):
+    """High school at another school first, then junior college: one page, two ratings."""
+    asked = {
+        2015: _cfbd(
+            ("Jay Juco", "Georgia", 2, 0.78),
+            ("Pat Prep", None, 4, 0.9),
+            ("Sam Stay", "Michigan", 5, 0.99),  # in one class: his page is right
+            ("Ben Blank", "Georgia", 4, 0.9),  # blanks are filled from 2018 on
+            season=2015,
+        ),
+        2017: pl.concat(
+            [
+                _cfbd(("Jay Juco", "Michigan", 4, 0.91), season=2017, kind="JUCO"),
+                _cfbd(("Jay Juco", "Michigan", 2, 0.78), season=2017),
+                _cfbd(("Pat Prep", "Georgia", 3, 0.86), season=2017, kind="PrepSchool"),
+            ]
+        ),
+    }
+    monkeypatch.setattr(signing, "fetch_class", asked.__getitem__)
+    both = pl.concat([FIRST, SECOND])
+    out = signing.signing_ratings(both, tmp_path, _listed(both))
+    assert out.select("stars", "rating_source", "later_class").rows() == [
+        (2, "cfbd", 2017),
+        (4, "cfbd", 2017),
+        (3, "247_shared", 2017),
+        (3, "247", None),
+        (None, None, None),
+        (4, "cfbd", None),
+        (3, "cfbd", None),
+        (3, "247_shared", None),
+    ]
+    for old in (FIRST, SECOND):
+        new = out.filter(pl.col("season") == old["season"][0])
+        assert republish.problems(old, new) == []
+
+
+def test_team_talent_counts_a_player_once(tmp_path, monkeypatch):
+    """The earlier class has the school of the later one, where he was not yet."""
+    monkeypatch.setattr(
+        recruiting, "build_recruits", lambda root, years=None: _two(years)
     )
-    out = signing.signing_ratings(old, tmp_path)
-    assert out["rating_source"].to_list() == ["247", None]
-    assert out.drop("rating_source").equals(old)
-    with pytest.raises(AssertionError, match="2022"):
-        signing.signing_ratings(pl.concat([old, OURS]), tmp_path)
+    monkeypatch.setattr(signing, "fetch_class", lambda season: CFBD.clear())
+    monkeypatch.setattr(signing, "moved", lambda root, season: [])
+    monkeypatch.setattr(
+        recruiting, "available_years", lambda root: [*range(2011, 2020)]
+    )
+    monkeypatch.setattr(checks, "assert_talent_is_real", lambda *_, **__: None)
+    recruiting.class_listings.cache_clear()
+    seen = []
+
+    def talent(recruits, seasons):
+        seen.append(recruits)
+        return pl.DataFrame({"season": seasons})
+
+    monkeypatch.setattr(recruiting, "build_team_talent", talent)
+    failed = recruiting.build_recruiting(
+        "team_talent", 2017, 2017, raw_root=tmp_path, base=str(tmp_path)
+    )
+    recruiting.class_listings.cache_clear()
+    assert failed == []
+    (used,) = seen
+    assert used.filter(pl.col("season") == 2015)["recruit_id"].to_list() == ["2", "3"]
+    assert used.filter(pl.col("season") == 2017)["recruit_id"].to_list() == [
+        "8",
+        "9",
+        "10",
+    ]
+
+
+def _two(years):
+    both = pl.concat([FIRST, SECOND])
+    return both.filter(pl.col("season").is_in(years)) if years else both
 
 
 def test_an_empty_answer_stops_the_class(monkeypatch):
@@ -128,8 +210,13 @@ def test_an_empty_answer_stops_the_class(monkeypatch):
         signing.fetch_class(2022)
 
 
+def _whole(rows: pl.DataFrame) -> pl.DataFrame:
+    """With the other new column, for players who are in one class."""
+    return rows.with_columns(later_class=pl.lit(None, pl.Int64))
+
+
 def test_the_republish_allows_only_new_ratings():
-    new = signing.with_signing_ratings(OURS, CFBD, ["1", "4"])
+    new = _whole(signing.with_signing_ratings(OURS, CFBD, ["1", "4"]))
     assert republish.problems(OURS, new) == []
     got = republish.counts(OURS, new)
     assert (got["from_cfbd"], got["blank_filled"], got["other_stars"]) == (2, 1, 1)
@@ -140,6 +227,7 @@ def test_the_republish_allows_only_new_ratings():
         (new.with_columns(player_name=pl.lit("x")), "not a rating"),
         (new.head(3), "number of recruits"),
         (new.with_columns(stars=pl.col("stars") + 3), "outside 1 to 5"),
+        (new.with_columns(later_class=pl.col("season")), "not later"),
     ):
         assert any(what in p for p in republish.problems(OURS, broken)), what
 
@@ -158,9 +246,8 @@ def test_build_holds_every_class_against_the_released_one(
     def builder(dataset, start, end, *, raw_root, base):
         assert (dataset, raw_root) == ("recruits", tmp_path / "raw")
         for s in range(start, end + 1):
-            rows = signing.with_signing_ratings(
-                _recruits(("2", "Sam Stay", 130, 3, 86.0), season=s), CFBD, []
-            )
+            rows = _recruits(("2", "Sam Stay", 130, 3, 86.0), season=s)
+            rows = _whole(signing.with_signing_ratings(rows, CFBD, []))
             write(
                 republish.Path(base), republish.RECRUITS, s, republish.conform_ids(rows)
             )

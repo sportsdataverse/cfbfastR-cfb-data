@@ -116,7 +116,7 @@ jobs:
             # the seasons that draw on these classes: three more, if they are out yet
             current=$(date -u -d '-7 months -14 days' +%Y)
             END=$(( END + 3 > current ? current : END + 3 ))
-            get cfb_team_talent cfb_team_talent cfb_team_talent "$(( START > 2018 ? START : 2018 ))"
+            get cfb_team_talent cfb_team_talent cfb_team_talent "$(( START > 2004 ? START : 2004 ))"
             # the saved 247 pages, and nothing else of a large repository
             git clone -q --depth 1 --filter=blob:none --sparse https://github.com/sportsdataverse/cfbfastR-cfb-raw "$RUNNER_TEMP/raw"
             git -C "$RUNNER_TEMP/raw" sparse-checkout set cfb/recruits/json

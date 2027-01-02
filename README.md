@@ -247,11 +247,16 @@ bash scripts/10_build_recruiting.sh --publish                         # + upload
 bash scripts/10_build_recruiting.sh --dataset team_talent --start 2020 --end 2024
 ```
 
-From the class of 2018 on, `cfb_recruits` holds the rating a recruit had when he signed. 247 replaces
-it with a transfer rating, or empties it, when he enters the portal, so a player who has changed
-schools takes CollegeFootballData's copy from signing. `rating_source` says which: `247`, `cfbd`, or
-`247_moved` for a mover CollegeFootballData lacks, whose number can be the later one. This needs
-`CFBD_API_KEY`.
+`cfb_recruits` holds the rating a recruit had when he signed. 247 replaces it with a transfer rating, or
+empties it, when he enters the portal, so from the class of 2018 on a player who has changed schools takes
+CollegeFootballData's copy from signing. `rating_source` says which: `247`, `cfbd`, or `247_moved` for a
+mover CollegeFootballData lacks, whose number can be the later one. This needs `CFBD_API_KEY`.
+
+A player who signed twice, usually out of high school and again out of a junior college or a prep year, is
+in two classes. Both rows stay, each with its own rating from CollegeFootballData (`247_shared` where
+it has none: then it is 247's one rating for both). `later_class` on the earlier row
+names the next class. 247 gives both rows the school of the later signing, so `team_talent` leaves the
+earlier row out and counts him once.
 
 `recruits` and `team_talent` read the raw 247 store from `cfbfastR-cfb-raw`
 (`CFB_RAW_ROOT`, default `../cfbfastR-cfb-raw`); `returning_production` reads

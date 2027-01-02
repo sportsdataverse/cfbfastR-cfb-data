@@ -1,4 +1,4 @@
-"""The rating a football recruit had when he signed, for ``cfb_recruits`` (NM-1060).
+"""The rating a football recruit had when he signed, and one class per signing, for ``cfb_recruits`` (NM-1060).
 
 247 replaces a recruit's rating with his transfer rating, or empties it, when he enters the transfer
 portal, and the saved class pages are from August 2026, so many players who have changed schools since
@@ -13,9 +13,16 @@ blank, where name, school and class find exactly one recruit. ``rating_source`` 
 * ``cfbd``: CFBD's copy, from signing;
 * ``247_moved``: the saved page of a player who moved and whom CFBD doesn't have: it can be his
   transfer rating;
+* ``247_shared``: the saved page of a player in two classes whom CFBD doesn't have: see below;
 * null: no rating.
 
-The classes before 2018 stay as they are: 247's transfer ratings came later, and hardly touch them.
+247's transfer ratings hardly touch the classes before 2018, so movers and blanks there stay as they are.
+
+About 3,000 players are in two classes, nearly all out of high school and again out of a junior college or
+a prep year. 247 has one page for both, so both rows have the same rating, and the same school: the one of
+the second signing. CFBD has a rating for each, and the page shows the first one for about half of them.
+:func:`listed_again` marks the earlier row with ``later_class``, both take CFBD's rating for their own
+class, and team talent leaves the earlier row out: the player signed there once, in the later class.
 """
 
 from __future__ import annotations
@@ -32,7 +39,7 @@ from cfb_data_build.matchup_side import _cfbd, fetch_cfbd_teams
 
 #: CFBD answers with high school recruits alone unless it is asked for the others
 KINDS = ("HighSchool", "JUCO", "PrepSchool")
-#: the first class whose saved ratings were replaced by later ones in any number
+#: The first class whose movers and blanks are repaired: 247's transfer ratings came later
 FIRST_SEASON = 2018
 KEY = ["season", "team_id", "key"]
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
@@ -40,6 +47,7 @@ _CFBD_SCHEMA = {
     "season": pl.Int64,
     "team_id": pl.Int64,
     "name": pl.Utf8,
+    "kind": pl.Utf8,
     "cfbd_stars": pl.Int64,
     "cfbd_grade": pl.Float64,
 }
@@ -69,6 +77,7 @@ def cfbd_class(rows: list[dict], teams: list[dict], season: int) -> pl.DataFrame
                 "season": season,
                 "team_id": ids.get(r.get("committedTo")),
                 "name": r.get("name"),
+                "kind": r.get("recruitType"),
                 "cfbd_stars": r.get("stars"),
                 "cfbd_grade": None if r.get("rating") is None else r["rating"] * 100,
             }
@@ -115,56 +124,116 @@ def moved(raw_root: str | Path, season: int) -> list[str]:
     ]
 
 
-def with_signing_ratings(
-    recruits: pl.DataFrame, cfbd: pl.DataFrame, gone: list[str]
-) -> pl.DataFrame:
-    """``recruits`` with the ratings from signing and ``rating_source``; rows and their order stay."""
+def listed_again(recruits: pl.DataFrame, listings: pl.DataFrame) -> pl.DataFrame:
+    """``recruits`` with ``later_class``: the next class that has the same player, or null.
+
+    ``listings`` is ``season`` and ``recruit_id`` of every class there is."""
+    ours = recruits.select("season", "recruit_id").unique()
+    later = (
+        ours.join(listings.select("recruit_id", later_class="season"), on="recruit_id")
+        .filter(pl.col("later_class") > pl.col("season"))
+        .group_by("season", "recruit_id")
+        .agg(pl.col("later_class").min().cast(pl.Int64))
+    )
+    return recruits.join(
+        later, on=["season", "recruit_id"], how="left", maintain_order="left"
+    )
+
+
+def _once(cfbd: pl.DataFrame, key: list[str]) -> pl.DataFrame:
+    """CFBD's ratings with a ``key`` of their own. One rating listed twice is one player; two are two."""
     ratings = ["cfbd_stars", "cfbd_grade"]
-    # a player listed twice with one rating is one player; two ratings are two
-    one = cfbd.drop_nulls(KEY).unique([*KEY, *ratings]).unique(KEY, keep="none")
+    rated = cfbd.drop_nulls(key).unique([*key, *ratings])
+    return rated.unique(key, keep="none").select(*key, *ratings)
+
+
+def with_signing_ratings(
+    recruits: pl.DataFrame,
+    cfbd: pl.DataFrame,
+    gone: list[str],
+    twice: list[str] | None = None,
+    blanks: bool = True,
+) -> pl.DataFrame:
+    """``recruits`` with the ratings from signing and ``rating_source``; rows and their order stay.
+
+    ``gone`` are the ids of the players who moved and ``twice`` of those who are in two classes. ``blanks``:
+    whether a recruit without a rating takes CFBD's."""
     rows = _keyed(recruits, "player_name").with_columns(
         _season=pl.col("season").cast(pl.Int64), _team=pl.col("team_id").cast(pl.Int64)
     )
-    here = ["_season", "_team", "key"]
-    joined = rows.with_columns(alone=pl.struct(here).is_unique()).join(
-        one.select(*KEY, *ratings),
-        left_on=here,
-        right_on=KEY,
-        how="left",
-        maintain_order="left",
+    team, name = ["_season", "_team", "key"], ["_season", "key"]
+    again = cfbd.filter(pl.col("kind") != "HighSchool")
+    joined = rows.with_columns(
+        alone=pl.struct(team).is_unique(), only=pl.struct(name).is_unique()
     )
-    left = pl.col("recruit_id").cast(pl.Utf8).is_in(gone)
-    take = (
-        (left | pl.col("stars").is_null())
-        & pl.col("alone")
-        & pl.col("cfbd_stars").is_not_null()
+    for table, left, suffix in (
+        (_once(cfbd, KEY), team, ""),
+        (_once(again, KEY), team, "_again"),
+        (_once(cfbd, ["season", "key"]), name, "_name"),
+    ):
+        table = table.rename(
+            {c: c + suffix for c in ("cfbd_stars", "cfbd_grade")}
+        ).rename({"season": "_season"} | ({"team_id": "_team"} if left is team else {}))
+        joined = joined.join(table, on=left, how="left", maintain_order="left")
+    left, two = (
+        pl.col("recruit_id").cast(pl.Utf8).is_in(ids) for ids in (gone, twice or [])
     )
+    early = (
+        pl.col("later_class").is_not_null()
+        if "later_class" in recruits.columns
+        else pl.lit(False)
+    )
+
+    def found(what: str) -> pl.Expr:
+        by_team = pl.when("alone").then(what)
+        by_name = pl.when("only").then(f"{what}_name")
+        return (
+            # the page has the school of the second signing: CFBD can have another one for the first
+            pl.when(early)
+            .then(pl.coalesce(by_name, by_team))
+            .when(two)
+            .then(pl.coalesce(pl.when("alone").then(f"{what}_again"), by_team, by_name))
+            .otherwise(by_team)
+        )
+
+    joined = joined.with_columns(
+        new_stars=found("cfbd_stars"), new_grade=found("cfbd_grade")
+    )
+    wanted = left | two | (pl.col("stars").is_null() & blanks)
+    take = wanted & pl.col("new_stars").is_not_null()
     return joined.with_columns(
         rating_source=pl.when(take)
         .then(pl.lit("cfbd"))
         .when(pl.col("stars").is_null())
         .then(None)
+        .when(two)
+        .then(pl.lit("247_shared"))
         .when(left)
         .then(pl.lit("247_moved"))
         .otherwise(pl.lit("247")),
         stars=pl.when(take)
-        .then("cfbd_stars")
+        .then("new_stars")
         .otherwise("stars")
         .cast(recruits.schema["stars"]),
         grade=pl.when(take)
-        .then("cfbd_grade")
+        .then("new_grade")
         .otherwise("grade")
         .cast(recruits.schema["grade"]),
     ).select(*recruits.columns, "rating_source")
 
 
-def signing_ratings(recruits: pl.DataFrame, raw_root: str | Path) -> pl.DataFrame:
-    """The classes as the saved pages have them, with the ratings from signing from 2018 on."""
+def signing_ratings(
+    recruits: pl.DataFrame, raw_root: str | Path, listings: pl.DataFrame
+) -> pl.DataFrame:
+    """The classes as the saved pages have them, with ``later_class`` and every rating from its own signing."""
+    classes = listings.group_by("recruit_id").agg(pl.col("season").n_unique())
+    twice = classes.filter(pl.col("season") > 1)["recruit_id"].to_list()
     parts = []
-    for (season,), rows in recruits.group_by("season", maintain_order=True):
-        if season < FIRST_SEASON:
-            cfbd, gone = pl.DataFrame(schema=_CFBD_SCHEMA | {"key": pl.Utf8}), []
-        else:
-            cfbd, gone = fetch_class(int(season)), moved(raw_root, int(season))
-        parts.append(with_signing_ratings(rows, cfbd, gone))
+    for (season,), rows in listed_again(recruits, listings).group_by(
+        "season", maintain_order=True
+    ):
+        cfbd, late = fetch_class(int(season)), season >= FIRST_SEASON
+        gone = moved(raw_root, int(season)) if late else []
+        part = with_signing_ratings(rows, cfbd, gone, twice, blanks=late)
+        parts.append(part)
     return pl.concat(parts)

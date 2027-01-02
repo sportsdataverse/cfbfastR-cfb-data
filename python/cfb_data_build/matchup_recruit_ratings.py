@@ -1,7 +1,8 @@
 """Republish ``cfb_recruits`` and ``cfb_team_talent`` with the ratings from signing (NM-1060).
 
 The daily build writes the current season only, so the past classes are rebuilt here, by the same
-builder: see :mod:`cfb_data_build.recruit_signing` for what was wrong. ``build`` holds every file
+builder: see :mod:`cfb_data_build.recruit_signing` for what was wrong. A player in two classes keeps both
+rows, the earlier one marked with ``later_class``, and counts once in team talent. ``build`` holds every file
 against the released one and stops on a change the fix does not explain: a class has the same recruits
 in the same order, and a rating that did not come from CollegeFootballData is the released one. The
 released classes of 2002 and 2003 have ``team_id`` as text, unlike the others; it becomes a number.
@@ -24,7 +25,6 @@ import polars as pl
 
 from cfb_data_build.io import conform_ids
 from cfb_data_build.publish import publish_dataset, require_same_release
-from cfb_data_build.recruit_signing import FIRST_SEASON
 from cfb_data_build.recruiting import RECRUITING_SPECS, TALENT_WINDOW, build_recruiting
 
 RECRUITS = RECRUITING_SPECS["recruits"]
@@ -32,6 +32,10 @@ TALENT = RECRUITING_SPECS["team_talent"]
 FIRST_CLASS = 2002
 #: Where the workflow puts cfbfastR-cfb-raw, beside the files it downloads.
 RAW = "raw"
+#: The columns the released files don't have.
+NEW = ("rating_source", "later_class")
+#: The first class with a player who is in a later one too.
+FIRST_LISTED_TWICE = 2004
 
 
 def path(root: Path, spec, season: int) -> Path:
@@ -40,7 +44,7 @@ def path(root: Path, spec, season: int) -> Path:
 
 def problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
     """What stops the upload of a class; empty = only ratings from CollegeFootballData are new."""
-    if new.drop("rating_source").schema != old.schema or new.height != old.height:
+    if new.drop(NEW).schema != old.schema or new.height != old.height:
         return ["the columns, types or number of recruits changed"]
     found = []
     rest = [c for c in old.columns if c not in ("stars", "grade")]
@@ -51,6 +55,8 @@ def problems(old: pl.DataFrame, new: pl.DataFrame) -> list[str]:
         found.append("a rating changed that is not from CollegeFootballData")
     if not new.filter(~kept)["stars"].is_between(1, 5).all():
         found.append("stars outside 1 to 5")
+    if not (new["later_class"] > new["season"]).all():
+        found.append("a later class that is not later")
     return found
 
 
@@ -70,6 +76,8 @@ def counts(old: pl.DataFrame, new: pl.DataFrame) -> dict[str, int]:
         "four_five_before": (was >= 4).sum(),
         "four_five_after": (now >= 4).sum(),
         "moved_not_in_cfbd": (source == "247_moved").sum(),
+        "in_later_class": new["later_class"].count(),
+        "shared_not_in_cfbd": (source == "247_shared").sum(),
     }
 
 
@@ -100,7 +108,7 @@ def talent_moves(old: pl.DataFrame, new: pl.DataFrame) -> dict[str, object]:
 
 def talent_seasons(classes: range, released: Path) -> list[int]:
     """The released seasons that draw on a class whose ratings change."""
-    first = max(classes[0], FIRST_SEASON)
+    first = max(classes[0], FIRST_LISTED_TWICE)
     return [
         s
         for s in range(first, classes[-1] + TALENT_WINDOW)

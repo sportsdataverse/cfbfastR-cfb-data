@@ -1,6 +1,6 @@
 name: Republish past matchup files
 
-# Five fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
+# Six fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
 #   epa         replaces the EPA columns of cfb_matchup_features and cfb_matchup_line: CFBD's ppa
 #               out, this repo's own EPA from espn_cfb_adv_team_gamelog in (ACC-2026-0623)
 #   semifinals  adds the CFP semifinals of 2015 to 2023 to cfb_matchup_line; it rebuilds the
@@ -11,6 +11,8 @@ name: Republish past matchup files
 #               in data/ (NM-1058); only the seasons it fills are uploaded
 #   recruit_ratings  gives cfb_recruits the ratings from signing where 247 replaced them after a
 #               transfer, and rebuilds cfb_team_talent from them (NM-1060); reads CFBD
+#   portal_ratings  gives the talent columns of cfb_team_portal the rating a transfer had for that move
+#               (2021 on) or at signing, in place of the stars 247 had replaced (NM-1060); reads CFBD
 #
 # Manual only, and it plans (builds and compares, uploads nothing) unless `publish` is
 # ticked. Every season is held against the released files: one change the fix does not explain
@@ -25,9 +27,9 @@ on:
         description: 'What to fix'
         required: true
         type: choice
-        options: [epa, semifinals, first_seasons, quarterbacks, recruit_ratings]
+        options: [epa, semifinals, first_seasons, quarterbacks, recruit_ratings, portal_ratings]
       start_year:
-        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023; first_seasons: 2004 to 2014; quarterbacks: 2004 to 2025; recruit_ratings: classes 2002 to now)'
+        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023; first_seasons: 2004 to 2014; quarterbacks: 2004 to 2025; recruit_ratings: classes 2002 to now; portal_ratings: 2015 to now)'
         required: true
         type: string
       end_year:
@@ -79,6 +81,10 @@ jobs:
             (( START >= 2002 && START <= END && END <= current )) || { echo "::error::the classes are 2002 to $current"; exit 1; }
             exit 0
           fi
+          if [[ "$FIX" == portal_ratings ]]; then
+            (( START >= 2015 && START <= END && END <= current )) || { echo "::error::the portal seasons are 2015 to $current"; exit 1; }
+            exit 0
+          fi
           (( START >= 2014 && START <= END && END < current )) || { echo "::error::pick finished seasons, 2014 to $((current - 1))"; exit 1; }
           [[ "$FIX" == epa ]] || (( START >= 2015 && END <= 2023 )) || { echo "::error::the semifinals are missing from 2015 to 2023 only"; exit 1; }
 
@@ -111,6 +117,10 @@ jobs:
             get cfb_matchup_line cfb_matchup_line cfb_matchup_line "$START"
             exit 0
           fi
+          if [[ "$FIX" == portal_ratings ]]; then
+            get cfb_team_portal cfb_team_portal cfb_team_portal "$START"
+            exit 0
+          fi
           if [[ "$FIX" == recruit_ratings ]]; then
             get cfb_recruits cfb_recruits cfb_recruits "$START"
             # the seasons that draw on these classes: three more, if they are out yet
@@ -137,7 +147,7 @@ jobs:
 
       - name: Rebuild and compare with the released files
         env:
-          CFBD_API_KEY: ${{ (inputs.fix == 'semifinals' || inputs.fix == 'first_seasons' || inputs.fix == 'recruit_ratings') && secrets.CFBD_API_KEY || '' }}
+          CFBD_API_KEY: ${{ (inputs.fix == 'semifinals' || inputs.fix == 'first_seasons' || inputs.fix == 'recruit_ratings' || inputs.fix == 'portal_ratings') && secrets.CFBD_API_KEY || '' }}
         run: |
           set -o pipefail
           uv run --no-sync python -m "cfb_data_build.matchup_$FIX" build \

@@ -48,6 +48,7 @@ import polars as pl
 from cfb_data_build.config import DatasetSpec
 from cfb_data_build.io import conform_ids
 from cfb_data_build.recruit_signing import signing_ratings
+from cfb_data_build.transfer_ratings import transfer_ratings
 
 _RAW_SUBPATH = "cfb/recruits/json"
 
@@ -253,7 +254,8 @@ RECRUITING_SPECS = {
         "cfb_returning_production",
     ),
     # Also not from the recruit store: ESPN roster diffs (S-1 -> S) via sdv-py's
-    # cfb_transfer_moves, with talent points from the cfb_recruits release.
+    # cfb_transfer_moves, with talent points from the cfb_recruits release, and
+    # from CFBD's rating of the transfer itself where it has one (2021 on).
     "team_portal": DatasetSpec("cfb_team_portal", "cfb_team_portal", "cfb_team_portal"),
 }
 
@@ -309,7 +311,8 @@ def build_recruiting(
 
     Unlike the game-derived datasets this reads NO game data -- only the raw
     247 store -- so it can rebuild years after the fact. ``recruits`` and
-    ``team_talent`` also need ``CFBD_API_KEY``: see :mod:`cfb_data_build.recruit_signing`.
+    ``team_talent`` also need ``CFBD_API_KEY``: see :mod:`cfb_data_build.recruit_signing`;
+    so does ``team_portal`` from 2021 on: see :mod:`cfb_data_build.transfer_ratings`.
     """
     from cfb_data_build.checks import (
         assert_portal_is_real,
@@ -378,6 +381,7 @@ def build_recruiting(
                 moves = cfb_transfer_moves(season)
                 if not isinstance(moves, pl.DataFrame):
                     moves = pl.from_pandas(moves)
+                moves = transfer_ratings(moves, rosters, season)
                 df = build_team_portal(moves, rosters, season)
                 fbs = set(
                     rosters.filter(pl.col("division") == "fbs")["team_id"].to_list()

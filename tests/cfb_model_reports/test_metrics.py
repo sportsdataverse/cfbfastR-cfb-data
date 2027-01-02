@@ -114,6 +114,33 @@ def test_rb_eval_metrics_from_loso(tmp_path):
     assert isinstance(m["weighted_cal_error"], float)
 
 
+def test_rb_eval_player_numbers_score_single_rushers():
+    """On real published rows: the player numbers equal the textbook R^2 and RMSE of the 12 rushers."""
+    path = Path(__file__).resolve().parents[1] / "fixtures" / "rb_eval" / "xrepa_loso.parquet"
+    cv = pl.read_parquet(path)
+    y, p = cv["target"].to_numpy(), cv["exp_rb_epa"].to_numpy()
+    m = rb_eval_metrics(path)
+    assert m["n"] == m["n_players"] == 12
+    assert m["player_rmse"] == pytest.approx(np.sqrt(np.mean((y - p) ** 2)), abs=5e-5)
+    assert m["player_r2"] == pytest.approx(1 - np.sum((y - p) ** 2) / np.sum((y - y.mean()) ** 2), abs=5e-5)
+
+
+def test_rb_eval_player_numbers_leave_team_rows_out(tmp_path):
+    """Team rows (the published 2017 to 2019 values) stay in the bins and out of the player numbers."""
+    path = Path(__file__).resolve().parents[1] / "fixtures" / "rb_eval" / "xrepa_loso.parquet"
+    cv = pl.read_parquet(path).select("rusher_player_name", "target", "exp_rb_epa")
+    team = pl.DataFrame({
+        "rusher_player_name": ["Team"] * 3,
+        "target": [-1.058698, -1.083664, -1.076443],
+        "exp_rb_epa": [-1.154504, -1.281061, -1.137461],
+    })
+    pl.concat([cv, team]).write_parquet(tmp_path / "loso.parquet")
+    with_team, without = rb_eval_metrics(tmp_path / "loso.parquet"), rb_eval_metrics(path)
+    assert (with_team["n"], with_team["n_players"]) == (15, 12)
+    assert with_team["player_r2"] == without["player_r2"]
+    assert with_team["weighted_r2"] > without["weighted_r2"]
+
+
 def test_ep_loso_metrics(tmp_path):
     """ep_loso_metrics computes weighted EP calibration MAE + means from OOF."""
     lp = tmp_path / "loso_ep_oof.parquet"

@@ -24,7 +24,7 @@ import polars as pl
 
 from cfb_data_build.io import conform_ids
 from cfb_data_build.publish import publish_dataset, require_same_release
-from cfb_data_build.recruit_signing import FIRST_SEASON
+from cfb_data_build.recruit_signing import FIRST_SEASON, KINDS
 from cfb_data_build.recruiting import RECRUITING_SPECS, TALENT_WINDOW, build_recruiting
 
 RECRUITS = RECRUITING_SPECS["recruits"]
@@ -109,6 +109,54 @@ def talent_seasons(classes: range, released: Path) -> list[int]:
 
 
 def build(classes: range, released: Path, base: Path) -> int:
+    """Counts only, for a decision: what CFBD says of players listed in two classes."""
+    from collections import Counter
+
+    from cfb_data_build.matchup_side import _cfbd, fetch_cfbd_teams
+    from cfb_data_build.recruit_signing import name_key
+    from cfb_data_build.recruiting import load_year
+
+    raw = released.parent / RAW
+    rows = pl.concat([load_year(raw, y) for y in range(2011, 2027)])
+    rows = rows.with_columns(
+        key=pl.col("player_name").map_elements(name_key, return_dtype=pl.Utf8),
+        n=pl.len().over("recruit_id"),
+        last=pl.col("season") == pl.col("season").max().over("recruit_id"),
+        first=pl.col("season").min().over("recruit_id"),
+    )
+    by, ids = {}, {}
+    for y in range(2011, 2027):
+        ids[y] = {t["school"]: str(t["id"]) for t in fetch_cfbd_teams(y)}
+        for kind in KINDS:
+            for r in _cfbd(f"/recruiting/players?year={y}&classification={kind}"):
+                by.setdefault((y, name_key(r.get("name"))), []).append(r)
+        print("CFBD", y, dict(Counter(r.get("recruitType") for k, v in by.items() if k[0] == y for r in v)))
+    out = {k: Counter() for k in ("first", "last", "pair", "one class")}
+    for r in rows.iter_rows(named=True):
+        got = by.get((r["season"], r["key"]), [])
+        team = [g for g in got if ids[r["season"]].get(g.get("committedTo")) == str(r["team_id"])]
+        def near(g):
+            return g.get("rating") is not None and r["grade"] is not None and abs(g["rating"] * 100 - r["grade"]) < 0.06
+        where = "one class" if r["n"] == 1 else "last" if r["last"] else "first"
+        kinds = "+".join(sorted(str(g.get("recruitType")) for g in got)) or "none"
+        out[where][(kinds if len(got) < 3 else "3 or more", "same school" if team else "another" if any(g.get("committedTo") for g in got) else "no school",
+                    "rating as on the page" if any(map(near, got)) else "other rating" if any((g.get("rating") or 0) > 0 for g in got) else "unrated")] += 1
+        if r["n"] == 2 and r["last"]:
+            a, b = by.get((r["first"], r["key"]), []), got
+            if len(a) == 1 and len(b) == 1:
+                x, z = (g[0].get("rating") or 0 for g in (a, b))
+                out["pair"][(a[0].get("recruitType"), b[0].get("recruitType"), "same rating" if abs(x - z) < 0.0006 else "different",
+                             "page=first" if near(a[0]) else "", "page=last" if near(b[0]) else "")] += 1
+            else:
+                out["pair"][("not one each", len(a), len(b))] += 1
+    for k, c in out.items():
+        print("##", k)
+        for what, n in c.most_common(22):
+            print("  ", n, what)
+    return 0
+
+
+def _old_build(classes: range, released: Path, base: Path) -> int:
     raw = released.parent / RAW
     seasons = talent_seasons(classes, released)
     failed = build_recruiting(

@@ -41,6 +41,8 @@ from cfb_data_build.matchup_side import _cfbd, fetch_cfbd_teams
 KINDS = ("HighSchool", "JUCO", "PrepSchool")
 #: The first class whose movers and blanks are repaired: 247's transfer ratings came later
 FIRST_SEASON = 2018
+#: CFBD's first whole class: it has 129 recruits of 2001
+FIRST_CFBD = 2002
 KEY = ["season", "team_id", "key"]
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 _CFBD_SCHEMA = {
@@ -232,8 +234,12 @@ def signing_ratings(
     for (season,), rows in listed_again(recruits, listings).group_by(
         "season", maintain_order=True
     ):
-        cfbd, late = fetch_class(int(season)), season >= FIRST_SEASON
+        late = season >= FIRST_SEASON
+        both = rows["recruit_id"].is_in(twice).any()
+        if late or (both and season >= FIRST_CFBD):
+            cfbd = fetch_class(int(season))
+        else:
+            cfbd = pl.DataFrame(schema=_CFBD_SCHEMA | {"key": pl.Utf8})
         gone = moved(raw_root, int(season)) if late else []
-        part = with_signing_ratings(rows, cfbd, gone, twice, blanks=late)
-        parts.append(part)
+        parts.append(with_signing_ratings(rows, cfbd, gone, twice, blanks=late))
     return pl.concat(parts)

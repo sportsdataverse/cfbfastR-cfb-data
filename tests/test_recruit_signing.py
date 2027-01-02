@@ -163,6 +163,23 @@ def test_a_player_in_two_classes_has_the_rating_of_each(tmp_path, monkeypatch):
         assert republish.problems(old, new) == []
 
 
+def test_classes_that_need_no_repair_ask_nobody(tmp_path, monkeypatch):
+    """Before 2018 that is a class with nobody in two, and before 2002 CFBD has next to nobody."""
+
+    def refuse(season):
+        raise AssertionError(f"asked CFBD for {season}")
+
+    monkeypatch.setattr(signing, "fetch_class", refuse)
+    plain = signing.signing_ratings(FIRST, tmp_path, _listed(FIRST))
+    assert plain["rating_source"].to_list() == ["247"] * 4 + [None]
+    assert plain.select(FIRST.columns).equals(FIRST)
+    early = FIRST.with_columns(season=pl.lit(2001, pl.Int64))
+    out = signing.signing_ratings(early, tmp_path, _listed(early, SECOND))
+    assert out["rating_source"].to_list() == ["247_shared"] * 3 + ["247", None]
+    with pytest.raises(AssertionError, match="2015"):
+        signing.signing_ratings(FIRST, tmp_path, _listed(FIRST, SECOND))
+
+
 def test_team_talent_counts_a_player_once(tmp_path, monkeypatch):
     """The earlier class has the school of the later one, where he was not yet."""
     monkeypatch.setattr(

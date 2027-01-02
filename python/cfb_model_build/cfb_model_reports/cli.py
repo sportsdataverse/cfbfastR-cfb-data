@@ -206,7 +206,7 @@ def _build_report(m, args, fig_dir: Path, out: Path) -> ModelReport:
             if make_figs:
                 cal_figures += figmod.build_rb_calibration(loso, fig_dir, out)
         else:
-            notes.append("rb_eval LOSO metrics require xrepa_loso.parquet (run `python -m cfb_model_build.rb_eval train`).")
+            notes.append("rb_eval metrics require xrepa_loso.parquet (run `python -m cfb_model_build.rb_eval estimate`).")
 
     elif mt == "fg":
         oof = _art(args, "loso_fg_oof.parquet")

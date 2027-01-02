@@ -66,7 +66,7 @@ The native model suite moved here from `-raw` (2026-06-17). Run from `python/`:
 | Package | Entry point | Dep group |
 |---|---|---|
 | `model_training` (EP/WP/QBR/FG/2pt/xpass + fourth-down, era models) | `python -m cfb_model_build.model_training` | — |
-| `rb_eval` | `python -m cfb_model_build.rb_eval` | `gam` (pygam) |
+| `rb_eval` | `python -m cfb_model_build.rb_eval` | — |
 | `pregame_wp` | `python -m cfb_model_build.pregame_wp` | `pregame-wp` (scipy/sklearn) |
 | `cpoe` | `python -m cfb_model_build.cpoe` | — |
 | `cfb_matchup` (scoring_opp + rush_expect glms, WEPA weights; feeds dataset stages 41/42) | `python -m cfb_model_build.cfb_matchup` | — |
@@ -79,8 +79,7 @@ exit 3 and no model; `cfb_model_publish` refuses a QBR model without a passing
 `<stem>.gate.json` for its exact sha256. It no longer reads `cfbfastR-cfb-raw`'s QBR scraper.
 
 Supporting packages: `cfb_data_ingest`, `cfb_model_pbp`, `cfb_model_publish`,
-`cfb_model_reports`. Figures: `uv sync --group figures` (plotnine). GAM tests (`rb_eval`):
-`uv sync --group gam`; they skip cleanly otherwise. Integration checklist:
+`cfb_model_reports`. Figures: `uv sync --group figures` (plotnine). Integration checklist:
 `python/cfb_model_build/model_training/HANDOFF.md`. `R/espn_cfb_16_model_pbp.R` folds model output into the
 published `model_pbp` dataset.
 

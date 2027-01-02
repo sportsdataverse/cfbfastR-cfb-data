@@ -28,8 +28,10 @@ def discover_models(artifacts_dir: str | Path) -> list[ModelArtifact]:
             model_path = ubj
         elif pkl.exists():
             model_path = pkl
+        elif "constants" in card:
+            model_path = card_path  # a formula and its constants: the card is the model (rb_eval)
         else:
             continue  # card with no model sibling -> skip
-        model_type = card.get("model_type") or ("rb_eval" if model_path.suffix == ".pkl" else model_path.stem)
+        model_type = card.get("model_type") or model_path.stem
         out.append(ModelArtifact(model_type=model_type, model_path=model_path, card_path=card_path, card=card))
     return out

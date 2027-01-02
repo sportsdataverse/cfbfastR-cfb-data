@@ -9,8 +9,8 @@ from cfb_model_build.rb_eval.validate import (
     assert_families_agree,
     assert_rush_play_levels,
     calibration_table,
+    player_scores,
     weighted_cal_error,
-    weighted_r2,
 )
 
 
@@ -52,11 +52,30 @@ def test_weighted_cal_error_is_zero_for_perfect_calibration():
     assert math.isclose(err, 0.0, abs_tol=1e-12)
 
 
-def test_weighted_r2_is_finite():
-    cv = _cv_frame(100)
-    table = calibration_table(cv)
-    r2 = weighted_r2(table)
-    assert math.isfinite(r2)
+def test_player_scores_against_the_position_average():
+    """Hand-worked: the position average of a season is that position's mean of the other seasons."""
+    cv = pl.DataFrame({
+        "season": [2015, 2015, 2016, 2016, 2016],
+        "is_qb": [True, False, True, False, False],
+        "target": [0.3, 0.0, 0.1, 0.1, 0.2],
+        "exp_rb_epa": [0.2, 0.1, 0.2, 0.1, 0.1],
+    })
+    everyone, qb, non_qb = player_scores(cv).to_dicts()
+    assert [r["n"] for r in (everyone, qb, non_qb)] == [5, 2, 3]
+    assert qb["rmse"] == pytest.approx(0.1)  # misses 0.1 twice
+    assert qb["position_rmse"] == pytest.approx(0.2)  # each season gets the other's number
+    assert qb["r2"] == pytest.approx(0.0) and qb["position_r2"] == pytest.approx(-3.0)
+    # non-quarterbacks: 2015 gets the mean of 0.1 and 0.2, 2016 gets 2015's 0.0
+    assert non_qb["position_rmse"] == pytest.approx(((0.15**2 + 0.1**2 + 0.2**2) / 3) ** 0.5)
+    assert everyone["rmse"] == pytest.approx((0.04 / 5) ** 0.5)
+
+
+def test_player_scores_without_another_season_has_no_position_average():
+    cv = pl.DataFrame({"season": [2015] * 3, "is_qb": [False] * 3, "target": [0.0, 0.1, 0.2],
+                       "exp_rb_epa": [0.1] * 3})
+    everyone, qb, _ = player_scores(cv).to_dicts()
+    assert everyone["rmse"] is not None and everyone["position_rmse"] is None
+    assert (qb["n"], qb["rmse"], qb["r2"]) == (0, None, None)
 
 
 def test_xrepa_calibration_figure_emits_png_and_csv(tmp_path):
@@ -64,7 +83,7 @@ def test_xrepa_calibration_figure_emits_png_and_csv(tmp_path):
     from cfb_model_build.rb_eval.figures import write_xrepa_calibration
     cv = _cv_frame(100)
     table = calibration_table(cv)
-    png, csv = write_xrepa_calibration(table, tmp_path / "xrepa", cal_error=0.01, r2=0.82)
+    png, csv = write_xrepa_calibration(table, tmp_path / "xrepa", cal_error=0.01)
     assert png.exists()
     assert csv.exists()
 
@@ -184,7 +203,7 @@ def test_level_gate_names_missing_columns():
 # Real rows of the published espn_cfb_model_pbp files; see tests/fixtures/rb_eval/README.md.
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "rb_eval"
-FAMILIES = ("rush_plays", "rusher_seasons", "xrepa_loso")
+FAMILIES = ("rush_plays", "rusher_seasons", "xrepa_loso", "next_season")
 
 
 def _families() -> list[pl.DataFrame]:
@@ -215,52 +234,95 @@ def test_published_families_agree():
     assert_families_agree(*_families())
 
 
+@pytest.mark.parametrize("value", [None, float("nan"), 0.1])
+@pytest.mark.parametrize("family, column", [("xrepa_loso", "exp_rb_epa"), ("next_season", "next_epa"),
+                                            ("next_season", "next_epa_low")])
+def test_families_refuse_one_wrong_estimate(family, column, value):
+    plays, seasons, loso, coming = _families()
+    first = pl.int_range(pl.len()) == 0
+    frames = {"xrepa_loso": loso, "next_season": coming}
+    frames[family] = frames[family].with_columns(
+        pl.when(first).then(pl.lit(value, pl.Float64)).otherwise(column).alias(column)
+    )
+    with pytest.raises(ValueError, match=f"{family} was not built from this rush_plays"):
+        assert_families_agree(plays, seasons, **frames)
+
+
+def test_families_refuse_plays_without_positions():
+    """Without labels everyone would silently become a non-quarterback, and the families would agree."""
+    plays = _families()[0]
+    from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
+
+    bare = plays.with_columns(
+        rusher_player_position=pl.when(pl.col("season") == 2014).then("rusher_player_position")
+    )
+    with pytest.raises(ValueError, match=r"positions in seasons \[2015\]"):
+        assert_families_agree(bare, build_rusher_seasons(bare))
+
+
+def test_families_refuse_another_position_label():
+    plays, seasons, loso, _ = _families()
+    flipped = seasons.with_columns(is_qb=pl.col("is_qb") ^ (pl.int_range(pl.len()) == 0))
+    with pytest.raises(ValueError, match="rusher_seasons was not built"):
+        assert_families_agree(plays, flipped, loso)
+
+
 def test_families_refuse_seasons_from_other_plays():
-    plays, seasons, loso = _families()
+    plays, seasons, loso, _ = _families()
     with pytest.raises(ValueError, match=r"rusher_seasons was not built from this rush_plays: seasons \[2015\]"):
         assert_families_agree(_shift(plays, pl.col("season") == 2015, 0.001), seasons, loso)
 
 
 def test_families_refuse_a_missing_rusher_season():
-    plays, seasons, loso = _families()
+    plays, seasons, loso, _ = _families()
     with pytest.raises(ValueError, match=r"rusher_seasons was not built .* seasons \[2015\]"):
         assert_families_agree(plays, seasons.head(seasons.height - 1), loso)
 
 
-def test_families_refuse_predictions_from_other_seasons():
-    plays, seasons, loso = _families()
-    with pytest.raises(ValueError, match=r"xrepa_loso was not built from this rusher_seasons: seasons \[2015\]"):
-        assert_families_agree(plays, seasons, loso.with_columns(target=pl.col("target") + 0.001))
-    with pytest.raises(ValueError, match="no exp_rb_epa predictions"):
-        assert_families_agree(plays, seasons, loso.drop("exp_rb_epa"))
+def test_families_refuse_a_missing_column():
+    plays, seasons, loso, coming = _families()
+    for frames in ({"xrepa_loso": loso.drop("exp_rb_epa")}, {"next_season": coming.drop("record_rushes")}):
+        with pytest.raises(ValueError, match="re-run `rb_eval estimate`"):
+            assert_families_agree(plays, seasons, **frames)
 
 
-def test_train_cli_checks_the_seasons_before_fitting(tmp_path, monkeypatch):
-    import cfb_model_build.rb_eval.train as train
+def test_families_refuse_a_missing_estimate():
+    plays, seasons, loso, coming = _families()
+    with pytest.raises(ValueError, match=r"next_season was not built .* seasons \[2015\]"):
+        assert_families_agree(plays, seasons, loso, coming.head(coming.height - 1))
+
+
+def test_estimate_cli(tmp_path, capsys):
     from cfb_model_build.rb_eval.cli import main
 
-    class Fitted(Exception):
-        pass
-
-    def fit(_model_data):
-        raise Fitted
-
-    monkeypatch.setattr(train, "loso_cv", fit)
-    plays, seasons, _ = _families()
-    path = tmp_path / "rusher_seasons.parquet"
-    seasons.write_parquet(path)
-    argv = ["train", "--seasons", str(path), "--out", str(tmp_path / "out")]
-
-    with pytest.raises(FileNotFoundError, match="--plays"):
-        main(argv)
+    plays, seasons, loso, coming = _families()
     plays.write_parquet(tmp_path / "rush_plays.parquet")
-    with pytest.raises(Fitted):  # a matching pair reaches the fit
+    argv = ["estimate", "--plays", str(tmp_path / "rush_plays.parquet"), "--out", str(tmp_path)]
+    (tmp_path / "xrepa_final.pkl").write_bytes(b"the fitted model of 2026")
+
+    assert main(argv) == 0
+    assert pl.read_parquet(tmp_path / "xrepa_loso.parquet").equals(loso)
+    assert pl.read_parquet(tmp_path / "next_season.parquet").equals(coming)
+    assert (tmp_path / "xrepa_final.json").exists() and not (tmp_path / "xrepa_final.pkl").exists()
+
+    # a rusher_seasons of other plays stops it, and nothing stale is left to ship
+    seasons.with_columns(epa=pl.col("epa") + 0.001).write_parquet(tmp_path / "rusher_seasons.parquet")
+    with pytest.raises(ValueError, match="rusher_seasons was not built"):
+        main(argv)
+    assert not (tmp_path / "xrepa_loso.parquet").exists() and not (tmp_path / "next_season.parquet").exists()
+
+    _shift(plays, pl.lit(True), -0.3).write_parquet(tmp_path / "rush_plays.parquet")
+    with pytest.raises(ValueError, match="level gate failed"):
         main(argv)
 
-    other = tmp_path / "other.parquet"
-    _shift(plays, pl.col("season") == 2015, 0.001).write_parquet(other)
-    with pytest.raises(ValueError, match="rusher_seasons was not built"):
-        main([*argv, "--plays", str(other)])
-    _shift(plays, pl.lit(True), -0.3).write_parquet(other)
-    with pytest.raises(ValueError, match="level gate failed"):
-        main([*argv, "--plays", str(other)])
+
+def test_fit_cli_prints_and_writes_nothing(tmp_path, capsys):
+    from cfb_model_build.rb_eval.cli import main
+
+    plays = _families()[0]
+    later = plays.filter(pl.col("season") == 2015).with_columns(season=pl.lit(2018, pl.Int64).cast(plays["season"].dtype))
+    path = tmp_path / "rush_plays.parquet"
+    pl.concat([plays, later]).write_parquet(path)
+    assert main(["fit", "--plays", str(path)]) == 0
+    assert "position_mean" in capsys.readouterr().out
+    assert [p.name for p in tmp_path.iterdir()] == ["rush_plays.parquet"]

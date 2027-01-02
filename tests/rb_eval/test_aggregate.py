@@ -9,9 +9,17 @@ def _rush_plays(rows: list[dict]) -> pl.DataFrame:
     return pl.DataFrame(rows)
 
 
+def _id(rusher: str) -> int:
+    """One number for one name."""
+    return int.from_bytes(rusher.encode()[:7], "big")
+
+
 def _base_play(rusher="A", season=2010, yds=5, down=1, dist=10, epa=0.5):
     return {
+        "rusher_player_id": _id(rusher),
         "rusher_player_name": rusher,
+        "rusher_player_position": "RB",
+        "kneel_down": False,
         "season": season,
         "yds_rushed": yds,
         "start.down": down,
@@ -53,6 +61,46 @@ def test_n_plays_filter_excludes_below_100():
     out = summarize_rusher_seasons(df)
     assert "LowVol" not in out["rusher_player_name"].to_list()
     assert "HighVol" in out["rusher_player_name"].to_list()
+
+
+@pytest.mark.parametrize("name", ["Team", "- Team", "TEAM", "team", "Georgia TEAM"])
+def test_runs_credited_to_the_team_are_no_rusher(name):
+    """The published rush plays spell the team five ways; "Team" alone reached 100 plays in four seasons."""
+    df = _rush_plays([_base_play(n, 2010) for n in (name, "Marcus Teamer") for _ in range(101)])
+    assert summarize_rusher_seasons(df)["rusher_player_name"].to_list() == ["Marcus Teamer"]
+
+
+def test_kneel_downs_and_plays_without_an_id_are_left_out():
+    plays = [_base_play("A", 2010) for _ in range(101)]
+    kneel = {**_base_play("A", 2010, yds=-1, epa=-0.7), "kneel_down": True}
+    nobody = {**_base_play("A", 2010, epa=-0.7), "rusher_player_id": None}
+    out = summarize_rusher_seasons(_rush_plays(plays + [kneel] * 30 + [nobody] * 200))
+    assert out.select("rusher_player_name", "n_plays", "unadjusted_epa").rows() == [("A", 101, 0.5)]
+
+
+def test_rushers_are_told_apart_by_id_not_name():
+    """Two players share a name, and one player's name is spelled two ways."""
+    twin = {**_base_play("A", 2010, epa=0.1), "rusher_player_id": 7}
+    other_spelling = {**_base_play("A.", 2010, epa=0.1), "rusher_player_id": 7}
+    plays = [_base_play("A", 2010) for _ in range(101)] + [twin] * 60 + [other_spelling] * 50
+    out = summarize_rusher_seasons(_rush_plays(plays)).sort("n_plays")
+    assert out.select("rusher_player_name", "n_plays").rows() == [("A", 101), ("A", 110)]
+
+
+def test_is_qb_is_the_position_listed_on_most_plays():
+    def season(rusher, year, qb, rb, unlisted=0):
+        labels = ["QB"] * qb + ["RB"] * rb + [None] * unlisted
+        return [{**_base_play(rusher, year), "rusher_player_position": p} for p in labels]
+
+    out = summarize_rusher_seasons(_rush_plays(
+        season("Mostly", 2010, 80, 30, 5) + season("Rarely", 2010, 30, 80)
+        + season("Later", 2010, 0, 0, 110) + season("Later", 2011, 110, 0)  # 2010 takes 2011's label
+        + season("Never", 2010, 0, 0, 110)
+    ))
+    assert set(out.select("rusher_player_name", "season", "is_qb").rows()) == {
+        ("Mostly", 2010, True), ("Rarely", 2010, False), ("Later", 2010, True), ("Later", 2011, True),
+        ("Never", 2010, False),
+    }
 
 
 def test_n_opps_zero_guard_for_highlight_yards():
@@ -102,7 +150,7 @@ from cfb_model_build.rb_eval.aggregate import add_season_lag
 
 
 def _rusher_seasons(rows: list[dict]) -> pl.DataFrame:
-    return pl.DataFrame(rows)
+    return pl.DataFrame([{"rusher_player_id": _id(r["rusher_player_name"]), "is_qb": False, **r} for r in rows])
 
 
 def test_lag_shifts_prior_season_values():
@@ -164,11 +212,12 @@ def test_non_consecutive_seasons_produce_adjacent_lag():
     # sort is by (rusher, season): 2010 is adjacent → lag IS assigned
     assert row_2012["lepa"] is not None
     assert row_2012["lplays"] == 110
+    assert row_2012["lseason"] == 2010
 
 
 # --- orchestration ---
 
-from cfb_model_build.rb_eval.aggregate import build_rusher_seasons, build_model_data
+from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
 
 
 def _big_rush_frame(n_per_rusher: int = 110, seasons: list[int] | None = None) -> pl.DataFrame:
@@ -179,7 +228,10 @@ def _big_rush_frame(n_per_rusher: int = 110, seasons: list[int] | None = None) -
             for _ in range(n_per_rusher):
                 rows.append(
                     {
+                        "rusher_player_id": _id(rusher),
                         "rusher_player_name": rusher,
+                        "rusher_player_position": "QB" if rusher == "Beta" else "RB",
+                        "kneel_down": False,
                         "season": season,
                         "yds_rushed": 5,
                         "start.down": 1,
@@ -200,16 +252,6 @@ def test_build_rusher_seasons_has_expected_columns():
     for col in [
         "rusher_player_name", "season", "n_plays", "n_opps",
         "unadjusted_epa", "epa", "success", "highlight_yards",
-        "lepa", "lsuccess", "weight",
+        "lepa", "lsuccess", "weight", "rusher_player_id", "is_qb", "lis_qb", "lseason",
     ]:
         assert col in out.columns, f"missing column: {col}"
-
-
-def test_build_model_data_renames_to_gam_contract():
-    df = _big_rush_frame()
-    seasons_df = build_rusher_seasons(df)
-    md = build_model_data(seasons_df)
-    for col in ["target", "epa_per_play", "success", "highlight_yards", "weight", "season"]:
-        assert col in md.columns, f"missing model_data column: {col}"
-    assert md["epa_per_play"].null_count() == 0
-    assert md["success"].null_count() == 0

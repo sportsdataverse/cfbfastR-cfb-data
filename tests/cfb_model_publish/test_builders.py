@@ -371,18 +371,20 @@ def _rush(season: int, shift: float = 0.0) -> pl.DataFrame:
     return pl.DataFrame({
         "season": [season] * 2000, "season_type": ["regular"] * 2000, "week": [1] * 2000,
         "yds_rushed": yds, "epa": epa,
-        "rusher_player_name": ["A"] * 2000, "is_rush_opp": yds >= 4, "fo_success": yds >= 5,
+        "rusher_player_id": [1] * 2000, "rusher_player_name": ["A"] * 2000,
+        "rusher_player_position": ["RB"] * 2000, "kneel_down": [False] * 2000, "is_rush_opp": yds >= 4, "fo_success": yds >= 5,
         "highlight_yards": np.maximum(yds - 4, 0.0),
     })
 
 
 def _write_families(out: Path, plays: pl.DataFrame) -> None:
-    """The three rb_eval outputs of one build: ``rusher_seasons`` and ``xrepa_loso`` from ``plays``."""
-    from cfb_model_build.rb_eval.aggregate import build_model_data, build_rusher_seasons
+    """The rb_eval outputs of one build, all from ``plays``."""
+    from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
+    from cfb_model_build.rb_eval.estimate import back_test, next_season
 
-    seasons = build_rusher_seasons(plays)
-    loso = build_model_data(seasons).with_columns(exp_rb_epa=pl.lit(0.0))
-    for fam, df in (("rush_plays", plays), ("rusher_seasons", seasons), ("xrepa_loso", loso)):
+    frames = {"rush_plays": plays, "rusher_seasons": build_rusher_seasons(plays),
+              "xrepa_loso": back_test(plays), "next_season": next_season(plays)}
+    for fam, df in frames.items():
         df.write_parquet(out / f"{fam}.parquet")
 
 
@@ -411,25 +413,26 @@ def test_cli_rb_eval_passes_the_published_families(tmp_path):
 
 
 def test_cli_rb_eval_refuses_families_of_two_builds(tmp_path):
-    """New plays with the last build's rusher_seasons and xrepa_loso still in --out."""
+    """New plays with the last build's other families still in --out."""
     src, out = tmp_path / "src", tmp_path / "out"
     src.mkdir()
     plays = pl.concat([_rush(2015), _rush(2016)])
     _write_families(src, plays)
     shard_rb_eval(src, out)
-    for fam in ("rusher_seasons", "xrepa_loso"):
+    for fam in ("rusher_seasons", "xrepa_loso", "next_season"):
         (src / f"{fam}.parquet").unlink()
     plays.with_columns(epa=pl.col("epa") + 0.001).write_parquet(src / "rush_plays.parquet")
     with pytest.raises(ValueError, match=r"rusher_seasons was not built .* seasons \[2015, 2016\]"):
         main(["rb-eval", "--src", str(src), "--out", str(out), "--build-only"])
 
 
-def test_cli_rb_eval_refuses_a_missing_family(tmp_path):
+@pytest.mark.parametrize("family", ["xrepa_loso", "next_season"])
+def test_cli_rb_eval_refuses_a_missing_family(tmp_path, family):
     src = tmp_path / "src"
     src.mkdir()
     _write_families(src, pl.concat([_rush(2015), _rush(2016)]))
-    (src / "xrepa_loso.parquet").unlink()
-    with pytest.raises(ValueError, match="no xrepa_loso files"):
+    (src / f"{family}.parquet").unlink()
+    with pytest.raises(ValueError, match=f"no {family} files"):
         main(["rb-eval", "--src", str(src), "--out", str(tmp_path / "out"), "--build-only"])
 
 

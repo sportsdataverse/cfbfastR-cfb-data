@@ -535,7 +535,7 @@ def write_player_war_card(
 #: ``python -m cfb_model_build.rb_eval`` writes each as ONE whole-corpus
 #: ``<family>.parquet`` (rush_plays alone is ~190 MB, past GitHub's 100 MB
 #: reject), so they ship sharded by their ``season`` column.
-RB_EVAL_FAMILIES = ("rush_plays", "rusher_seasons", "xrepa_loso")
+RB_EVAL_FAMILIES = ("rush_plays", "rusher_seasons", "xrepa_loso", "next_season")
 
 
 def shard_rb_eval(src_dir, out_dir) -> list[dict]:

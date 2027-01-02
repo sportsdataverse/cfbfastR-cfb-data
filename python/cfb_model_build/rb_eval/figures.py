@@ -10,7 +10,6 @@ def write_xrepa_calibration(
     table: pl.DataFrame,
     stem: str | Path,
     cal_error: float,
-    r2: float,
 ) -> tuple[Path, Path]:
     """Produce the xREPA calibration PNG + sidecar CSV.
 
@@ -36,7 +35,7 @@ def write_xrepa_calibration(
     return _wc(
         adapted,
         stem=stem,
-        title="xREPA LOSO Calibration",
-        subtitle=f"Wgt R²: {round(r2, 4)}",
+        title="xREPA: estimate against result",
+        subtitle="Groups of rushers, not single rushers",
         cal_error=cal_error,
     )

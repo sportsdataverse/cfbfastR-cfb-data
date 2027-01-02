@@ -1,23 +1,25 @@
-"""Calibration table and metrics for xREPA LOSO validation.
+"""Level gates, calibration table and metrics for xREPA.
 
 Port of show_calibration_chart() in rb_eval_model.R (lines 119-176), decoupled from plotting.
 R calibration:
   bin_pred_epa   = round(exp_rb_epa / bin_size) * bin_size
   bin_actual_epa = mean(target) within each bin
   weighted cal error = weighted.mean(|bin_pred - bin_actual|, total_instances)
-  weighted R²    = cor(bin_actual, bin_pred, w=total_instances)^2  (boot::corr method)
+
+The R chart also prints a weighted R² of the bins. It is not reported here: averaging groups of
+rushers hides the differences between rushers, so giving every quarterback one number and every
+other rusher another scores 1.000 on it. ``player_scores`` scores single rusher-seasons instead.
 """
 
 from __future__ import annotations
 
-import numpy as np
 import polars as pl
 
 from cfb_model_build.rb_eval.constants import (
     RB_EVAL_EPA_MEAN_BAND,
     RB_EVAL_EPA_YDS_CORR_MIN,
     RB_EVAL_LEVEL_MIN_PLAYS,
-    RB_EVAL_PRED_COL,
+    RB_EVAL_POSITION_SHARE_MIN,
     RB_EVAL_WEEK_MIN_PLAYS,
 )
 
@@ -25,9 +27,10 @@ from cfb_model_build.rb_eval.constants import (
 #: Columns ``assert_rush_play_levels`` reads.
 LEVEL_COLUMNS: tuple[str, ...] = ("season", "season_type", "week", "epa", "yds_rushed")
 
-#: Columns of the rush plays ``assert_families_agree`` rebuilds the other two families from.
+#: Columns of the rush plays ``assert_families_agree`` rebuilds the other families from.
 FAMILY_COLUMNS: tuple[str, ...] = (
-    "season", "rusher_player_name", "epa", "is_rush_opp", "fo_success", "highlight_yards",
+    "season", "rusher_player_id", "rusher_player_name", "rusher_player_position", "kneel_down",
+    "epa", "is_rush_opp", "fo_success", "highlight_yards",
 )
 
 
@@ -113,16 +116,15 @@ def assert_rush_play_levels(rush_df: pl.DataFrame) -> pl.DataFrame:
     return levels
 
 
-_ROW_KEY = ["rusher_player_name", "season"]
+_ROW_KEY = ["rusher_player_id", "season"]
 
 
 def _differing_seasons(expected: pl.DataFrame, actual: pl.DataFrame, tol: float = 1e-9) -> list:
     """Seasons where the two frames hold different rusher-seasons or different values."""
-    values = [c for c in expected.columns if c not in _ROW_KEY]
+    values = [c for c in expected.columns if c not in (*_ROW_KEY, "rusher_player_name")]
     frames = [
         df.select(
-            pl.col("rusher_player_name"),
-            pl.col("season").cast(pl.Int64),
+            *[pl.col(c).cast(pl.Int64) for c in _ROW_KEY],
             *[pl.col(c).cast(pl.Float64).fill_nan(None) for c in values],
             pl.lit(True).alias("_here"),
         )
@@ -142,44 +144,55 @@ def assert_families_agree(
     rush_df: pl.DataFrame,
     rusher_seasons: pl.DataFrame,
     xrepa_loso: pl.DataFrame | None = None,
+    next_season: pl.DataFrame | None = None,
 ) -> None:
     """Fail loudly when the rb_eval outputs did not come from the same rush plays.
 
-    ``assert_rush_play_levels`` sees play EPA, which the other two families do not carry,
+    ``assert_rush_play_levels`` sees play EPA, which the other families do not carry,
     so a ``rusher_seasons`` left over from a bad or older build would pass it. This rebuilds
-    ``rusher_seasons`` from the plays, and the rows ``xrepa_loso`` predicts from
-    ``rusher_seasons``, and compares every value.
+    every family from the plays and compares every value, the estimates included.
 
     Args:
         rush_df: Rush plays with the ``FAMILY_COLUMNS``.
         rusher_seasons: Output of ``rb_eval aggregate``.
-        xrepa_loso: Output of ``rb_eval train``; ``None`` skips that half (before training).
+        xrepa_loso: The back-test of ``rb_eval estimate``; ``None`` skips it.
+        next_season: The estimates of ``rb_eval estimate``; ``None`` skips them.
+
+    It also refuses plays whose rushers have no position.
 
     Raises:
         ValueError: If a column is missing or a rusher-season differs; the message names
             the family and the seasons.
     """
-    from cfb_model_build.rb_eval.aggregate import build_model_data, build_rusher_seasons
+    from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
+    from cfb_model_build.rb_eval.estimate import back_test, next_season as estimates
 
-    checks = [("rusher_seasons", "rush_plays", build_rusher_seasons(rush_df), rusher_seasons, "aggregate")]
+    listed = rush_df.group_by("season").agg(share=pl.col("rusher_player_position").is_not_null().mean())
+    bare = listed.filter(pl.col("share") < RB_EVAL_POSITION_SHARE_MIN).sort("season")
+    if not bare.is_empty():
+        raise ValueError(
+            f"rush_plays list too few rusher positions in seasons {bare['season'].to_list()} (at least "
+            f"{RB_EVAL_POSITION_SHARE_MIN:.0%} of a season's plays); every such rusher would count as no quarterback"
+        )
+    checks = [("rusher_seasons", build_rusher_seasons(rush_df), rusher_seasons, "aggregate")]
     if xrepa_loso is not None:
-        checks.append(("xrepa_loso", "rusher_seasons", build_model_data(rusher_seasons), xrepa_loso, "train"))
-        if xrepa_loso.is_empty() or RB_EVAL_PRED_COL not in xrepa_loso.columns:
-            raise ValueError(f"xrepa_loso has no {RB_EVAL_PRED_COL} predictions; re-run `rb_eval train`")
-    for family, source, expected, actual, step in checks:
+        checks.append(("xrepa_loso", back_test(rush_df), xrepa_loso, "estimate"))
+    if next_season is not None:
+        checks.append(("next_season", estimates(rush_df), next_season, "estimate"))
+    for family, expected, actual, step in checks:
         missing = sorted(set(expected.columns) - set(actual.columns))
         if missing:
             raise ValueError(f"{family} is missing columns {missing}; re-run `rb_eval {step}`")
         seasons = _differing_seasons(expected, actual)
         if seasons:
             raise ValueError(
-                f"{family} was not built from this {source}: seasons {seasons} differ. "
+                f"{family} was not built from this rush_plays: seasons {seasons} differ. "
                 f"Re-run `rb_eval {step}` on it, or remove the leftover files."
             )
 
 
 def calibration_table(cv_results: pl.DataFrame, bin_size: float = 0.05) -> pl.DataFrame:
-    """Bin LOSO predictions and compute mean actual EPA per bin."""
+    """Bin the back-test estimates and compute mean actual EPA per bin."""
     return (
         cv_results.drop_nulls(["exp_rb_epa", "target"])
         .with_columns(
@@ -205,21 +218,41 @@ def weighted_cal_error(table: pl.DataFrame) -> float:
     return float((t["cal_diff"] * t["total_instances"]).sum() / total)
 
 
-def weighted_r2(table: pl.DataFrame) -> float:
-    """Weighted R² of binned actual vs predicted EPA (boot::corr method from R source)."""
-    t = table.drop_nulls(["bin_pred_epa", "bin_actual_epa"])
-    if t.is_empty():
-        return float("nan")
-    y = t["bin_actual_epa"].to_numpy()
-    y_hat = t["bin_pred_epa"].to_numpy()
-    w = t["total_instances"].to_numpy().astype(float)
-    w_norm = w / w.sum()
-    mu_y = np.sum(w_norm * y)
-    mu_yhat = np.sum(w_norm * y_hat)
-    cov_yy = np.sum(w_norm * (y - mu_y) ** 2)
-    cov_yyhyh = np.sum(w_norm * (y_hat - mu_yhat) ** 2)
-    cov_yyh = np.sum(w_norm * (y - mu_y) * (y_hat - mu_yhat))
-    denom = np.sqrt(cov_yy * cov_yyhyh)
-    if denom < 1e-14:
-        return float("nan")
-    return float((cov_yyh / denom) ** 2)
+def player_scores(cv_results: pl.DataFrame) -> pl.DataFrame:
+    """Score the estimates one rusher-season at a time, by position.
+
+    The yardstick is the position average: every quarterback gets the quarterbacks' mean of the other
+    seasons, every other rusher the rest's, unless a ``position_average`` column says otherwise
+    (``walk_forward`` uses earlier seasons only). A model of a rusher's own record has to beat it.
+
+    Args:
+        cv_results: Output of ``back_test`` or ``walk_forward`` (``season``, ``is_qb``, ``target``, ``exp_rb_epa``).
+
+    Returns:
+        Three rows, ``group`` = ``all``, ``qb`` and ``non_qb``, with ``n``; ``r2`` and ``rmse`` of the
+        predictions; and ``position_r2`` and ``position_rmse`` of the position average. Each group's
+        R² is against that group's own mean.
+    """
+    cv = cv_results.drop_nulls(["exp_rb_epa", "target", "is_qb"])
+    season = ["is_qb", "season"]
+    others_sum = pl.col("target").sum().over("is_qb") - pl.col("target").sum().over(season)
+    others_n = pl.len().over("is_qb") - pl.len().over(season).cast(pl.Int64)
+    average = pl.when(others_n > 0).then(others_sum / others_n)
+    cv = cv.with_columns(_position="position_average" if "position_average" in cv.columns else average)
+
+    def score(group: str, df: pl.DataFrame) -> dict:
+        row = {"group": group, "n": df.height}
+        y = df["target"]
+        spread = ((y - y.mean()) ** 2).sum() if df.height else 0.0
+        for name, col in (("", "exp_rb_epa"), ("position_", "_position")):
+            known = df.height > 0 and df[col].null_count() == 0
+            error = ((y - df[col]) ** 2).sum() if known else None
+            row[f"{name}r2"] = 1 - error / spread if known and spread else None
+            row[f"{name}rmse"] = (error / df.height) ** 0.5 if known else None
+        return row
+
+    floats = ("r2", "rmse", "position_r2", "position_rmse")
+    return pl.DataFrame(
+        [score("all", cv), score("qb", cv.filter(pl.col("is_qb"))), score("non_qb", cv.filter(~pl.col("is_qb")))],
+        schema={"group": pl.String, "n": pl.Int64, **dict.fromkeys(floats, pl.Float64)},
+    )

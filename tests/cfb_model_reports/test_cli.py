@@ -14,20 +14,22 @@ def test_parser_defaults():
 def test_main_writes_reports_and_index(tmp_path):
     art = tmp_path / "artifacts"
     art.mkdir()
-    # rb_eval: card + pkl + a loso parquet (rb_eval_metrics path, no xgboost needed)
-    (art / "xrepa_final.pkl").write_bytes(b"y")
+    # rb_eval: card (it is the model) + a loso parquet (rb_eval_metrics path, no xgboost needed)
     (art / "xrepa_final.json").write_text(
         json.dumps(
             {
+                "model_type": "rb_eval",
+                "constants": {"decay": 0.5},
                 "target": "unadjusted_epa",
-                "features": ["epa_per_play", "success"],
+                "features": ["record_epa", "record_rushes", "is_qb"],
                 "trained_date": "2026-06-17",
                 "run_id": "rb_test_run",
             }
         )
     )
     pl.DataFrame(
-        {"exp_rb_epa": [0.1, 0.2, 0.3, 0.4], "target": [0.1, 0.2, 0.3, 0.4]}
+        {"season": [2023, 2023, 2024, 2024], "is_qb": [True, False] * 2,
+         "exp_rb_epa": [0.1, 0.2, 0.3, 0.4], "target": [0.1, 0.2, 0.3, 0.4]}
     ).write_parquet(art / "xrepa_loso.parquet")
     out = tmp_path / "docs" / "models"
     rc = main(["--artifacts", str(art), "--out", str(out), "--no-figures",
@@ -35,7 +37,7 @@ def test_main_writes_reports_and_index(tmp_path):
     assert rc == 0
     assert (out / "rb_eval.md").exists() and (out / "README.md").exists()
     body = (out / "rb_eval.md").read_text()
-    assert "weighted_r2" in body
+    assert "player_r2" in body and "position_average_r2" in body and "weighted_r2" not in body
     # Enriched prose sections injected from narratives for rb_eval.
     assert "## Overview" in body and "## Recipe & lineage" in body
     assert "## Discussion" in body and "## Limitations" in body
@@ -50,8 +52,7 @@ def test_main_refuses_two_retrains_of_one_model(tmp_path):
     for run in ("v1", "v2"):
         d = tmp_path / "artifacts" / run
         d.mkdir(parents=True)
-        (d / "xrepa_final.pkl").write_bytes(b"y")
-        (d / "xrepa_final.json").write_text(json.dumps({"run_id": run}))
+        (d / "xrepa_final.json").write_text(json.dumps({"model_type": "rb_eval", "constants": {}, "run_id": run}))
     out = tmp_path / "docs"
     with pytest.raises(RuntimeError, match=r"v1.*and.*v2.*rb_eval\.md; point --artifacts"):
         main(["--artifacts", str(tmp_path / "artifacts"), "--out", str(out), "--no-figures"])

@@ -26,14 +26,13 @@ def _data_calls(calls):
 def _seed(tmp_path):
     (tmp_path / "ep.ubj").write_bytes(b"x")
     (tmp_path / "ep.json").write_text(json.dumps({"model_type": "ep", **_IN}))
-    (tmp_path / "xrepa_final.pkl").write_bytes(b"y")
-    (tmp_path / "xrepa_final.json").write_text(json.dumps({"target": "x"}))
+    (tmp_path / "xrepa_final.json").write_text(json.dumps({"model_type": "rb_eval", "constants": {}}))
     return tmp_path
 
 
 def test_plan_uploads_lists_models_and_cards(tmp_path):
     files = {p.name for p in plan_uploads(_seed(tmp_path))}
-    assert files == {"ep.ubj", "ep.json", "xrepa_final.pkl", "xrepa_final.json"}
+    assert files == {"ep.ubj", "ep.json", "xrepa_final.json"}  # the rushing card is its own model
 
 
 def test_plan_uploads_refuses_a_qbr_model_without_a_passing_gate(tmp_path):
@@ -119,7 +118,7 @@ def test_dry_run_uploads_nothing(tmp_path):
         runner=lambda args: calls.append(args),
         exists_check=_boom,
     )
-    assert res["uploaded"] == 0 and len(res["files"]) == 4 and calls == []
+    assert res["uploaded"] == 0 and len(res["files"]) == 3 and calls == []
     assert res["created_release"] is False
 
 
@@ -133,7 +132,7 @@ def test_upload_invokes_runner_per_file(tmp_path):
         runner=lambda args: calls.append(args),
         exists_check=lambda tag, repo: True,
     )
-    assert res["uploaded"] == 4 and len(_data_calls(calls)) == 4
+    assert res["uploaded"] == 3 and len(_data_calls(calls)) == 3
     assert res["created_release"] is False
     assert not any(c[:2] == ["release", "create"] for c in calls)
 
@@ -151,7 +150,7 @@ def test_creates_release_when_missing(tmp_path):
     # first call creates the release, then one upload per file
     assert calls[0][:4] == ["release", "create", "test_model_artifacts", "--repo"]
     assert res["created_release"] is True
-    assert res["uploaded"] == 4 and len(_data_calls(calls)) == 5
+    assert res["uploaded"] == 3 and len(_data_calls(calls)) == 4
 
 
 def test_skips_create_when_present(tmp_path):
@@ -166,7 +165,7 @@ def test_skips_create_when_present(tmp_path):
     )
     assert res["created_release"] is False
     assert all(c[0:2] != ["release", "create"] for c in calls)
-    assert res["uploaded"] == 4 and len(_data_calls(calls)) == 4
+    assert res["uploaded"] == 3 and len(_data_calls(calls)) == 3
 
 
 # --- the exists check and the create race ----------------------------------------
@@ -237,7 +236,7 @@ def test_losing_the_create_race_is_a_success(tmp_path):
         exists_check=lambda tag, repo: next(answers),
     )
     assert res["created_release"] is False
-    assert res["uploaded"] == 4 and len(_data_calls(calls)) == 5
+    assert res["uploaded"] == 3 and len(_data_calls(calls)) == 4
 
 
 def test_a_failed_create_of_a_still_missing_release_propagates(tmp_path):

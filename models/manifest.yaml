@@ -93,7 +93,7 @@ models:
   rb_eval:
     registry_model: "rb_eval (xREPA)"
     stage: "33"
-    artifact: rb_eval GAM .pkl + card
+    artifact: xrepa_final.json (the card holds the formula and its constants)
   pregame_wp:
     registry_model: "pregame_wp (Five Factors)"
     stage: "32"

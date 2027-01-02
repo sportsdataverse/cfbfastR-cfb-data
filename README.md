@@ -258,6 +258,10 @@ it has none: then it is 247's one rating for both). `later_class` on the earlier
 names the next class. 247 gives both rows the school of the later signing, so `team_talent` leaves the
 earlier row out and counts him once.
 
+`cfb_team_portal` values a transfer by the stars he had for that move: CollegeFootballData lists them from
+2021 on, and `team_portal` needs `CFBD_API_KEY` for those seasons. A transfer it doesn't rate, and every one
+before 2021, counts at his stars from signing (`python/cfb_data_build/transfer_ratings.py`).
+
 `recruits` and `team_talent` read the raw 247 store from `cfbfastR-cfb-raw`
 (`CFB_RAW_ROOT`, default `../cfbfastR-cfb-raw`); `returning_production` reads
 the ESPN player box and needs no store.

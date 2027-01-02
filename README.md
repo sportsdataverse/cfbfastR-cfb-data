@@ -262,6 +262,9 @@ earlier row out and counts him once.
 2021 on, and `team_portal` needs `CFBD_API_KEY` for those seasons. A transfer it doesn't rate, and every one
 before 2021, counts at his stars from signing (`python/cfb_data_build/transfer_ratings.py`).
 
+`data/cfb_recruit_schools.csv` has the ESPN id of the schools whose 247 name isn't in the class's own
+`cfb_team_info`: Hawai'i in every class, and schools that sat a season out.
+
 `recruits` and `team_talent` read the raw 247 store from `cfbfastR-cfb-raw`
 (`CFB_RAW_ROOT`, default `../cfbfastR-cfb-raw`); `returning_production` reads
 the ESPN player box and needs no store.

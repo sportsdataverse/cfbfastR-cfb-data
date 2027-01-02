@@ -6,8 +6,8 @@ rows, the earlier one marked with ``later_class``, and counts once in team talen
 against the released one and stops on a change the fix does not explain: a class has the same recruits
 in the same order, and a rating that did not come from CollegeFootballData is the released one. The
 released classes of 2002 and 2003 have ``team_id`` as text, unlike the others; it becomes a number.
-A blank ``team_id`` that the school list has learned since may be filled, and is counted in the log (one
-FIU recruit of 2002); an id that was there may not change.
+A blank ``team_id`` that the school list has learned since may be filled, and is counted in the log (Hawai'i
+in every class: ``with_school_ids``); an id that was there may not change.
 ``publish`` uploads what ``build`` wrote, the classes first.
 
 It prints counts, never a recruit.

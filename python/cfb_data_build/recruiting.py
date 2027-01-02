@@ -51,6 +51,9 @@ from cfb_data_build.recruit_signing import signing_ratings
 from cfb_data_build.transfer_ratings import transfer_ratings
 
 _RAW_SUBPATH = "cfb/recruits/json"
+SCHOOL_IDS_CSV = (
+    Path(__file__).resolve().parents[2] / "data" / "cfb_recruit_schools.csv"
+)
 
 
 def _sdv_bits():
@@ -127,7 +130,23 @@ def load_year(raw_root: str | Path, year: int) -> pl.DataFrame:
     # `team_id_247`; the two are NOT interchangeable -- 247 key 71 is Michigan,
     # ESPN id 130 -- and a fraction of them collide, so mixing them returns
     # plausible rows for the wrong teams rather than failing.)
-    return talent_mod._add_espn_team_id(pl.concat(frames))
+    return with_school_ids(talent_mod._add_espn_team_id(pl.concat(frames)))
+
+
+def with_school_ids(recruits: pl.DataFrame) -> pl.DataFrame:
+    """Fills a blank ``team_id`` from ``data/cfb_recruit_schools.csv``, by 247's name of the school.
+
+    sdv-py looks a name up in the class's own ``cfb_team_info``. Hawai'i has another name there, and a school
+    that sat the season out (UAB in 2015 and 2016, two dozen in 2020) isn't in it, so team talent never had
+    them. sdv-py does this by itself since its #2404; the file can go when ``uv.lock`` is past that."""
+    ids = pl.read_csv(SCHOOL_IDS_CSV).select(
+        "team", known=pl.col("team_id").cast(recruits.schema["team_id"])
+    )
+    return (
+        recruits.join(ids, on="team", how="left", maintain_order="left")
+        .with_columns(pl.coalesce("team_id", "known").alias("team_id"))
+        .drop("known")
+    )
 
 
 def build_recruits(

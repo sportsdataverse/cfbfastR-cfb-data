@@ -1,10 +1,10 @@
 """The rating a football recruit had when he signed, for ``cfb_recruits`` (NM-1060).
 
 247 replaces a recruit's rating with his transfer rating, or empties it, when he enters the transfer
-portal, and the saved class pages are from August 2026. So a player who has changed schools since he
-signed shows the wrong number, and one in three of the 2022 class has. CollegeFootballData lists the
-same 247 average and keeps the one from signing: its 2026 class, where nobody has moved on yet, and
-the players who stayed agree with the pages almost without exception, the ones who moved do not.
+portal, and the saved class pages are from August 2026, so many players who have changed schools since
+they signed show the wrong number. CollegeFootballData lists the same 247 average and keeps the one from
+signing: of the class of 2022, 88% of the recruits who stayed have the same rating there as on the pages,
+and 29% of those who moved.
 
 :func:`with_signing_ratings` takes CFBD's stars and rating for every recruit who moved and for every
 blank, where name, school and class find exactly one recruit. ``rating_source`` says what a row holds:

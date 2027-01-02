@@ -3,7 +3,8 @@
 The daily build writes the current season only, so the past classes are rebuilt here, by the same
 builder: see :mod:`cfb_data_build.recruit_signing` for what was wrong. ``build`` holds every file
 against the released one and stops on a change the fix does not explain: a class has the same recruits
-in the same order, and a rating that did not come from CollegeFootballData is the released one.
+in the same order, and a rating that did not come from CollegeFootballData is the released one. The
+released classes of 2002 and 2003 have ``team_id`` as text, unlike the others; it becomes a number.
 ``publish`` uploads what ``build`` wrote, the classes first.
 
 It prints counts, never a recruit.
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import polars as pl
 
+from cfb_data_build.io import conform_ids
 from cfb_data_build.publish import publish_dataset, require_same_release
 from cfb_data_build.recruit_signing import FIRST_SEASON
 from cfb_data_build.recruiting import RECRUITING_SPECS, TALENT_WINDOW, build_recruiting
@@ -119,9 +121,15 @@ def build(classes: range, released: Path, base: Path) -> int:
     found, table, moves = [], [], []
     for s in classes:
         old, new = (pl.read_parquet(path(r, RECRUITS, s)) for r in (released, base))
-        found += [f"class {s}: {p}" for p in problems(old, new)]
-        if not found:
-            table.append(counts(old, new))
+        ids = conform_ids(old)
+        if ids.schema != old.schema:
+            print(
+                f"  class {s}: the released team_id is text; it becomes a whole number"
+            )
+        wrong = problems(ids, new)
+        found += [f"class {s}: {p}" for p in wrong]
+        if not wrong:
+            table.append(counts(ids, new))
     for s in seasons:
         old, new = (pl.read_parquet(path(r, TALENT, s)) for r in (released, base))
         if old.schema != new.schema:

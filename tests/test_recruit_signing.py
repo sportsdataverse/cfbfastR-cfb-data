@@ -142,3 +142,58 @@ def test_the_republish_allows_only_new_ratings():
         (new.with_columns(stars=pl.col("stars") + 3), "outside 1 to 5"),
     ):
         assert any(what in p for p in republish.problems(OURS, broken)), what
+
+
+def test_build_holds_every_class_against_the_released_one(
+    tmp_path, monkeypatch, capsys
+):
+    """One bad class is named and stops the run, and the good ones are still counted."""
+    released, base = tmp_path / "before", tmp_path / "after"
+
+    def write(root, spec, season, frame):
+        file = republish.path(root, spec, season)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        frame.write_parquet(file)
+
+    def builder(dataset, start, end, *, raw_root, base):
+        assert (dataset, raw_root) == ("recruits", tmp_path / "raw")
+        for s in range(start, end + 1):
+            rows = signing.with_signing_ratings(
+                _recruits(("2", "Sam Stay", 130, 3, 86.0), season=s), CFBD, []
+            )
+            write(
+                republish.Path(base), republish.RECRUITS, s, republish.conform_ids(rows)
+            )
+        return []
+
+    monkeypatch.setattr(republish, "build_recruiting", builder)
+    for season in (2002, 2003):  # team_id as text, the way these two are released
+        write(
+            released,
+            republish.RECRUITS,
+            season,
+            _recruits(("2", "Sam Stay", 130, 3, 86.0), season=season),
+        )
+    args = [
+        "build",
+        "--released",
+        str(released),
+        "--base",
+        str(base),
+        "-s",
+        "2002",
+        "-e",
+        "2003",
+    ]
+    assert republish.main(args) == 0
+    assert "class 2002: the released team_id is text" in capsys.readouterr().out
+    write(
+        released,
+        republish.RECRUITS,
+        2002,
+        _recruits(("2", "Sam Stay", 130, 4, 92.0), season=2002),
+    )
+    assert republish.main(args) == 1
+    out = capsys.readouterr().out
+    assert "::error::class 2002: a rating changed" in out and "class 2003: a" not in out
+    assert "| 2003" in out and "| 2002" not in out

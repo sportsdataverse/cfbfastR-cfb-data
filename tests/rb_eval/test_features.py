@@ -2,7 +2,6 @@ import json
 import pathlib
 
 import polars as pl
-import pytest
 
 from cfb_model_build.rb_eval.features import add_fo_success
 

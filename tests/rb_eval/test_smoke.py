@@ -5,7 +5,6 @@ Skipped when no backfill final.json is present on disk.
 import os
 import pathlib
 
-import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
 pytest.importorskip("plotnine")  # renders a figure (optional `figures` group)

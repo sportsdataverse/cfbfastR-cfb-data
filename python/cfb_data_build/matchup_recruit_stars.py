@@ -100,7 +100,7 @@ def fetch_moved(season: int) -> list[str]:
     players = [
         p
         for n in range(1, page("_manifest.json")["pages"] + 1)
-        for p in page(f"page_{n}.json")["payload"]["players"]
+        for p in page(f"page_{n:04d}.json")["payload"]["players"]
     ]
     return [str(p["key"]) for p in players if _moved(p)]
 

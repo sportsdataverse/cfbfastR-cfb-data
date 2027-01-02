@@ -5,6 +5,8 @@ builder: see :mod:`cfb_data_build.recruit_signing` for what was wrong. ``build``
 against the released one and stops on a change the fix does not explain: a class has the same recruits
 in the same order, and a rating that did not come from CollegeFootballData is the released one. The
 released classes of 2002 and 2003 have ``team_id`` as text, unlike the others; it becomes a number.
+A blank ``team_id`` that the school list has learned since may be filled, and is counted in the log (one
+FIU recruit of 2002); an id that was there may not change.
 ``publish`` uploads what ``build`` wrote, the classes first.
 
 It prints counts, never a recruit.
@@ -126,6 +128,12 @@ def build(classes: range, released: Path, base: Path) -> int:
             print(
                 f"  class {s}: the released team_id is text; it becomes a whole number"
             )
+        if ids.height == new.height:
+            filled = ids.with_columns(team_id=ids["team_id"].fill_null(new["team_id"]))
+            learned = ids["team_id"].null_count() - filled["team_id"].null_count()
+            if learned:
+                print(f"  class {s}: {learned} blank team_id filled")
+            ids = filled
         wrong = problems(ids, new)
         found += [f"class {s}: {p}" for p in wrong]
         if not wrong:

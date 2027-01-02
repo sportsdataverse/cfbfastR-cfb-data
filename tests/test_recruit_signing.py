@@ -18,7 +18,7 @@ def _recruits(*rows: tuple, season: int = 2022) -> pl.DataFrame:
         [
             {
                 "season": season,
-                "team_id": str(team),
+                "team_id": None if team is None else str(team),
                 "recruit_id": rid,
                 "player_name": name,
                 "stars": stars,
@@ -197,3 +197,12 @@ def test_build_holds_every_class_against_the_released_one(
     out = capsys.readouterr().out
     assert "::error::class 2002: a rating changed" in out and "class 2003: a" not in out
     assert "| 2003" in out and "| 2002" not in out
+    # a blank id may be learned, an id that was there may not become another one
+    for team, code, says in (
+        (None, 0, "class 2002: 1 blank team_id filled"),
+        (131, 1, "::error::class 2002: a column that is not a rating changed"),
+    ):
+        old = _recruits(("2", "Sam Stay", team, 3, 86.0), season=2002)
+        write(released, republish.RECRUITS, 2002, old)
+        assert republish.main(args) == code
+        assert says in capsys.readouterr().out

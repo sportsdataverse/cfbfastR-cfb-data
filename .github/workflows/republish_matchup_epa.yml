@@ -1,6 +1,6 @@
 name: Republish past matchup files
 
-# Four fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
+# Five fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
 #   epa         replaces the EPA columns of cfb_matchup_features and cfb_matchup_line: CFBD's ppa
 #               out, this repo's own EPA from espn_cfb_adv_team_gamelog in (ACC-2026-0623)
 #   semifinals  adds the CFP semifinals of 2015 to 2023 to cfb_matchup_line; it rebuilds the
@@ -9,6 +9,8 @@ name: Republish past matchup files
 #               (ACC-2026-0213); new files only, so its build step reads CFBD too
 #   quarterbacks  fills the empty quarterback cells of cfb_matchup_line, 2004 to 2025, from the table
 #               in data/ (NM-1058); only the seasons it fills are uploaded
+#   recruit_ratings  gives cfb_recruits the ratings from signing where 247 replaced them after a
+#               transfer, and rebuilds cfb_team_talent from them (NM-1060); reads CFBD
 #
 # Manual only, and it plans (builds and compares, uploads nothing) unless `publish` is
 # ticked. Every season is held against the released files: one change the fix does not explain
@@ -23,9 +25,9 @@ on:
         description: 'What to fix'
         required: true
         type: choice
-        options: [epa, semifinals, first_seasons, quarterbacks]
+        options: [epa, semifinals, first_seasons, quarterbacks, recruit_ratings]
       start_year:
-        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023; first_seasons: 2004 to 2014; quarterbacks: 2004 to 2025)'
+        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023; first_seasons: 2004 to 2014; quarterbacks: 2004 to 2025; recruit_ratings: classes 2002 to now)'
         required: true
         type: string
       end_year:
@@ -73,6 +75,10 @@ jobs:
             (( START >= 2004 && START <= END && END <= 2025 )) || { echo "::error::the quarterbacks are 2004 to 2025"; exit 1; }
             exit 0
           fi
+          if [[ "$FIX" == recruit_ratings ]]; then
+            (( START >= 2002 && START <= END && END <= current )) || { echo "::error::the classes are 2002 to $current"; exit 1; }
+            exit 0
+          fi
           (( START >= 2014 && START <= END && END < current )) || { echo "::error::pick finished seasons, 2014 to $((current - 1))"; exit 1; }
           [[ "$FIX" == epa ]] || (( START >= 2015 && END <= 2023 )) || { echo "::error::the semifinals are missing from 2015 to 2023 only"; exit 1; }
 
@@ -105,6 +111,17 @@ jobs:
             get cfb_matchup_line cfb_matchup_line cfb_matchup_line "$START"
             exit 0
           fi
+          if [[ "$FIX" == recruit_ratings ]]; then
+            get cfb_recruits cfb_recruits cfb_recruits "$START"
+            # the seasons that draw on these classes: three more, if they are out yet
+            current=$(date -u -d '-7 months -14 days' +%Y)
+            END=$(( END + 3 > current ? current : END + 3 ))
+            get cfb_team_talent cfb_team_talent cfb_team_talent "$(( START > 2004 ? START : 2004 ))"
+            # the saved 247 pages, and nothing else of a large repository
+            git clone -q --depth 1 --filter=blob:none --sparse https://github.com/sportsdataverse/cfbfastR-cfb-raw "$RUNNER_TEMP/raw"
+            git -C "$RUNNER_TEMP/raw" sparse-checkout set cfb/recruits/json
+            exit 0
+          fi
           # the line starts in 2015 and reads the prior season's game log
           get cfb_matchup_features cfb_matchup_features cfb_matchup_features "$START"
           get cfb_matchup_line cfb_matchup_line cfb_matchup_line "$(( START > 2015 ? START : 2015 ))"
@@ -120,14 +137,16 @@ jobs:
 
       - name: Rebuild and compare with the released files
         env:
-          CFBD_API_KEY: ${{ (inputs.fix == 'semifinals' || inputs.fix == 'first_seasons') && secrets.CFBD_API_KEY || '' }}
+          CFBD_API_KEY: ${{ (inputs.fix == 'semifinals' || inputs.fix == 'first_seasons' || inputs.fix == 'recruit_ratings') && secrets.CFBD_API_KEY || '' }}
         run: |
           set -o pipefail
           uv run --no-sync python -m "cfb_data_build.matchup_$FIX" build \
             --released "$RUNNER_TEMP/before" --base "$RUNNER_TEMP/after" -s "$START" -e "$END" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # a plan of the recruit ratings prints its counts and keeps its files to itself
       - uses: actions/upload-artifact@v4
+        if: inputs.publish || inputs.fix != 'recruit_ratings'
         with:
           name: after
           path: ${{ runner.temp }}/after

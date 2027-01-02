@@ -40,12 +40,14 @@ from __future__ import annotations
 
 import json
 import sys
+from functools import cache
 from pathlib import Path
 
 import polars as pl
 
 from cfb_data_build.config import DatasetSpec
 from cfb_data_build.io import conform_ids
+from cfb_data_build.recruit_signing import signing_ratings
 
 _RAW_SUBPATH = "cfb/recruits/json"
 
@@ -138,6 +140,12 @@ def build_recruits(
             f"no complete recruit classes under {raw_root} for years={years}; available={have}"
         )
     return pl.concat([load_year(raw_root, y) for y in want])
+
+
+@cache  # every season asks for it
+def class_listings(raw_root: str | Path) -> pl.DataFrame:
+    """``season`` and ``recruit_id`` of every class in the store: who is in two of them."""
+    return build_recruits(raw_root).select("season", "recruit_id")
 
 
 def build_team_talent(
@@ -274,7 +282,9 @@ def published_nothing(res: object) -> bool:
     """
     if not isinstance(res, dict):
         return True
-    if res.get("queued"):  # handed to the season's upload pool, which reports its own failures
+    if res.get(
+        "queued"
+    ):  # handed to the season's upload pool, which reports its own failures
         return False
     return not any((res.get("uploaded") or {}).values()) and not any(
         (res.get("skipped") or {}).values()
@@ -298,7 +308,8 @@ def build_recruiting(
     returned.
 
     Unlike the game-derived datasets this reads NO game data -- only the raw
-    247 store -- so it can rebuild years after the fact with no network at all.
+    247 store -- so it can rebuild years after the fact. ``recruits`` and
+    ``team_talent`` also need ``CFBD_API_KEY``: see :mod:`cfb_data_build.recruit_signing`.
     """
     from cfb_data_build.checks import (
         assert_portal_is_real,
@@ -392,11 +403,15 @@ def build_recruiting(
                         f"{spec.dataset} {season}: raw store is missing complete classes {missing}. "
                         "Scrape them first -- a partial window understates talent without erroring."
                     )
-                recruits = build_recruits(raw_root, years)
+                recruits = signing_ratings(
+                    build_recruits(raw_root, years), raw_root, class_listings(raw_root)
+                )
                 if dataset == "recruits":
                     df = recruits.filter(pl.col("season") == season)
                 else:
-                    df = build_team_talent(recruits, [season])
+                    # a player in two classes signed there once, in the later one
+                    once = recruits.filter(pl.col("later_class").is_null())
+                    df = build_team_talent(once, [season])
                     assert_talent_is_real(df, label=f"{spec.dataset} {season}")
             if df.height == 0:
                 raise ValueError(

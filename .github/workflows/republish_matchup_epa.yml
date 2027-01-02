@@ -1,6 +1,6 @@
 name: Republish past matchup files
 
-# Four fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
+# Five fixes of past seasons, one per run (`fix`). The daily build writes the current season only.
 #   epa         replaces the EPA columns of cfb_matchup_features and cfb_matchup_line: CFBD's ppa
 #               out, this repo's own EPA from espn_cfb_adv_team_gamelog in (ACC-2026-0623)
 #   semifinals  adds the CFP semifinals of 2015 to 2023 to cfb_matchup_line; it rebuilds the
@@ -9,6 +9,8 @@ name: Republish past matchup files
 #               (ACC-2026-0213); new files only, so its build step reads CFBD too
 #   quarterbacks  fills the empty quarterback cells of cfb_matchup_line, 2004 to 2025, from the table
 #               in data/ (NM-1058); only the seasons it fills are uploaded
+#   recruit_stars  counts how many blank stars in cfb_recruits CollegeFootballData would fill, by class
+#               (NM-1060); it writes no file, so `publish` is refused
 #
 # Manual only, and it plans (builds and compares, uploads nothing) unless `publish` is
 # ticked. Every season is held against the released files: one change the fix does not explain
@@ -23,9 +25,9 @@ on:
         description: 'What to fix'
         required: true
         type: choice
-        options: [epa, semifinals, first_seasons, quarterbacks]
+        options: [epa, semifinals, first_seasons, quarterbacks, recruit_stars]
       start_year:
-        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023; first_seasons: 2004 to 2014; quarterbacks: 2004 to 2025)'
+        description: 'First season (epa: 2014 or later; semifinals: 2015 to 2023; first_seasons: 2004 to 2014; quarterbacks: 2004 to 2025; recruit_stars: classes 2018 to 2022)'
         required: true
         type: string
       end_year:
@@ -50,6 +52,7 @@ env:
   FIX: ${{ inputs.fix }}
   START: ${{ inputs.start_year }}
   END: ${{ inputs.end_year }}
+  PUBLISH: ${{ inputs.publish }}
 
 jobs:
   build:
@@ -71,6 +74,11 @@ jobs:
           fi
           if [[ "$FIX" == quarterbacks ]]; then
             (( START >= 2004 && START <= END && END <= 2025 )) || { echo "::error::the quarterbacks are 2004 to 2025"; exit 1; }
+            exit 0
+          fi
+          if [[ "$FIX" == recruit_stars ]]; then
+            (( START >= 2018 && START <= END && END <= 2022 )) || { echo "::error::the classes are 2018 to 2022"; exit 1; }
+            [[ "$PUBLISH" != true ]] || { echo "::error::recruit_stars only counts"; exit 1; }
             exit 0
           fi
           (( START >= 2014 && START <= END && END < current )) || { echo "::error::pick finished seasons, 2014 to $((current - 1))"; exit 1; }
@@ -105,6 +113,11 @@ jobs:
             get cfb_matchup_line cfb_matchup_line cfb_matchup_line "$START"
             exit 0
           fi
+          if [[ "$FIX" == recruit_stars ]]; then
+            # team talent draws on four classes, so three more on each side
+            END=$(( END + 3 )) && get cfb_recruits cfb_recruits cfb_recruits "$(( START - 3 ))"
+            exit 0
+          fi
           # the line starts in 2015 and reads the prior season's game log
           get cfb_matchup_features cfb_matchup_features cfb_matchup_features "$START"
           get cfb_matchup_line cfb_matchup_line cfb_matchup_line "$(( START > 2015 ? START : 2015 ))"
@@ -120,7 +133,7 @@ jobs:
 
       - name: Rebuild and compare with the released files
         env:
-          CFBD_API_KEY: ${{ (inputs.fix == 'semifinals' || inputs.fix == 'first_seasons') && secrets.CFBD_API_KEY || '' }}
+          CFBD_API_KEY: ${{ (inputs.fix == 'semifinals' || inputs.fix == 'first_seasons' || inputs.fix == 'recruit_stars') && secrets.CFBD_API_KEY || '' }}
         run: |
           set -o pipefail
           uv run --no-sync python -m "cfb_data_build.matchup_$FIX" build \
@@ -128,6 +141,7 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
+        if: inputs.fix != 'recruit_stars'
         with:
           name: after
           path: ${{ runner.temp }}/after

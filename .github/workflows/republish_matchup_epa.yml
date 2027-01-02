@@ -144,7 +144,9 @@ jobs:
             --released "$RUNNER_TEMP/before" --base "$RUNNER_TEMP/after" -s "$START" -e "$END" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # a plan of the recruit ratings prints its counts and keeps its files to itself
       - uses: actions/upload-artifact@v4
+        if: inputs.publish || inputs.fix != 'recruit_ratings'
         with:
           name: after
           path: ${{ runner.temp }}/after

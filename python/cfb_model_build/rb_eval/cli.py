@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--plays", default="cfb/rb_eval/rush_plays.parquet")
     a.add_argument("--out", default="cfb/rb_eval/rusher_seasons.parquet")
 
-    t = sub.add_parser("train", help="Fit LinearGAM and run LOSO CV.")
+    t = sub.add_parser("train", help="Fit the straight line and run LOSO CV.")
     t.add_argument("--seasons", dest="seasons_parquet",
                    default="cfb/rb_eval/rusher_seasons.parquet")
     t.add_argument("--plays", default=None,

@@ -1,10 +1,13 @@
-"""GAM training for xREPA: LinearGAM(s(0) + s(1)) on prior-season epa_per_play and success.
+"""Training for xREPA: a straight line on prior-season epa_per_play and success.
 
 Port of rb_eval_model.R:
     dakota_model = mgcv::gam(target ~ s(epa_per_play) + s(success), data=train_data, weights=weight)
 
-The pygam LinearGAM is an approximate equivalent (B-spline basis vs mgcv thin-plate regression
-splines). LOSO CV by season replicates the R cv_results loop.
+The R model and this port until January 2027 fitted two splines. With about 900 rusher-seasons the
+splines bend at the edges: trained on earlier seasons only, they missed single rushers of 2020-2025
+by 0.121 EPA per play against 0.117 for the straight line fitted here (0.127 for the plain average).
+See ``docs/models/rb_eval.md``. The model is still a pygam LinearGAM, with linear terms, so the saved
+file and ``predict`` are unchanged. LOSO CV by season replicates the R cv_results loop.
 """
 from __future__ import annotations
 
@@ -22,9 +25,9 @@ _GAM_FEATURES = ["epa_per_play", "success"]
 
 
 def train_xrepa(model_data: pl.DataFrame) -> "LinearGAM":  # noqa: F821
-    """Fit LinearGAM(s(0) + s(1)) on (epa_per_play, success) -> target with sample weights."""
+    """Weighted least squares of target on epa_per_play and success (linear terms, no penalty)."""
     try:
-        from pygam import LinearGAM, s
+        from pygam import LinearGAM, l
     except ImportError as e:
         raise ImportError(
             "pygam is required for rb_eval training. Install with: uv sync --group gam"
@@ -33,7 +36,7 @@ def train_xrepa(model_data: pl.DataFrame) -> "LinearGAM":  # noqa: F821
     X = df.select(_GAM_FEATURES).to_numpy()
     y = df["target"].to_numpy()
     w = df["weight"].to_numpy()
-    gam = LinearGAM(s(0) + s(1))
+    gam = LinearGAM(l(0, lam=0) + l(1, lam=0))
     gam.fit(X, y, weights=w)
     return gam
 
@@ -87,7 +90,7 @@ def save_model(
         "season_range": list(season_range),
         "n_rushers": n_rushers,
         "trained_date": date.today().isoformat(),
-        "model_formula": "LinearGAM(s(0) + s(1))",
+        "model_formula": "LinearGAM(l(0) + l(1))",
         "features": list(_GAM_FEATURES),
         "target": "unadjusted_epa",
         "note": "xREPA analytical artifact — NOT bundled into sdv-py.",

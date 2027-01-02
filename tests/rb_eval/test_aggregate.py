@@ -55,6 +55,13 @@ def test_n_plays_filter_excludes_below_100():
     assert "HighVol" in out["rusher_player_name"].to_list()
 
 
+@pytest.mark.parametrize("name", ["Team", "- Team", "TEAM", "team", "Georgia TEAM"])
+def test_runs_credited_to_the_team_are_no_rusher(name):
+    """The published rush plays spell the team five ways; "Team" alone reached 100 plays in four seasons."""
+    df = _rush_plays([_base_play(n, 2010) for n in (name, "Marcus Teamer") for _ in range(101)])
+    assert summarize_rusher_seasons(df)["rusher_player_name"].to_list() == ["Marcus Teamer"]
+
+
 def test_n_opps_zero_guard_for_highlight_yards():
     plays = [
         {

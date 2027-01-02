@@ -40,12 +40,15 @@ def test_train_xrepa_predictions_are_finite():
     assert preds.shape == (len(model_data),)
 
 
-def test_train_xrepa_uses_two_features():
+def test_train_xrepa_is_weighted_least_squares():
     model_data = _synth_model_data()
     gam = train_xrepa(model_data)
-    # LinearGAM(s(0)+s(1)) has exactly 2 spline terms (plus an intercept term)
-    spline_terms = [t for t in gam.terms if t.__class__.__name__ == "SplineTerm"]
-    assert len(spline_terms) == 2
+    assert [t.__class__.__name__ for t in gam.terms] == ["LinearTerm", "LinearTerm", "Intercept"]
+    X = model_data[["epa_per_play", "success"]].to_numpy()
+    design = np.column_stack([X, np.ones(len(X))])
+    root = np.sqrt(model_data["weight"].to_numpy())
+    exact = np.linalg.lstsq(design * root[:, None], model_data["target"].to_numpy() * root, rcond=None)[0]
+    np.testing.assert_allclose(gam.predict(X), design @ exact, atol=1e-8)
 
 
 def test_loso_cv_covers_all_seasons():

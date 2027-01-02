@@ -8,15 +8,19 @@ from __future__ import annotations
 
 import polars as pl
 
+#: A rusher name that is the team itself: "Team", "- Team", "TEAM", "Georgia TEAM".
+TEAM_RUSHER = r"(?i:^\W*team$)|\bTEAM$"
+
 
 def summarize_rusher_seasons(rush_df: pl.DataFrame) -> pl.DataFrame:
     """Aggregate rush plays to per-(rusher, season) summary statistics.
 
     Applies the epa clamp (< -4.5 → -4.5), computes unadjusted_epa (pre-clamp mean),
     epa (clamped mean), success (FO rate), highlight_yards/n_opps (guarded vs zero n_opps),
-    and filters to n_plays > 100.
+    and filters to n_plays > 100. Plays credited to the team (names such as "Team" and
+    "- Team", mostly kneel-downs and bad snaps) are no rusher and are left out.
     """
-    df = rush_df.with_columns(
+    df = rush_df.filter(~pl.col("rusher_player_name").str.contains(TEAM_RUSHER)).with_columns(
         epa_clamped=pl.when(pl.col("epa") < -4.5).then(-4.5).otherwise(pl.col("epa")),
     )
     agg = (

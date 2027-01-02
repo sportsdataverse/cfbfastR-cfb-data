@@ -30,8 +30,8 @@ def summarize_rusher_seasons(rush_df: pl.DataFrame) -> pl.DataFrame:
     before 2022 and 691 in 2025, nearly all to quarterbacks), plays credited to the team (names such
     as "Team" and "- Team"), and the few plays without a player id.
 
-    ``is_qb`` is true when most of the season's plays list the rusher as a quarterback. A season with
-    no position listed takes the rusher's label from the other seasons, and false without one.
+    ``is_qb`` is true when most of the season's plays that list a position list quarterback. A season
+    with no position listed takes the rusher's label from the other seasons, and false without one.
     """
     df = rush_df.filter(
         ~pl.col("rusher_player_name").str.contains(TEAM_RUSHER)
@@ -96,6 +96,8 @@ def build_model_data(rusher_seasons: pl.DataFrame) -> pl.DataFrame:
 
     Model input: target=unadjusted_epa, epa_per_play=lepa, success=lsuccess, is_qb=lis_qb,
                  highlight_yards=lhlite_yds, weight, season; lseason is the season they come from.
+    So ``is_qb`` is the earlier season's here and the season's own in ``rusher_seasons``, like
+    ``success``.
     """
     return (
         rusher_seasons

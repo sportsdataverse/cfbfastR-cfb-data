@@ -20,6 +20,14 @@ RB_EVAL_EPA_CLAMP: float = -4.5
 # Minimum yards for a rush to count as a "rush opportunity" (for highlight_yards)
 RB_EVAL_RUSH_OPP_THRESHOLD: int = 4
 
+# Share of a season's rush plays that must list the rusher's position. Without the label every rusher
+# silently becomes a non-quarterback, and that term carries most of the model. Observed on the
+# published 2014-2025 rush plays: 0.933 (2014) and 0.977 to 0.999 since.
+RB_EVAL_POSITION_SHARE_MIN: float = 0.9
+
+# A prediction outside +/- this is no rushing EPA per play (observed 2015-2025: -0.06 to 0.36)
+RB_EVAL_PRED_MAX: float = 1.0
+
 # Column name written by loso_cv for out-of-fold predictions
 RB_EVAL_PRED_COL: str = "exp_rb_epa"
 

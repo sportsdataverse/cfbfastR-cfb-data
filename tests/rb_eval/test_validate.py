@@ -234,6 +234,27 @@ def test_published_families_agree():
     assert_families_agree(*_families())
 
 
+@pytest.mark.parametrize("value", [None, float("nan"), 9.9, -9.9])
+def test_families_refuse_predictions_that_are_no_epa(value):
+    plays, seasons, loso = _families()
+    first = pl.int_range(pl.len()) == 0
+    bad = loso.with_columns(exp_rb_epa=pl.when(first).then(pl.lit(value, pl.Float64)).otherwise("exp_rb_epa"))
+    with pytest.raises(ValueError, match="empty or beyond"):
+        assert_families_agree(plays, seasons, bad)
+
+
+def test_families_refuse_plays_without_positions():
+    """Without labels everyone would silently become a non-quarterback, and the families would agree."""
+    plays, _, _ = _families()
+    from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
+
+    bare = plays.with_columns(
+        rusher_player_position=pl.when(pl.col("season") == 2014).then("rusher_player_position")
+    )
+    with pytest.raises(ValueError, match=r"positions in seasons \[2015\]"):
+        assert_families_agree(bare, build_rusher_seasons(bare))
+
+
 def test_families_refuse_another_position_label():
     plays, seasons, loso = _families()
     flipped = seasons.with_columns(is_qb=pl.col("is_qb") ^ (pl.int_range(pl.len()) == 0))

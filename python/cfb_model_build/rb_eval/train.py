@@ -7,8 +7,9 @@ The R model and this port until January 2027 fitted two splines and did not know
 Two independent reviews of the published rush plays of 2014 to 2025 (January 2027) found:
 
 * Position is what was missing. Quarterbacks gain about 0.25 EPA a rush and everyone else about 0.04,
-  and a model without the term expects 0.12 too little of quarterbacks. With it the held-out R² of
-  single rusher-seasons rises from about 0.16 to 0.27.
+  and the published splines expected 0.10 too little of quarterbacks (a straight line without the
+  term, 0.12). The held-out R² of single rusher-seasons is 0.14 for the published splines, 0.17 for
+  that line and 0.27 with the term.
 * The splines added nothing once position is known. Linear terms are simpler, and one unusual season
   moves them less; they are not shown to be more accurate.
 

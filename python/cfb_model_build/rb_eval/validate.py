@@ -19,7 +19,9 @@ from cfb_model_build.rb_eval.constants import (
     RB_EVAL_EPA_MEAN_BAND,
     RB_EVAL_EPA_YDS_CORR_MIN,
     RB_EVAL_LEVEL_MIN_PLAYS,
+    RB_EVAL_POSITION_SHARE_MIN,
     RB_EVAL_PRED_COL,
+    RB_EVAL_PRED_MAX,
     RB_EVAL_WEEK_MIN_PLAYS,
 )
 
@@ -157,17 +159,31 @@ def assert_families_agree(
         rusher_seasons: Output of ``rb_eval aggregate``.
         xrepa_loso: Output of ``rb_eval train``; ``None`` skips that half (before training).
 
+    It also refuses plays whose rushers have no position, and predictions that are missing or no
+    EPA per play at all. It does not refit the model, so it can't tell that plausible predictions
+    came from another formula.
+
     Raises:
         ValueError: If a column is missing or a rusher-season differs; the message names
             the family and the seasons.
     """
     from cfb_model_build.rb_eval.aggregate import build_model_data, build_rusher_seasons
 
+    listed = rush_df.group_by("season").agg(share=pl.col("rusher_player_position").is_not_null().mean())
+    bare = listed.filter(pl.col("share") < RB_EVAL_POSITION_SHARE_MIN).sort("season")
+    if not bare.is_empty():
+        raise ValueError(
+            f"rush_plays list too few rusher positions in seasons {bare['season'].to_list()} (at least "
+            f"{RB_EVAL_POSITION_SHARE_MIN:.0%} of a season's plays); every such rusher would count as no quarterback"
+        )
     checks = [("rusher_seasons", "rush_plays", build_rusher_seasons(rush_df), rusher_seasons, "aggregate")]
     if xrepa_loso is not None:
         checks.append(("xrepa_loso", "rusher_seasons", build_model_data(rusher_seasons), xrepa_loso, "train"))
         if xrepa_loso.is_empty() or RB_EVAL_PRED_COL not in xrepa_loso.columns:
             raise ValueError(f"xrepa_loso has no {RB_EVAL_PRED_COL} predictions; re-run `rb_eval train`")
+        sane = pl.col(RB_EVAL_PRED_COL).fill_nan(None).abs() <= RB_EVAL_PRED_MAX
+        if not xrepa_loso.select(sane.fill_null(False).all()).item():
+            raise ValueError(f"xrepa_loso has {RB_EVAL_PRED_COL} values that are empty or beyond +/-{RB_EVAL_PRED_MAX}")
     for family, source, expected, actual, step in checks:
         missing = sorted(set(expected.columns) - set(actual.columns))
         if missing:

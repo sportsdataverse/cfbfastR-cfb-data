@@ -30,7 +30,7 @@ count, loess fit, y=x reference, weighted-calibration-error caption).
 | [Expected Pass](xpass.md) | T2 | pre-snap dropback probability (`pass_oe`) | LOSO cal-err **0.0073** |
 | [Two-Point Conversion](two_pt.md) | T2 | 2-pt success probability (go-for-2 vs XP) | LOSO cal-err **0.028** |
 | [Punt outcome distribution](#related-model-suite-updates) | T2 | post-punt yardline distribution (`get_punt_wp`) | reproduces shipped artifact corr **0.9994** |
-| [RB Evaluation (xREPA)](rb_eval.md) | T3 | expected rushing EPA above replacement | — |
+| [RB Evaluation (xREPA)](rb_eval.md) | T3 | expected rushing EPA per play | — |
 | [Pregame WP (Five Factors)](pregame_wp.md) | T4 | pregame WP from the Five-Factors rating gap | LOSO WP cal-err **0.0115** (PtsDiff R² **0.535**) |
 
 ## Rule-era variables and spread backfill (2026 update)

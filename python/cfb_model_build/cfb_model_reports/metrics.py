@@ -348,13 +348,18 @@ def rb_eval_metrics(loso_parquet) -> dict:
 
     Reads a parquet file containing exp_rb_epa and target columns,
     bins predictions, and computes weighted R² and calibration error.
+    The binned R² compares averages of groups, so it says little about one
+    rusher: ``player_r2`` is the share of the variance between single
+    rusher-seasons that the predictions explain. Rows named "Team" (kneel-downs
+    and other plays credited to no player) are left out of it.
 
     Args:
         loso_parquet: Path to xrepa_loso.parquet (str or Path).
 
     Returns:
-        Dict with keys: weighted_r2, weighted_cal_error (rounded to 4 decimals),
-        and n (sample count).
+        Dict with keys: weighted_r2, weighted_cal_error, player_r2, player_rmse
+        (rounded to 4 decimals), n (sample count) and n_players (rows behind
+        the two player numbers).
     """
     import polars as pl
     from cfb_model_build.rb_eval.validate import (
@@ -365,10 +370,18 @@ def rb_eval_metrics(loso_parquet) -> dict:
 
     cv = pl.read_parquet(loso_parquet)
     tbl = calibration_table(cv)
+    players = cv.drop_nulls(["exp_rb_epa", "target"])
+    if "rusher_player_name" in players.columns:
+        players = players.filter(pl.col("rusher_player_name").str.to_lowercase() != "team")
+    error = (players["target"] - players["exp_rb_epa"]).pow(2).sum()
+    spread = (players["target"] - players["target"].mean()).pow(2).sum() if players.height else 0.0
     return {
         "weighted_r2": round(float(weighted_r2(tbl)), 4),
         "weighted_cal_error": round(float(weighted_cal_error(tbl)), 4),
+        "player_r2": round(1 - error / spread, 4) if spread else float("nan"),
+        "player_rmse": round((error / players.height) ** 0.5, 4) if players.height else float("nan"),
         "n": int(cv.height),
+        "n_players": int(players.height),
     }
 
 

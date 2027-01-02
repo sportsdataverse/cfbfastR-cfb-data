@@ -46,6 +46,7 @@ import polars as pl
 
 from cfb_data_build.config import DatasetSpec
 from cfb_data_build.io import conform_ids
+from cfb_data_build.recruit_signing import signing_ratings
 
 _RAW_SUBPATH = "cfb/recruits/json"
 
@@ -298,7 +299,8 @@ def build_recruiting(
     returned.
 
     Unlike the game-derived datasets this reads NO game data -- only the raw
-    247 store -- so it can rebuild years after the fact with no network at all.
+    247 store -- so it can rebuild years after the fact. Classes from 2018 on also need
+    ``CFBD_API_KEY``: see :mod:`cfb_data_build.recruit_signing`.
     """
     from cfb_data_build.checks import (
         assert_portal_is_real,
@@ -392,7 +394,7 @@ def build_recruiting(
                         f"{spec.dataset} {season}: raw store is missing complete classes {missing}. "
                         "Scrape them first -- a partial window understates talent without erroring."
                     )
-                recruits = build_recruits(raw_root, years)
+                recruits = signing_ratings(build_recruits(raw_root, years), raw_root)
                 if dataset == "recruits":
                     df = recruits.filter(pl.col("season") == season)
                 else:

@@ -247,6 +247,12 @@ bash scripts/10_build_recruiting.sh --publish                         # + upload
 bash scripts/10_build_recruiting.sh --dataset team_talent --start 2020 --end 2024
 ```
 
+From the class of 2018 on, `cfb_recruits` holds the rating a recruit had when he signed. 247 replaces
+it with a transfer rating, or empties it, when he enters the portal, so a player who has changed
+schools takes CollegeFootballData's copy from signing. `rating_source` says which: `247`, `cfbd`, or
+`247_moved` for a mover CollegeFootballData lacks, whose number can be the later one. This needs
+`CFBD_API_KEY`.
+
 `recruits` and `team_talent` read the raw 247 store from `cfbfastR-cfb-raw`
 (`CFB_RAW_ROOT`, default `../cfbfastR-cfb-raw`); `returning_production` reads
 the ESPN player box and needs no store.

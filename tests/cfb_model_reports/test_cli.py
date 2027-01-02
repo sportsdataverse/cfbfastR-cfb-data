@@ -14,13 +14,14 @@ def test_parser_defaults():
 def test_main_writes_reports_and_index(tmp_path):
     art = tmp_path / "artifacts"
     art.mkdir()
-    # rb_eval: card + pkl + a loso parquet (rb_eval_metrics path, no xgboost needed)
-    (art / "xrepa_final.pkl").write_bytes(b"y")
+    # rb_eval: card (it is the model) + a loso parquet (rb_eval_metrics path, no xgboost needed)
     (art / "xrepa_final.json").write_text(
         json.dumps(
             {
+                "model_type": "rb_eval",
+                "constants": {"decay": 0.5},
                 "target": "unadjusted_epa",
-                "features": ["epa_per_play", "success", "is_qb"],
+                "features": ["record_epa", "record_rushes", "is_qb"],
                 "trained_date": "2026-06-17",
                 "run_id": "rb_test_run",
             }
@@ -51,8 +52,7 @@ def test_main_refuses_two_retrains_of_one_model(tmp_path):
     for run in ("v1", "v2"):
         d = tmp_path / "artifacts" / run
         d.mkdir(parents=True)
-        (d / "xrepa_final.pkl").write_bytes(b"y")
-        (d / "xrepa_final.json").write_text(json.dumps({"run_id": run}))
+        (d / "xrepa_final.json").write_text(json.dumps({"model_type": "rb_eval", "constants": {}, "run_id": run}))
     out = tmp_path / "docs"
     with pytest.raises(RuntimeError, match=r"v1.*and.*v2.*rb_eval\.md; point --artifacts"):
         main(["--artifacts", str(tmp_path / "artifacts"), "--out", str(out), "--no-figures"])

@@ -217,7 +217,7 @@ def test_non_consecutive_seasons_produce_adjacent_lag():
 
 # --- orchestration ---
 
-from cfb_model_build.rb_eval.aggregate import build_rusher_seasons, build_model_data
+from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
 
 
 def _big_rush_frame(n_per_rusher: int = 110, seasons: list[int] | None = None) -> pl.DataFrame:
@@ -255,13 +255,3 @@ def test_build_rusher_seasons_has_expected_columns():
         "lepa", "lsuccess", "weight", "rusher_player_id", "is_qb", "lis_qb", "lseason",
     ]:
         assert col in out.columns, f"missing column: {col}"
-
-
-def test_build_model_data_renames_to_gam_contract():
-    df = _big_rush_frame()
-    seasons_df = build_rusher_seasons(df)
-    md = build_model_data(seasons_df)
-    for col in ["target", "epa_per_play", "success", "is_qb", "highlight_yards", "weight", "season", "lseason"]:
-        assert col in md.columns, f"missing model_data column: {col}"
-    assert md["epa_per_play"].null_count() == 0
-    assert md["success"].null_count() == 0

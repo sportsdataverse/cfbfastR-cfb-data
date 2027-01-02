@@ -24,9 +24,9 @@ def test_lineage_facts_present():
     assert "45 trees" in NARRATIVES["qbr"].recipe
     assert "76 classes" in NARRATIVES["fourth_down"].recipe
     assert "4th-most-important" in NARRATIVES["fourth_down"].recipe
-    assert "914 rusher-seasons" in NARRATIVES["rb_eval"].recipe
+    assert "2,019 rusher-seasons" in NARRATIVES["rb_eval"].recipe
     assert "about 27%" in NARRATIVES["rb_eval"].summary  # single rushers, not the binned R^2
-    assert "**0.27** against 0.20" in NARRATIVES["rb_eval"].discussion  # beside the position average
+    assert "**0.27** against 0.22" in NARRATIVES["rb_eval"].discussion  # beside the position average
     # New heads: fg / xpass / two_pt load-bearing facts.
     assert "44,835" in NARRATIVES["fg"].recipe
     assert "0.17389" in NARRATIVES["fg"].recipe

@@ -281,16 +281,16 @@ def main(argv=None) -> int:
         print(f"rb-eval: wrote {len(shards)} shards -> {args.out}")
         # A family with no fresh blob re-uploads the shards already in --out (how the
         # corrupted 2016 rush plays went out), so check the rush_plays shards about to ship.
-        # The other two carry no play EPA; rebuilding them from those plays checks them.
+        # The others carry no play EPA; rebuilding them from those plays checks them.
         cols = {"rush_plays": sorted({*LEVEL_COLUMNS, *FAMILY_COLUMNS})}
         frames = {}
         for fam in RB_EVAL_FAMILIES:
             paths = sorted(Path(args.out).glob(f"rb_eval_{fam}_*.parquet"))
             if not paths:
-                raise ValueError(f"rb-eval: no {fam} files to ship; the three families go out together")
+                raise ValueError(f"rb-eval: no {fam} files to ship; the families go out together")
             frames[fam] = pl.read_parquet(paths, columns=cols.get(fam))
         assert_rush_play_levels(frames["rush_plays"])
-        assert_families_agree(frames["rush_plays"], frames["rusher_seasons"], frames["xrepa_loso"])
+        assert_families_agree(**{"rush_df" if fam == "rush_plays" else fam: df for fam, df in frames.items()})
         if args.build_only:
             return 0
         # stamp=False: the tag's timestamp.txt dates model_pbp, not these assets

@@ -110,7 +110,7 @@ def test_rb_eval_metrics_score_single_rushers_by_position():
     assert "weighted_r2" not in m  # an R^2 of group averages says nothing about one rusher
 
 
-def test_rb_eval_metrics_refuse_a_model_without_position(tmp_path):
+def test_rb_eval_metrics_refuse_a_file_without_position(tmp_path):
     pl.DataFrame({"season": [2024], "exp_rb_epa": [0.1], "target": [0.1]}).write_parquet(tmp_path / "loso.parquet")
     with pytest.raises(ValueError, match="no is_qb"):
         rb_eval_metrics(tmp_path / "loso.parquet")

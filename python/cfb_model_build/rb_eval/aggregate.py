@@ -2,7 +2,6 @@
 
 Port of rb_eval_model.R lines 54-86:
   lrbs block: group by (rusher_player_name, season), summarize, filter n>100, lag 1 season, weight.
-  model_data rename: target=unadjusted_epa, epa_per_play=lepa, success=lsuccess.
 
 Three differences from the R source: a rusher is ESPN's player id, not a name (two players can share
 a name, and a name can change spelling); kneel-downs are left out; and each rusher-season says
@@ -12,6 +11,8 @@ from __future__ import annotations
 
 import polars as pl
 
+from cfb_model_build.rb_eval.constants import RB_EVAL_MIN_PLAYS
+
 #: A rusher name that is the team itself: "Team", "- Team", "TEAM", "Georgia TEAM".
 TEAM_RUSHER = r"(?i:^\W*team$)|\bTEAM$"
 
@@ -19,12 +20,11 @@ TEAM_RUSHER = r"(?i:^\W*team$)|\bTEAM$"
 RUSHER_ID = "rusher_player_id"
 
 
-def summarize_rusher_seasons(rush_df: pl.DataFrame) -> pl.DataFrame:
-    """Aggregate rush plays to per-(rusher, season) summary statistics.
+def rusher_season_totals(rush_df: pl.DataFrame) -> pl.DataFrame:
+    """Every (rusher, season) with at least one rush, summarized.
 
     Applies the epa clamp (< -4.5 → -4.5), computes unadjusted_epa (pre-clamp mean),
-    epa (clamped mean), success (FO rate), highlight_yards/n_opps (guarded vs zero n_opps),
-    and filters to n_plays > 100.
+    epa (clamped mean), success (FO rate) and highlight_yards/n_opps (guarded vs zero n_opps).
 
     Left out: kneel-downs, which are no attempt to gain yards (ESPN credits few of them to a player
     before 2022 and 691 in 2025, nearly all to quarterbacks), plays credited to the team (names such
@@ -41,7 +41,7 @@ def summarize_rusher_seasons(rush_df: pl.DataFrame) -> pl.DataFrame:
         epa_clamped=pl.when(pl.col("epa") < -4.5).then(-4.5).otherwise(pl.col("epa")),
         _qb=(pl.col("rusher_player_position") == "QB").cast(pl.Float64),
     )
-    agg = (
+    return (
         df.group_by([RUSHER_ID, "season"])
         .agg(
             rusher_player_name=pl.col("rusher_player_name").mode().min(),
@@ -61,7 +61,11 @@ def summarize_rusher_seasons(rush_df: pl.DataFrame) -> pl.DataFrame:
         )
         .drop("highlight_yards_sum", "_qb")
     )
-    return agg.filter(pl.col("n_plays") > 100)
+
+
+def summarize_rusher_seasons(rush_df: pl.DataFrame) -> pl.DataFrame:
+    """The rusher-seasons of more than ``RB_EVAL_MIN_PLAYS`` rushes (see ``rusher_season_totals``)."""
+    return rusher_season_totals(rush_df).filter(pl.col("n_plays") > RB_EVAL_MIN_PLAYS)
 
 
 def add_season_lag(rusher_seasons: pl.DataFrame) -> pl.DataFrame:
@@ -89,22 +93,3 @@ def add_season_lag(rusher_seasons: pl.DataFrame) -> pl.DataFrame:
 def build_rusher_seasons(rush_df: pl.DataFrame) -> pl.DataFrame:
     """Full aggregation pipeline: summarize → lag → weight."""
     return add_season_lag(summarize_rusher_seasons(rush_df))
-
-
-def build_model_data(rusher_seasons: pl.DataFrame) -> pl.DataFrame:
-    """Rename per-rusher-season columns to the model's input contract and drop null-lag rows.
-
-    Model input: target=unadjusted_epa, epa_per_play=lepa, success=lsuccess, is_qb=lis_qb,
-                 highlight_yards=lhlite_yds, weight, season; lseason is the season they come from.
-    So ``is_qb`` is the earlier season's here and the season's own in ``rusher_seasons``, like
-    ``success``.
-    """
-    return (
-        rusher_seasons
-        .select(
-            RUSHER_ID, "rusher_player_name", "season", "lseason", "weight",
-            target="unadjusted_epa", epa_per_play="lepa", success="lsuccess", is_qb="lis_qb",
-            highlight_yards="lhlite_yds",
-        )
-        .drop_nulls(["epa_per_play", "success", "is_qb", "weight"])
-    )

@@ -128,8 +128,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Sync deps (figures + gam + pregame-wp groups)
-        run: uv sync --group figures --group gam --group pregame-wp
+      - name: Sync deps (figures + pregame-wp groups)
+        run: uv sync --group figures --group pregame-wp
 
       # ---- train the model suite on the full 2004-present history ----
       # cfb-raw also holds 2001-2003 finals; the era buckets start at 2004 (constants.FIRST_TRAIN_SEASON)

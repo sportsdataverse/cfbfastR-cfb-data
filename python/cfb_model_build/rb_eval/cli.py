@@ -1,16 +1,17 @@
-"""CLI: features | aggregate | train | validate | figures.
+"""CLI: features | aggregate | estimate | validate | figures, and fit.
 
 Usage:
   uv run python -m cfb_model_build.rb_eval features   --final-dir cfb/json/final --out cfb/rb_eval/rush_plays.parquet
   uv run python -m cfb_model_build.rb_eval aggregate  --plays cfb/rb_eval/rush_plays.parquet --out cfb/rb_eval/rusher_seasons.parquet
-  uv run python -m cfb_model_build.rb_eval train      --seasons cfb/rb_eval/rusher_seasons.parquet --out cfb/rb_eval/
+  uv run python -m cfb_model_build.rb_eval estimate   --plays cfb/rb_eval/rush_plays.parquet --out cfb/rb_eval/
   uv run python -m cfb_model_build.rb_eval validate   --loso cfb/rb_eval/xrepa_loso.parquet --out cfb/rb_eval/
   uv run python -m cfb_model_build.rb_eval figures    --table cfb/rb_eval/calibration.parquet --out cfb/rb_eval/
 
-``train`` also reads the rush plays (``--plays``, default ``rush_plays.parquet`` beside
-``--seasons``) and refuses a ``rusher_seasons`` that was not aggregated from them.
+``estimate`` writes the next-season estimates, the same estimates for past seasons and the card. Nothing
+is fitted: the constants are in ``constants.py``. ``fit --plays ...`` recomputes and scores them; it prints
+and writes nothing.
 
-After features/aggregate/train, shard + publish the three outputs per season to
+After features/aggregate/estimate, shard + publish the four outputs per season to
 the ``espn_cfb_model_pbp`` release (``rb_eval_<family>_<season>.parquet``):
   uv run python -m cfb_model_build.cfb_model_publish rb-eval
 """
@@ -40,13 +41,12 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--plays", default="cfb/rb_eval/rush_plays.parquet")
     a.add_argument("--out", default="cfb/rb_eval/rusher_seasons.parquet")
 
-    t = sub.add_parser("train", help="Fit the line (with a quarterback term) and run LOSO CV.")
-    t.add_argument("--seasons", dest="seasons_parquet",
-                   default="cfb/rb_eval/rusher_seasons.parquet")
-    t.add_argument("--plays", default=None,
-                   help="Rush plays the seasons were aggregated from "
-                        "(default: rush_plays.parquet beside --seasons).")
-    t.add_argument("--out", default="cfb/rb_eval/")
+    e = sub.add_parser("estimate", help="Next-season estimates, and the same estimates for past seasons.")
+    e.add_argument("--plays", default="cfb/rb_eval/rush_plays.parquet")
+    e.add_argument("--out", default="cfb/rb_eval/")
+
+    ft = sub.add_parser("fit", help="Recompute the estimate's constants and score them walk forward (prints only).")
+    ft.add_argument("--plays", default="cfb/rb_eval/rush_plays.parquet")
 
     v = sub.add_parser("validate", help="Compute calibration table and metrics.")
     v.add_argument("--loso", default="cfb/rb_eval/xrepa_loso.parquet")
@@ -88,43 +88,47 @@ def main(argv: list[str] | None = None) -> int:
         from cfb_model_build.rb_eval.aggregate import build_rusher_seasons
         from cfb_model_build.rb_eval.validate import assert_rush_play_levels
         rush_df = pl.read_parquet(args.plays)
-        Path(args.out).unlink(missing_ok=True)  # a failed gate must not leave a stale aggregate for train
+        Path(args.out).unlink(missing_ok=True)  # a failed gate must not leave a stale aggregate behind
         assert_rush_play_levels(rush_df)  # also covers a rush_plays file built before the gate
         seasons_df = build_rusher_seasons(rush_df)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         seasons_df.write_parquet(args.out)
         print(f"aggregate: wrote {seasons_df.height} rusher-season rows -> {args.out}")
 
-    elif args.cmd == "train":
+    elif args.cmd == "estimate":
         import polars as pl
-        from cfb_model_build.rb_eval.aggregate import build_model_data
-        from cfb_model_build.rb_eval.train import loso_cv, save_model, train_xrepa
+        from cfb_model_build.rb_eval.estimate import back_test, next_season, write_card
         from cfb_model_build.rb_eval.validate import assert_families_agree, assert_rush_play_levels
-        seasons_df = pl.read_parquet(args.seasons_parquet)
-        plays = Path(args.plays or Path(args.seasons_parquet).with_name("rush_plays.parquet"))
-        if not plays.exists():
-            raise FileNotFoundError(f"train: {plays} not found; pass --plays the rush plays {args.seasons_parquet} "
-                                    "was aggregated from, so they can be checked before fitting")
-        # The seasons carry no play EPA, so check them through the plays: a file aggregated
-        # before the level gate, or from other plays, must not be fitted.
-        rush_df = pl.read_parquet(plays)
-        assert_rush_play_levels(rush_df)
-        assert_families_agree(rush_df, seasons_df)
-        model_data = build_model_data(seasons_df)
+        rush_df = pl.read_parquet(args.plays)
         out_dir = Path(args.out)
         out_dir.mkdir(parents=True, exist_ok=True)
-        cv = loso_cv(model_data)
-        cv.write_parquet(out_dir / "xrepa_loso.parquet")
-        print(f"train: LOSO predictions ({cv.height} rows) -> {out_dir / 'xrepa_loso.parquet'}")
-        gam = train_xrepa(model_data)
-        card = save_model(
-            gam,
-            out_dir / "xrepa_final.pkl",
-            season_range=(int(model_data["season"].min()), int(model_data["season"].max())),
-            n_rushers=model_data.height,
-        )
-        print(f"train: saved the model fitted on every season -> {out_dir / 'xrepa_final.pkl'}")
-        print(f"train: model card -> {card}")
+        # xrepa_final.pkl was the fitted model until January 2027; beside the new card it would ship again
+        for stale in ("xrepa_loso.parquet", "next_season.parquet", "xrepa_final.json", "xrepa_final.pkl"):
+            (out_dir / stale).unlink(missing_ok=True)
+        assert_rush_play_levels(rush_df)
+        seasons_path = out_dir / "rusher_seasons.parquet"
+        if seasons_path.exists():  # the families ship together, so stop here on a leftover one
+            assert_families_agree(rush_df, pl.read_parquet(seasons_path))
+        past, coming = back_test(rush_df), next_season(rush_df)
+        past.write_parquet(out_dir / "xrepa_loso.parquet")
+        coming.write_parquet(out_dir / "next_season.parquet")
+        card = write_card(out_dir / "xrepa_final.json", past)
+        print(f"estimate: {past.height} past rusher-seasons -> {out_dir / 'xrepa_loso.parquet'}")
+        print(f"estimate: {coming.height} next-season estimates -> {out_dir / 'next_season.parquet'}")
+        print(f"estimate: model card -> {card}")
+
+    elif args.cmd == "fit":
+        import polars as pl
+        from cfb_model_build.rb_eval.aggregate import rusher_season_totals
+        from cfb_model_build.rb_eval.estimate import back_test, fit, misses, walk_forward
+        from cfb_model_build.rb_eval.validate import assert_rush_play_levels, player_scores
+        rush_df = pl.read_parquet(args.plays)
+        assert_rush_play_levels(rush_df)
+        print("fit: (everyone else, quarterbacks)", fit(rusher_season_totals(rush_df), back_test(rush_df)))
+        scored = walk_forward(rush_df)
+        print("fit: walk forward from 2018, constants refitted on earlier seasons only:")
+        print(player_scores(scored))
+        print("fit: 80% of its misses are within", misses(scored))
 
     elif args.cmd == "validate":
         import polars as pl
@@ -138,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
         err = weighted_cal_error(table)
         scores = player_scores(cv)
         scores.write_csv(out_dir / "player_scores.csv")
-        print(f"validate: weighted cal error = {err:.6f}; single rusher-seasons against the position average:")
+        print(f"validate: weighted cal error = {err:.6f}; single rusher-seasons against the position average "
+              "(constants fitted on these seasons; `fit` scores them walk forward):")
         print(scores)
         print(f"validate: calibration table -> {out_dir / 'calibration.parquet'}")
 

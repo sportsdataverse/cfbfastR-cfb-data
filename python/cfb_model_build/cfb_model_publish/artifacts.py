@@ -212,7 +212,8 @@ def plan_uploads(artifacts_dir) -> list:
     _refuse_two_retrains(models)
     for m in models:
         files.append(m.model_path)
-        files.append(m.card_path)
+        if m.card_path != m.model_path:  # a model that is only a formula is its card
+            files.append(m.card_path)
         family = _gated_family(m)
         if family == "qbr":
             _bring_qbr_record(m.model_path)

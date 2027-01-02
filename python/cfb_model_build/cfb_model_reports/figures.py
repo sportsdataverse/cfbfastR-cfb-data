@@ -335,7 +335,7 @@ def build_qbr_scatter(oof_parquet, fig_dir: Path, out: Path) -> list[str]:
 
 
 def build_rb_calibration(loso_parquet, fig_dir: Path, out: Path) -> list[str]:
-    """Render the xREPA RB-eval calibration figure from the LOSO parquet.
+    """Render the xREPA RB-eval calibration figure from the past estimates.
 
     Args:
         loso_parquet: ``xrepa_loso.parquet`` with columns ``exp_rb_epa`` and
@@ -365,7 +365,7 @@ def build_rb_calibration(loso_parquet, fig_dir: Path, out: Path) -> list[str]:
     png, _ = write_calibration(
         frame,
         fig_dir / "rb_eval_calibration",
-        title="RB Evaluation (xREPA) — LOSO Calibration",
+        title="RB Evaluation (xREPA): estimate against result",
         subtitle="Predicted EPA/play vs Realized unadjusted EPA",
         cal_error=cal_err,
     )

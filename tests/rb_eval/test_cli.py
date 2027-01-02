@@ -7,7 +7,7 @@ from cfb_model_build.rb_eval.cli import build_parser
 def test_subcommands_present():
     p = build_parser()
     subcommand_names = set(p._subparsers._group_actions[0].choices.keys())  # type: ignore[attr-defined]
-    expected = {"features", "aggregate", "train", "validate", "figures"}
+    expected = {"features", "aggregate", "estimate", "fit", "validate", "figures"}
     assert expected <= subcommand_names
 
 

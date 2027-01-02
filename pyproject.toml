@@ -64,7 +64,6 @@ docs = [
     "plotnine>=0.15.7",
 ]
 figures = ["plotnine>=0.13", "statsmodels>=0.14", "pillow>=10.0"]
-gam = ["pygam>=0.9"]
 pregame-wp = ["scipy>=1.10", "scikit-learn>=1.3"]
 
 [tool.pytest.ini_options]

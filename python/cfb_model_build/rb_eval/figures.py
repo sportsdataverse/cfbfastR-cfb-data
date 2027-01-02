@@ -35,7 +35,7 @@ def write_xrepa_calibration(
     return _wc(
         adapted,
         stem=stem,
-        title="xREPA LOSO Calibration",
+        title="xREPA: estimate against result",
         subtitle="Groups of rushers, not single rushers",
         cal_error=cal_error,
     )

@@ -344,11 +344,11 @@ def pts_r2(oof_parquet, *, pred_col: str = "pred_pts", actual_col: str = "actual
 
 
 def rb_eval_metrics(loso_parquet) -> dict:
-    """Score the RB evaluation's held-out predictions, one rusher-season at a time.
+    """Score the RB evaluation's estimates of past seasons, one rusher-season at a time.
 
     The position average (every quarterback gets the quarterbacks' mean of the other seasons, every
     other rusher the rest's) is reported beside the model, because a model of a rusher's own record
-    has to beat it.
+    has to beat it. The estimates see earlier seasons only; their constants were fitted on all of them.
 
     Args:
         loso_parquet: Path to xrepa_loso.parquet (str or Path).
@@ -360,7 +360,7 @@ def rb_eval_metrics(loso_parquet) -> dict:
         compares groups of rushers, not single ones.
 
     Raises:
-        ValueError: If the file has no ``is_qb``: it is from a model without the quarterback term.
+        ValueError: If the file has no ``is_qb``: it is from the model of before January 2027.
     """
     import polars as pl
     from cfb_model_build.rb_eval.validate import (

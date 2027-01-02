@@ -3,7 +3,9 @@
 About 2,900 signees of the classes 2018 to 2022 have no star rating in the released files, and
 ``cfb_team_talent`` gives a blank no points. CFBD's recruit list carries stars. This matches it to
 the released rows on name, school and class, and prints counts: blanks filled per class, how often
-the two agree where both have a rating, and how far team talent would move. It writes no file and
+the two agree where both have a rating, and how far team talent would move. The released stars come
+from pages saved in August 2026, where a player who changed schools since signing can have the later
+transfer rating instead, so agreement is split by who moved. It writes no file and
 it has no publish step; only counts reach the log, never a recruit's row.
 
     python -m cfb_data_build.matchup_recruit_stars build --released DIR --base OUT -s 2018 -e 2022
@@ -12,9 +14,11 @@ it has no publish step; only counts reach the log, never a recruit's row.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import unicodedata
+import urllib.request
 from pathlib import Path
 
 import polars as pl
@@ -30,6 +34,8 @@ SPEC = RECRUITING_SPECS["recruits"]
 #: CFBD answers with high school recruits alone unless it is asked for the others
 KINDS = ("HighSchool", "JUCO", "PrepSchool")
 KEY = ["season", "team_id", "key"]
+#: the saved class pages the released table is built from
+PAGES = "https://raw.githubusercontent.com/sportsdataverse/cfbfastR-cfb-raw/main/cfb/recruits/json/{}/{}"
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 
 
@@ -82,6 +88,56 @@ def fetch(season: int) -> pl.DataFrame:
         for r in _cfbd(f"/recruiting/players?year={season}&classification={kind}")
     ]
     return cfbd_recruits(rows, fetch_cfbd_teams(season), season)
+
+
+def fetch_moved(season: int) -> list[str]:
+    """Ids of the recruits whose school on the saved pages is no longer the one they signed with."""
+
+    def page(name: str) -> dict:
+        with urllib.request.urlopen(PAGES.format(season, name), timeout=60) as answer:
+            return json.load(answer)
+
+    players = [
+        p
+        for n in range(1, page("_manifest.json")["pages"] + 1)
+        for p in page(f"page_{n}.json")["payload"]["players"]
+    ]
+    return [str(p["key"]) for p in players if _moved(p)]
+
+
+def _moved(player: dict) -> bool:
+    signed, now = (
+        (player.get(k) or {}).get("institutionKey")
+        for k in ("signedInstitution", "currentInstitution")
+    )
+    return bool(signed and now and signed != now)
+
+
+def by_move(matched: pl.DataFrame, moved: list[str]) -> dict[str, object]:
+    """Blanks, fills and agreement, for the recruits who moved and for the ones who stayed."""
+    out: dict[str, object] = {"class": matched["season"][0]}
+    left = pl.col("recruit_id").cast(pl.Utf8).is_in(moved)
+    for who, rows in (
+        ("moved", matched.filter(left)),
+        ("stayed", matched.filter(~left)),
+    ):
+        both = rows.drop_nulls(["stars", "cfbd_stars"])
+        blank = rows.filter(pl.col("stars").is_null())
+        gap = (both["grade"] - both["cfbd_rating"] * 100).abs()
+        out |= {
+            who: rows.height,
+            f"{who}_blank": blank.height,
+            f"{who}_filled": blank["cfbd_stars"].count(),
+            f"{who}_both": both.height,
+            f"{who}_same_stars": round(
+                (both["stars"] == both["cfbd_stars"]).mean() or 0.0, 4
+            ),
+            f"{who}_same_rating": round((gap <= 0.05).mean() or 0.0, 4),
+            f"{who}_over_3_points": (gap > 3).sum(),
+            f"{who}_4_5_ours": (both["stars"] >= 4).sum(),
+            f"{who}_4_5_cfbd": (both["cfbd_stars"] >= 4).sum(),
+        }
+    return out
 
 
 def match(released: pl.DataFrame, cfbd: pl.DataFrame) -> pl.DataFrame:
@@ -190,7 +246,7 @@ def released_path(root: Path, season: int) -> Path:
     return root / SPEC.dataset / "parquet" / f"{SPEC.stem}_{season}.parquet"
 
 
-def main(argv: list[str] | None = None, *, get=fetch) -> int:
+def main(argv: list[str] | None = None, *, get=fetch, gone=fetch_moved) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("action", choices=("build",))
     ap.add_argument("-s", "--start-year", type=int, required=True)
@@ -206,17 +262,20 @@ def main(argv: list[str] | None = None, *, get=fetch) -> int:
     window = range(classes[0] - TALENT_WINDOW + 1, classes[-1] + TALENT_WINDOW)
     have = [y for y in window if released_path(args.released, y).exists()]
     before = pl.concat([pl.read_parquet(released_path(args.released, y)) for y in have])
-    table, parts, unknown = [], [], {}
+    table, moves, parts, fixed, unknown = [], [], [], [], {}
     for y in have:
         ours = before.filter(pl.col("season") == y)
         if y not in classes:
             parts.append(ours)
+            fixed.append(ours)
             continue
         cfbd = get(y)
         matched = match(ours, cfbd)
         if not matched.select(ours.columns).equals(ours):
             raise ValueError(f"{y}: matching changed the released rows")
         table.append(counts(matched, cfbd))
+        moved = gone(y)
+        moves.append(by_move(matched, moved))
         lost = cfbd.filter(pl.col("team_id").is_null()).drop_nulls("school")
         unknown[y] = dict(
             lost.group_by("school")
@@ -229,6 +288,17 @@ def main(argv: list[str] | None = None, *, get=fetch) -> int:
             matched.with_columns(stars=pl.coalesce("stars", "cfbd_stars")).select(
                 ours.columns
             )
+        )
+        # the fill, and CFBD's rating for everyone who moved too
+        swap = (
+            pl.col("recruit_id").cast(pl.Utf8).is_in(moved) | pl.col("stars").is_null()
+        )
+        fixed.append(
+            matched.with_columns(
+                stars=pl.when(swap)
+                .then(pl.coalesce("cfbd_stars", "stars"))
+                .otherwise("stars")
+            ).select(ours.columns)
         )
     # a season needs its whole window of classes, and only these draw on a filled one
     seasons = [
@@ -247,6 +317,15 @@ def main(argv: list[str] | None = None, *, get=fetch) -> int:
         print(f"\nschools CFBD names that it gives no id: {unknown}")
         print("\nTeam talent, after the fill against now\n")
         print(talent_moves(before, pl.concat(parts), seasons))
+        print(
+            "\nThe recruits who changed schools since signing, and the ones who did not\n"
+        )
+        for row in moves:
+            print("  ".join(f"{k}={v}" for k, v in row.items()))
+        print(
+            "\nTeam talent, with CFBD's rating for the blanks and for everyone who moved\n"
+        )
+        print(talent_moves(before, pl.concat(fixed), seasons))
     return 0
 
 

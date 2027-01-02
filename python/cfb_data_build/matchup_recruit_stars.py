@@ -135,6 +135,17 @@ def counts(matched: pl.DataFrame, cfbd: pl.DataFrame) -> dict[str, object]:
         "left_name_elsewhere": left.filter(pl.col("key").is_in(names.implode())).height,
         "rated": matched["stars"].count(),
         "rated_matched": both.height,
+        # the same stars by luck: what calling every rated recruit a 3 would get
+        "all_threes": round((both["stars"] == 3).mean() or 0.0, 4),
+        "one_star_off": round(
+            ((both["stars"] - both["cfbd_stars"]).abs() == 1).mean() or 0.0, 4
+        ),
+        "cfbd_4_5_and_ours": round(
+            (both.filter(pl.col("cfbd_stars") >= 4)["stars"] >= 4).mean() or 0.0, 4
+        ),
+        "ours_4_5_and_cfbd": round(
+            (both.filter(pl.col("stars") >= 4)["cfbd_stars"] >= 4).mean() or 0.0, 4
+        ),
         "same_stars": round((both["stars"] == both["cfbd_stars"]).mean() or 0.0, 4),
         "same_rating": round(
             ((both["grade"] - both["cfbd_rating"] * 100).abs() <= 0.05).mean() or 0.0, 4
@@ -195,7 +206,7 @@ def main(argv: list[str] | None = None, *, get=fetch) -> int:
     window = range(classes[0] - TALENT_WINDOW + 1, classes[-1] + TALENT_WINDOW)
     have = [y for y in window if released_path(args.released, y).exists()]
     before = pl.concat([pl.read_parquet(released_path(args.released, y)) for y in have])
-    table, parts = [], []
+    table, parts, unknown = [], [], {}
     for y in have:
         ours = before.filter(pl.col("season") == y)
         if y not in classes:
@@ -206,6 +217,14 @@ def main(argv: list[str] | None = None, *, get=fetch) -> int:
         if not matched.select(ours.columns).equals(ours):
             raise ValueError(f"{y}: matching changed the released rows")
         table.append(counts(matched, cfbd))
+        lost = cfbd.filter(pl.col("team_id").is_null()).drop_nulls("school")
+        unknown[y] = dict(
+            lost.group_by("school")
+            .len()
+            .sort("len", descending=True)
+            .head(5)
+            .iter_rows()
+        )
         parts.append(
             matched.with_columns(stars=pl.coalesce("stars", "cfbd_stars")).select(
                 ours.columns
@@ -225,6 +244,7 @@ def main(argv: list[str] | None = None, *, get=fetch) -> int:
         )
         for row in table:
             print("  ".join(f"{k}={v}" for k, v in row.items()))
+        print(f"\nschools CFBD names that it gives no id: {unknown}")
         print("\nTeam talent, after the fill against now\n")
         print(talent_moves(before, pl.concat(parts), seasons))
     return 0
